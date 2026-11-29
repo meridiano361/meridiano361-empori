@@ -3293,6 +3293,39 @@ function renderAnalisi() {
   document.getElementById('stat-amb').textContent = ambassador;
   document.getElementById('stat-completi').textContent = completi;
 
+  // Helper: build donut SVG + legend
+  function _buildDonutChart(segs, tot, centerPct, centerSub, emptyColor) {
+    const R = 38, SW = 13, C = 2 * Math.PI * R;
+    let cum = 0;
+    const circles = segs.map(s => {
+      const len = s.n / tot * C;
+      const off = C * 0.25 - cum;
+      cum += len;
+      return `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${s.color}" stroke-width="${SW}" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}" stroke-linecap="butt"/>`;
+    }).join('');
+    const svg = `<svg viewBox="0 0 100 100" width="140" height="140" style="flex-shrink:0">
+      ${tot > 0 ? circles : `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${emptyColor||'#e2e8f0'}" stroke-width="${SW}"/>`}
+      <text x="50" y="45" text-anchor="middle" font-size="16" font-weight="900" fill="#1e293b">${centerPct}</text>
+      <text x="50" y="58" text-anchor="middle" font-size="7.5" font-weight="600" fill="#94a3b8">${centerSub}</text>
+    </svg>`;
+    const legend = segs.filter(s => s.label).map(s => {
+      const pct = tot > 0 ? Math.round(s.n / tot * 100) : 0;
+      const barW = tot > 0 ? Math.round(s.n / tot * 100) : 0;
+      return `<div style="margin-bottom:10px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+          <span style="width:12px;height:12px;border-radius:3px;background:${s.color};flex-shrink:0;display:inline-block"></span>
+          <span style="font-size:13px;font-weight:700;color:#334155;flex:1">${s.label}</span>
+          <span style="font-size:15px;font-weight:800;color:#1e293b">${s.n.toLocaleString('it')}</span>
+          <span style="font-size:12px;font-weight:600;color:${s.color};min-width:34px;text-align:right">${pct}%</span>
+        </div>
+        <div style="height:5px;border-radius:4px;background:#f1f5f9;overflow:hidden">
+          <div style="height:100%;width:${barW}%;background:${s.color};border-radius:4px;transition:width .4s"></div>
+        </div>
+      </div>`;
+    }).join('');
+    return `<div style="display:flex;align-items:center;gap:20px;padding:8px 0">${svg}<div style="flex:1">${legend}</div></div>`;
+  }
+
   // Standard / Ambassador pie
   const altroTipo = totale - standard - ambassador;
   const _SA_SEGS = [
@@ -3300,33 +3333,8 @@ function renderAnalisi() {
     { n: ambassador, color: '#7c3aed', label: 'Ambassador'  },
     { n: altroTipo,  color: '#cbd5e1', label: 'Senza tipo'  },
   ].filter(s => s.n > 0);
-  const _SA_C = 2 * Math.PI * 35;
-  let _saCum = 0;
-  const _saCircles = _SA_SEGS.map(s => {
-    const len = s.n / totale * _SA_C;
-    const off = _SA_C * 0.25 - _saCum;
-    _saCum += len;
-    return `<circle cx="50" cy="50" r="35" fill="none" stroke="${s.color}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${_SA_C.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}"/>`;
-  }).join('');
-  const _saLegend = _SA_SEGS.map(s => {
-    const pct = totale > 0 ? Math.round(s.n / totale * 100) : 0;
-    return `<div style="display:flex;align-items:center;gap:7px;margin-bottom:6px">
-      <span style="width:10px;height:10px;border-radius:2px;background:${s.color};flex-shrink:0;display:inline-block"></span>
-      <span style="font-size:12px;font-weight:700;color:#334155;flex:1">${s.label}</span>
-      <span style="font-size:13px;font-weight:800;color:#1e293b;white-space:nowrap">${s.n}</span>
-      <span style="font-size:11px;color:#94a3b8;white-space:nowrap;min-width:36px;text-align:right">${pct}%</span>
-    </div>`;
-  }).join('');
   const pctStd = totale > 0 ? Math.round(standard / totale * 100) : 0;
-  document.getElementById('stat-std-amb').innerHTML = `
-    <div style="display:flex;align-items:center;gap:16px;padding:4px 0">
-      <svg viewBox="0 0 100 100" width="88" height="88" style="flex-shrink:0">
-        ${totale > 0 ? _saCircles : `<circle cx="50" cy="50" r="35" fill="none" stroke="#e2e8f0" stroke-width="18"/>`}
-        <text x="50" y="46" text-anchor="middle" font-size="14" font-weight="900" fill="#334155">${pctStd}%</text>
-        <text x="50" y="58" text-anchor="middle" font-size="8" font-weight="600" fill="#94a3b8">standard</text>
-      </svg>
-      <div style="flex:1">${_saLegend}</div>
-    </div>`;
+  document.getElementById('stat-std-amb').innerHTML = _buildDonutChart(_SA_SEGS, totale, pctStd+'%', 'standard');
 
   const soloDig  = allTessere.filter(t => t.ha_carta_digitale && !t.ha_carta_fisica).length;
   const entrambe = allTessere.filter(t => t.ha_carta_digitale &&  t.ha_carta_fisica).length;
@@ -3338,32 +3346,9 @@ function renderAnalisi() {
     { n: soloDig,  color: '#B45050', label: 'Solo digitale' },
     { n: entrambe, color: '#f59e0b', label: 'Entrambe'      },
     { n: soloFis,  color: '#64748b', label: 'Solo cartacea' },
-    { n: nessuna,  color: '#e2e8f0', label: ''               },
+    { n: nessuna,  color: '#e2e8f0', label: 'Nessuna'       },
   ].filter(s => s.n > 0);
-  const _C = 2 * Math.PI * 35;
-  let _cum = 0;
-  const _circles = _PIE_SEGS.map(s => {
-    const len = s.n / totale * _C;
-    const off = _C * 0.25 - _cum;
-    _cum += len;
-    return `<circle cx="50" cy="50" r="35" fill="none" stroke="${s.color}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${_C.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}"/>`;
-  }).join('');
-  const _legend = _PIE_SEGS.filter(s => s.label).map(s =>
-    `<div style="display:flex;align-items:center;gap:7px;margin-bottom:6px">
-      <span style="width:10px;height:10px;border-radius:2px;background:${s.color};flex-shrink:0;display:inline-block"></span>
-      <span style="font-size:12px;font-weight:700;color:#334155;flex:1">${s.label}</span>
-      <span style="font-size:12px;color:#64748b;white-space:nowrap">${s.n} <span style="color:#94a3b8">(${totale>0?Math.round(s.n/totale*100):0}%)</span></span>
-    </div>`
-  ).join('');
-  document.getElementById('stat-dig-fis').innerHTML = `
-    <div style="display:flex;align-items:center;gap:16px;padding:4px 0">
-      <svg viewBox="0 0 100 100" width="88" height="88" style="flex-shrink:0">
-        ${totale > 0 ? _circles : `<circle cx="50" cy="50" r="35" fill="none" stroke="#e2e8f0" stroke-width="18"/>`}
-        <text x="50" y="46" text-anchor="middle" font-size="14" font-weight="900" fill="#334155">${pctDig}%</text>
-        <text x="50" y="58" text-anchor="middle" font-size="8" font-weight="600" fill="#94a3b8">digitale</text>
-      </svg>
-      <div style="flex:1">${_legend}</div>
-    </div>`;
+  document.getElementById('stat-dig-fis').innerHTML = _buildDonutChart(_PIE_SEGS, totale, pctDig+'%', 'digitale');
 
   const empori = ['cremona','casalmaggiore','viadana','reggio emilia'];
   const empLab = {cremona:'Cremona',casalmaggiore:'Casalmaggiore',viadana:'Viadana','reggio emilia':'Reggio E.'};
