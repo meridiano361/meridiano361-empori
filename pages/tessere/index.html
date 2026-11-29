@@ -3306,16 +3306,18 @@ function renderAnalisi() {
        .forEach(x => floors[x.i]++);
     // Dominant segment (largest n) for center label
     const dom = segs.reduce((best, s, i) => s.n > best.n ? { ...s, pct: floors[i] } : best, { n:-1, label:'', pct:0 });
-    // Build arcs with background circle so the ring is always closed
-    let cum = 0;
-    const circles = segs.map(s => {
-      const len = s.n / tot * C;
-      const off = C * 0.25 - cum;
-      cum += len;
-      return `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${s.color}" stroke-width="${SW}" stroke-dasharray="${len.toFixed(3)} ${C.toFixed(3)}" stroke-dashoffset="${off.toFixed(3)}"/>`;
+    // Build arcs: last segment fills exactly the remaining circumference → guarantees closure
+    let cumLen = 0;
+    const circles = segs.map((s, idx) => {
+      const isLast = idx === segs.length - 1;
+      const len = isLast ? Math.max(0, C - cumLen) : s.n / tot * C;
+      const off = C / 4 - cumLen;
+      cumLen += len;
+      // Large gap so only one dash per circle; use precise floats, no toFixed rounding
+      return `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${s.color}" stroke-width="${SW}" stroke-dasharray="${len} ${C + 1}" stroke-dashoffset="${off}"/>`;
     }).join('');
     const svg = `<svg viewBox="0 0 100 100" width="140" height="140" style="flex-shrink:0">
-      <circle cx="50" cy="50" r="${R}" fill="none" stroke="#f1f5f9" stroke-width="${SW}"/>
+      <circle cx="50" cy="50" r="${R}" fill="none" stroke="#e2e8f0" stroke-width="${SW}"/>
       ${tot > 0 ? circles : ''}
       <text x="50" y="44" text-anchor="middle" font-size="15" font-weight="900" fill="#1e293b">${dom.pct}%</text>
       <text x="50" y="57" text-anchor="middle" font-size="7" font-weight="600" fill="#94a3b8">${dom.label.toLowerCase()}</text>
@@ -3342,7 +3344,7 @@ function renderAnalisi() {
   const _SA_SEGS = [
     { n: standard,   color: '#B45050', label: 'Standard'    },
     { n: ambassador, color: '#7c3aed', label: 'Ambassador'  },
-    { n: altroTipo,  color: '#cbd5e1', label: 'Senza tipo'  },
+    { n: altroTipo,  color: '#94a3b8', label: 'Senza tipo'  },
   ].filter(s => s.n > 0);
   document.getElementById('stat-std-amb').innerHTML = _buildDonutChart(_SA_SEGS, totale);
 
@@ -3356,7 +3358,7 @@ function renderAnalisi() {
     { n: soloDig,  color: '#B45050', label: 'Solo digitale' },
     { n: entrambe, color: '#f59e0b', label: 'Entrambe'      },
     { n: soloFis,  color: '#64748b', label: 'Solo cartacea' },
-    { n: nessuna,  color: '#e2e8f0', label: 'Nessuna'       },
+    { n: nessuna,  color: '#94a3b8', label: 'Senza formato'  },
   ].filter(s => s.n > 0);
   document.getElementById('stat-dig-fis').innerHTML = _buildDonutChart(_PIE_SEGS, totale);
 
