@@ -3294,23 +3294,34 @@ function renderAnalisi() {
   document.getElementById('stat-completi').textContent = completi;
 
   // Helper: build donut SVG + legend
-  function _buildDonutChart(segs, tot, centerPct, centerSub, emptyColor) {
+  function _buildDonutChart(segs, tot) {
     const R = 38, SW = 13, C = 2 * Math.PI * R;
+    // Largest-remainder rounding → percentages always sum to 100
+    const raw = segs.map(s => s.n / tot * 100);
+    const floors = raw.map(Math.floor);
+    const deficit = 100 - floors.reduce((a,b) => a+b, 0);
+    raw.map((r,i) => ({ i, rem: r - floors[i] }))
+       .sort((a,b) => b.rem - a.rem)
+       .slice(0, deficit)
+       .forEach(x => floors[x.i]++);
+    // Dominant segment (largest n) for center label
+    const dom = segs.reduce((best, s, i) => s.n > best.n ? { ...s, pct: floors[i] } : best, { n:-1, label:'', pct:0 });
+    // Build arcs with background circle so the ring is always closed
     let cum = 0;
     const circles = segs.map(s => {
       const len = s.n / tot * C;
       const off = C * 0.25 - cum;
       cum += len;
-      return `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${s.color}" stroke-width="${SW}" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}" stroke-linecap="butt"/>`;
+      return `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${s.color}" stroke-width="${SW}" stroke-dasharray="${len.toFixed(3)} ${C.toFixed(3)}" stroke-dashoffset="${off.toFixed(3)}"/>`;
     }).join('');
     const svg = `<svg viewBox="0 0 100 100" width="140" height="140" style="flex-shrink:0">
-      ${tot > 0 ? circles : `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${emptyColor||'#e2e8f0'}" stroke-width="${SW}"/>`}
-      <text x="50" y="45" text-anchor="middle" font-size="16" font-weight="900" fill="#1e293b">${centerPct}</text>
-      <text x="50" y="58" text-anchor="middle" font-size="7.5" font-weight="600" fill="#94a3b8">${centerSub}</text>
+      <circle cx="50" cy="50" r="${R}" fill="none" stroke="#f1f5f9" stroke-width="${SW}"/>
+      ${tot > 0 ? circles : ''}
+      <text x="50" y="44" text-anchor="middle" font-size="15" font-weight="900" fill="#1e293b">${dom.pct}%</text>
+      <text x="50" y="57" text-anchor="middle" font-size="7" font-weight="600" fill="#94a3b8">${dom.label.toLowerCase()}</text>
     </svg>`;
-    const legend = segs.filter(s => s.label).map(s => {
-      const pct = tot > 0 ? Math.round(s.n / tot * 100) : 0;
-      const barW = tot > 0 ? Math.round(s.n / tot * 100) : 0;
+    const legend = segs.map((s, i) => {
+      const pct = floors[i];
       return `<div style="margin-bottom:10px">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
           <span style="width:12px;height:12px;border-radius:3px;background:${s.color};flex-shrink:0;display:inline-block"></span>
@@ -3319,7 +3330,7 @@ function renderAnalisi() {
           <span style="font-size:12px;font-weight:600;color:${s.color};min-width:34px;text-align:right">${pct}%</span>
         </div>
         <div style="height:5px;border-radius:4px;background:#f1f5f9;overflow:hidden">
-          <div style="height:100%;width:${barW}%;background:${s.color};border-radius:4px;transition:width .4s"></div>
+          <div style="height:100%;width:${pct}%;background:${s.color};border-radius:4px"></div>
         </div>
       </div>`;
     }).join('');
@@ -3333,8 +3344,7 @@ function renderAnalisi() {
     { n: ambassador, color: '#7c3aed', label: 'Ambassador'  },
     { n: altroTipo,  color: '#cbd5e1', label: 'Senza tipo'  },
   ].filter(s => s.n > 0);
-  const pctStd = totale > 0 ? Math.round(standard / totale * 100) : 0;
-  document.getElementById('stat-std-amb').innerHTML = _buildDonutChart(_SA_SEGS, totale, pctStd+'%', 'standard');
+  document.getElementById('stat-std-amb').innerHTML = _buildDonutChart(_SA_SEGS, totale);
 
   const soloDig  = allTessere.filter(t => t.ha_carta_digitale && !t.ha_carta_fisica).length;
   const entrambe = allTessere.filter(t => t.ha_carta_digitale &&  t.ha_carta_fisica).length;
@@ -3348,7 +3358,7 @@ function renderAnalisi() {
     { n: soloFis,  color: '#64748b', label: 'Solo cartacea' },
     { n: nessuna,  color: '#e2e8f0', label: 'Nessuna'       },
   ].filter(s => s.n > 0);
-  document.getElementById('stat-dig-fis').innerHTML = _buildDonutChart(_PIE_SEGS, totale, pctDig+'%', 'digitale');
+  document.getElementById('stat-dig-fis').innerHTML = _buildDonutChart(_PIE_SEGS, totale);
 
   const empori = ['cremona','casalmaggiore','viadana','reggio emilia'];
   const empLab = {cremona:'Cremona',casalmaggiore:'Casalmaggiore',viadana:'Viadana','reggio emilia':'Reggio E.'};
