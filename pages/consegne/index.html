@@ -637,7 +637,7 @@ async function loadAndRender(){
     from=to=dateKey(_curDate);
   }
 
-  const [rangeRes, undatedRes] = await Promise.all([
+  const [rangeRes, undatedRes, rangeConcRes] = await Promise.all([
     _sb.from('consegne')
       .select('*')
       .gte('data_consegna',from)
@@ -649,12 +649,19 @@ async function loadAndRender(){
       .eq('da_concordare',true)
       .is('data_consegna',null)
       .order('created_at'),
+    // Consegne con range + da_concordare: vanno sempre nel banner giallo
+    // indipendentemente dal giorno visualizzato
+    _sb.from('consegne')
+      .select('*')
+      .eq('da_concordare',true)
+      .not('data_consegna_fine','is',null)
+      .order('data_consegna'),
   ]);
 
   if(rangeRes.error) M361.toast('Errore caricamento: '+rangeRes.error.message,'err');
-  // de-duplica: le consegne da_concordare con data potrebbero comparire in entrambe le query
+  // de-duplica per id
   const seen=new Set();
-  const all=[...(rangeRes.data||[]),...(undatedRes.data||[])];
+  const all=[...(rangeRes.data||[]),...(undatedRes.data||[]),...(rangeConcRes.data||[])];
   _consegne=all.filter(c=>{ if(seen.has(c.id)) return false; seen.add(c.id); return true; });
 
   render();
