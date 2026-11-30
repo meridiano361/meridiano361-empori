@@ -852,7 +852,8 @@ function renderMese(){
 }
 
 function _prependUndatedSection(){
-  const undated=getFiltered().filter(c=>c.da_concordare&&!c.data_consegna);
+  // Includi anche le consegne con range ma giorno ancora da concordare
+  const undated=getFiltered().filter(c=>c.da_concordare&&(!c.data_consegna||(c.data_consegna&&c.data_consegna_fine)));
   if(!undated.length) return;
   const container=document.getElementById('view-container');
   const div=document.createElement('div');
@@ -865,8 +866,10 @@ function _prependUndatedSection(){
         const _tappeU = Array.isArray(c.tappe)&&c.tappe.length ? c.tappe.join(' → ') : (c.emporio_destinazione||'');
         const dest=c.tipo_destinazione==='emporio'?((c.emporio_partenza||'?')+(_tappeU?' → '+_tappeU:'')):(c.tipo_destinazione==='azienda'&&c.destinatario_azienda?(c.destinatario_azienda+(c.destinatario_nome?' · '+c.destinatario_nome:'')):(c.destinatario_nome||'—'));
         const sub=[c.destinatario_telefono,c.tipo_destinazione!=='emporio'?c.emporio_partenza:''].filter(Boolean).map(esc).join(' · ');
+        const rangeLabel=c.data_consegna&&c.data_consegna_fine?`<span style="color:#92400e;font-size:10px"><i class="fas fa-calendar-range"></i> ${fmtDataIta(c.data_consegna)} – ${fmtDataIta(c.data_consegna_fine)}</span>`:'';
         return `<div class="undated-card" onclick="apriModifica('${c.id}')">
           <div class="uc-dest">${esc(dest)}</div>
+          ${rangeLabel?`<div style="margin-top:3px">${rangeLabel}</div>`:''}
           <div class="uc-meta"><span style="color:${st.c}">${st.label}</span>${sub?' · '+sub:''}</div>
         </div>`;
       }).join('')}
@@ -901,7 +904,7 @@ function renderSettimana(){
 
   days.forEach(day=>{
     const dk=dateKey(day);
-    const dayCns=filt.filter(c=>c.data_consegna===dk).sort((a,b)=>(a.ora_prevista||'99:99')>(b.ora_prevista||'99:99')?1:-1);
+    const dayCns=filt.filter(c=>!c.da_concordare&&c.data_consegna===dk).sort((a,b)=>(a.ora_prevista||'99:99')>(b.ora_prevista||'99:99')?1:-1);
     const isToday=dk===today;
 
     html+=`<div class="day-col${isToday?' day-today':''}">`;
@@ -940,9 +943,11 @@ function renderSettimana(){
 function renderGiorno(){
   const dk=dateKey(_curDate);
   const filt=getFiltered().filter(c=>{
+    // Escludi consegne con range ancora da concordare (vanno nella sezione gialla)
+    if(c.da_concordare&&c.data_consegna_fine) return false;
     if(c.data_consegna===dk) return true;
-    // Consegne con range: data_consegna <= dk <= data_consegna_fine
-    if(c.data_consegna&&c.data_consegna_fine&&c.data_consegna<=dk&&c.data_consegna_fine>=dk) return true;
+    // Consegne con range confermato (data esatta assegnata all'interno del range)
+    if(c.data_consegna&&c.data_consegna_fine&&!c.da_concordare&&c.data_consegna<=dk&&c.data_consegna_fine>=dk) return true;
     return false;
   }).sort((a,b)=>(a.ora_prevista||'99:99')>(b.ora_prevista||'99:99')?1:-1);
 
