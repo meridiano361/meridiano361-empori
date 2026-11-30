@@ -710,7 +710,7 @@ async function eseguiRicerca(q){
   const res = document.getElementById('search-results');
   res.innerHTML = '<div class="sr-empty"><i class="fas fa-spinner fa-spin"></i></div>';
   const {data, error} = await _sb.from('consegne')
-    .select('id,data_consegna,ora_prevista,tipo_destinazione,destinatario_nome,destinatario_azienda,stato,emporio_partenza,da_concordare')
+    .select('id,data_consegna,ora_prevista,ora_fine,fasce_orarie,tipo_destinazione,destinatario_nome,destinatario_azienda,stato,emporio_partenza,da_concordare,orario_da_concordare,tipo_pagamento,importo')
     .or(`destinatario_nome.ilike.%${q}%,destinatario_azienda.ilike.%${q}%`)
     .order('data_consegna', {ascending: true, nullsFirst: false})
     .limit(30);
@@ -890,7 +890,7 @@ function renderSettimana(){
       const icon=c.tipo_destinazione==='emporio'?'fa-right-left':(c.tipo_destinazione==='azienda'?'fa-building':'fa-user');
       html+=`<div class="cns-card" style="border-left-color:${st.c}" onclick="apriModifica('${c.id}')">`;
       html+=`<div class="cc-r1">`;
-      if(c.ora_prevista) html+=`<span class="cc-ora">${fmtOra(c.ora_prevista)}</span>`;
+      if(c.ora_prevista||c.fasce_orarie?.length){const _sl=c.fasce_orarie?.length>1?c.fasce_orarie:(c.ora_prevista?[{da:c.ora_prevista,a:c.ora_fine}]:[]);html+=`<span class="cc-ora">${_sl.map(s=>`${fmtOra(s.da)}${s.a?'–'+fmtOra(s.a):''}`).join(' / ')}</span>`;}
       html+=`<span class="cc-stato" style="color:${st.c}">${st.label}</span>`;
       html+=`</div>`;
       html+=`<div class="cc-dest"><i class="fas ${icon}" style="color:${st.c};font-size:9px;margin-right:3px"></i>${esc(dest)}</div>`;
@@ -966,7 +966,7 @@ function renderGiorno(){
     if(c.merce) html+=`<div class="di-merce"><i class="fas fa-box" style="color:#94a3b8;margin-right:5px"></i>${esc(c.merce)}</div>`;
     if(c.da_concordare) html+=`<div class="di-nota" style="color:#ea580c"><i class="fas fa-calendar-xmark" style="margin-top:1px"></i> Giorno da concordare</div>`;
     if(c.orario_da_concordare) html+=`<div class="di-nota" style="color:#2563eb"><i class="fas fa-clock" style="margin-top:1px"></i> Fascia oraria da concordare</div>`;
-    if(!c.da_concordare&&!c.orario_da_concordare&&c.ora_prevista) html+=`<div class="di-nota"><i class="fas fa-clock" style="margin-top:1px"></i> ${fmtOra(c.ora_prevista)}${c.ora_fine?' – '+fmtOra(c.ora_fine):''}</div>`;
+    if(!c.da_concordare&&!c.orario_da_concordare&&(c.ora_prevista||c.fasce_orarie?.length)){const _sl=c.fasce_orarie?.length>1?c.fasce_orarie:(c.ora_prevista?[{da:c.ora_prevista,a:c.ora_fine}]:[]);html+=`<div class="di-nota"><i class="fas fa-clock" style="margin-top:1px"></i> ${_sl.map(s=>`${fmtOra(s.da)}${s.a?' – '+fmtOra(s.a):''}`).join('&nbsp;&nbsp;/&nbsp;&nbsp;')}</div>`;}
     if(c.tipo_documento){
       const dLabel={scontrinato:'Scontrinato',regalo:'Regalo',scontrinato_regalo:'Scontrinato · Regalo',fatturato:'Fatturato',fatturato_regalo:'Fatturato · Regalo'}[c.tipo_documento]||c.tipo_documento;
       html+=`<div class="di-nota" style="color:#16a34a"><i class="fas fa-receipt" style="margin-top:1px"></i> ${dLabel}</div>`;
@@ -1045,6 +1045,33 @@ function chiudiModalCns(){
   _rubricaOpen=false;
 }
 
+function _oraOptsGlobal(sel){
+  let r='<option value="">—</option>';
+  for(let h=6;h<=21;h++){
+    for(let m=0;m<60;m+=30){
+      if(h===21&&m>0) break;
+      const v=`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+      r+=`<option value="${v}"${sel===v?' selected':''}>${v}</option>`;
+    }
+  }
+  return r;
+}
+
+function addFasciaRow(da, a) {
+  const container = document.getElementById('fc-fasce-container');
+  if (!container) return;
+  const row = document.createElement('div');
+  row.className = 'fascia-row';
+  row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:6px';
+  row.innerHTML = `
+    <select class="fc-fascia-da form-inp form-sel" style="flex:1;min-width:0" onchange="if(this.value){const cb=document.getElementById('fc-orario-concordare');if(cb)cb.checked=false;}">${_oraOptsGlobal(da||'')}</select>
+    <span style="color:#94a3b8;font-size:12px;flex-shrink:0">–</span>
+    <select class="fc-fascia-a form-inp form-sel" style="flex:1;min-width:0" onchange="if(this.value){const cb=document.getElementById('fc-orario-concordare');if(cb)cb.checked=false;}">${_oraOptsGlobal(a||'')}</select>
+    <button type="button" onclick="this.closest('.fascia-row').remove()" style="background:none;border:none;cursor:pointer;color:#cbd5e1;font-size:16px;padding:2px 4px;flex-shrink:0;line-height:1" title="Rimuovi"><i class="fas fa-xmark"></i></button>
+  `;
+  container.appendChild(row);
+}
+
 function buildFormCns(c, dataDefault, tipoForzato){
   const isEdit=!!c;
   const tipo  = tipoForzato || (isEdit&&c.tipo_destinazione) || 'cliente';
@@ -1093,10 +1120,6 @@ function buildFormCns(c, dataDefault, tipoForzato){
     }
     return opts;
   }
-  const oraInizioVal = isEdit&&c.ora_prevista ? c.ora_prevista.slice(0,5) : '';
-  const oraFineVal   = isEdit&&c.ora_fine     ? c.ora_fine.slice(0,5)     : '';
-  const oraInizioOpts = _oraOpts(oraInizioVal);
-  const oraFineOpts   = _oraOpts(oraFineVal);
   const showTempoWrap  = _currentTipoPagamento==='da_pagare' ? '' : 'display:none';
   const showPagWrap    = _currentTipoPagamento==='da_pagare' && _currentTempoPagamento==='subito' ? '' : 'display:none';
 
@@ -1157,18 +1180,9 @@ function buildFormCns(c, dataDefault, tipoForzato){
           Pomeriggio
         </label>
       </div>` : `<div style="margin-top:10px">
-        <div class="form-row">
-          <div class="form-field">
-            <label class="form-lbl">Dalle</label>
-            <select id="fc-ora-inizio" class="form-inp form-sel"
-              onchange="if(this.value){const cb=document.getElementById('fc-orario-concordare');if(cb)cb.checked=false;}">${oraInizioOpts}</select>
-          </div>
-          <div class="form-field">
-            <label class="form-lbl">Alle</label>
-            <select id="fc-ora-fine" class="form-inp form-sel"
-              onchange="if(this.value){const cb=document.getElementById('fc-orario-concordare');if(cb)cb.checked=false;}">${oraFineOpts}</select>
-          </div>
-        </div>
+        <label class="form-lbl" style="margin-bottom:6px;display:block">Fascia oraria</label>
+        <div id="fc-fasce-container"></div>
+        <button type="button" onclick="addFasciaRow()" style="font-size:11px;color:#B45050;font-weight:700;padding:5px 0;background:none;border:none;cursor:pointer;display:flex;align-items:center;gap:5px"><i class="fas fa-plus"></i> altra fascia oraria</button>
       </div>`}
     </div>
 
@@ -1396,6 +1410,13 @@ function buildFormCns(c, dataDefault, tipoForzato){
 
   body.dataset.tipo = tipo;
   if (isTrasf) renderTappe();
+  if (!isTrasf) {
+    // Inizializza fasce orarie
+    const _fasceInit = Array.isArray(c?.fasce_orarie) && c.fasce_orarie.length
+      ? c.fasce_orarie
+      : (c?.ora_prevista ? [{da: c.ora_prevista.slice(0,5), a: c.ora_fine ? c.ora_fine.slice(0,5) : ''}] : [{da:'',a:''}]);
+    _fasceInit.forEach(f => addFasciaRow(f.da||'', f.a||''));
+  }
   if (isEdit && getRuoloLoggato() === 'fattorino') _applyFattorinoRestrictions();
 }
 
@@ -1948,6 +1969,16 @@ async function salvaConsegna(){
   const stato=document.getElementById('fc-stato')?.value||'da_programmare';
   const user=getOperatoreLoggato();
 
+  // Raccoglie tutte le fasce orarie
+  const _fasce = !concordare&&!orarioConcordare
+    ? Array.from(document.querySelectorAll('#fc-fasce-container .fascia-row'))
+        .map(r=>({da:r.querySelector('.fc-fascia-da')?.value||'',a:r.querySelector('.fc-fascia-a')?.value||''}))
+        .filter(f=>f.da)
+    : [];
+  const _ora1 = _fasce[0]?.da||null;
+  const _oraF = _fasce[0]?.a||null;
+  const _fasceOrarie = _fasce.length>1 ? _fasce : null;
+
   let payload;
   if (isFattorinoMode) {
     // Fattorino: solo stato, data, orari
@@ -1955,8 +1986,9 @@ async function salvaConsegna(){
       data_consegna:        dataVal||null,
       da_concordare:        concordare,
       orario_da_concordare: orarioConcordare,
-      ora_prevista:         (!concordare&&!orarioConcordare)?(document.getElementById('fc-ora-inizio')?.value||null):null,
-      ora_fine:             (!concordare&&!orarioConcordare)?(document.getElementById('fc-ora-fine')?.value||null):null,
+      ora_prevista:         _ora1,
+      ora_fine:             _oraF,
+      fasce_orarie:         _fasceOrarie,
       stato,
       motivo:         ['rinviato','annullato'].includes(stato)?(document.getElementById('fc-motivo')?.value.trim()||null):null,
       data_rinvio:    stato==='rinviato'?(document.getElementById('fc-data-rinvio')?.value||null):null,
@@ -1966,8 +1998,9 @@ async function salvaConsegna(){
       data_consegna:               dataVal||null,
       da_concordare:               concordare,
       orario_da_concordare:        orarioConcordare,
-      ora_prevista:                (!concordare&&!orarioConcordare)?(document.getElementById('fc-ora-inizio')?.value||null):null,
-      ora_fine:                    (!concordare&&!orarioConcordare)?(document.getElementById('fc-ora-fine')?.value||null):null,
+      ora_prevista:                _ora1,
+      ora_fine:                    _oraF,
+      fasce_orarie:                _fasceOrarie,
       emporio_partenza:            empPart,
       tipo_destinazione:           tipo,
       emporio_destinazione:        tipo==='emporio'?(document.getElementById('fc-emp-dest')?.value||null):null,
