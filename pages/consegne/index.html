@@ -934,10 +934,31 @@ function renderGiorno(){
     const icon=c.tipo_destinazione==='emporio'?'fa-right-left':(c.tipo_destinazione==='azienda'?'fa-building':'fa-user');
     const tipoLabel=c.tipo_destinazione==='emporio'?'Trasferimento':(c.tipo_destinazione==='azienda'?'Azienda':'Cliente');
 
-    let dest='';
+    let dest='', trsfItinerary='';
     if(c.tipo_destinazione==='emporio'){
-      const tappeStr = Array.isArray(c.tappe)&&c.tappe.length ? c.tappe.map(esc).join(' → ') : (esc(c.emporio_destinazione||''));
-      dest = esc(c.emporio_partenza||'?') + (tappeStr ? ' → ' + tappeStr : '');
+      const allStops=[c.emporio_partenza||'?',...(Array.isArray(c.tappe)&&c.tappe.length?c.tappe:[]),...(c.emporio_destinazione?[c.emporio_destinazione]:[])].filter(Boolean);
+      const fasciaLabel={mattino:'🌤 Mattino',pomeriggio:'🌥 Pomeriggio',entrambi:'🌤🌥 Mattino e pomeriggio'}[c.fascia_trasferimento]||'';
+      const _stops4maps=[c.emporio_partenza,...(Array.isArray(c.tappe)&&c.tappe.length?c.tappe:[c.emporio_destinazione||''].filter(Boolean))];
+      const _mu='https://www.google.com/maps/dir/'+_stops4maps.map(s=>{const _sd=_sediPartenza.find(x=>x.nome===s);const _a=_sd?.indirizzo?[_sd.indirizzo,_sd.cap&&_sd.comune?_sd.cap+' '+_sd.comune:_sd.comune].filter(Boolean).join(', '):s;return encodeURIComponent(_a);}).join('/');
+      trsfItinerary=`<div style="margin:6px 0 2px;padding:10px 12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0">
+        ${allStops.map((stop,i)=>{
+          const isF=i===0,isL=i===allStops.length-1;
+          const dot=isF?'#22c55e':isL?'#B45050':'#64748b';
+          return (i>0?`<div style="width:2px;height:12px;background:#e2e8f0;margin-left:9px"></div>`:'')
+            +`<div style="display:flex;align-items:center;gap:9px">
+              <div style="width:20px;height:20px;border-radius:50%;background:${dot};flex-shrink:0;display:flex;align-items:center;justify-content:center">
+                <i class="fas ${isF?'fa-play':isL?'fa-flag':'fa-circle-dot'}" style="font-size:${isF?8:isL?8:7}px;color:#fff"></i>
+              </div>
+              <span style="font-size:${isF||isL?'14px':'13px'};font-weight:${isF||isL?700:600};color:${isF||isL?'#1e293b':'#475569'};flex:1">${esc(stop)}</span>
+              ${isF?`<span style="font-size:9px;background:#dcfce7;color:#166534;border-radius:4px;padding:1px 6px;font-weight:700">PARTENZA</span>`:isL?`<span style="font-size:9px;background:#fee2e2;color:#991b1b;border-radius:4px;padding:1px 6px;font-weight:700">ARRIVO</span>`:''}
+            </div>`;
+        }).join('')}
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;padding-top:9px;border-top:1px solid #f1f5f9">
+          ${fasciaLabel?`<span style="font-size:12px;color:#475569;font-weight:600">${fasciaLabel}</span>`:'<span></span>'}
+          <a href="${_mu}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;background:#1e293b;color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;text-decoration:none"><i class="fas fa-map-location-dot"></i> Apri Maps</a>
+        </div>
+      </div>`;
+      dest='';
     } else if(c.tipo_destinazione==='azienda'&&c.destinatario_azienda){
       dest = esc(c.destinatario_azienda) + (c.destinatario_nome ? ' · <span style="font-weight:500;opacity:.7">'+esc(c.destinatario_nome)+'</span>' : '');
     } else {
@@ -954,7 +975,8 @@ function renderGiorno(){
     html+=`<span class="di-tipo" style="background:${st.bg};color:${st.c}"><i class="fas ${icon}"></i> ${tipoLabel}</span>`;
     html+=`<span class="di-stato" style="background:${st.bg};color:${st.c}">${st.label}</span>`;
     html+=`</div>`;
-    html+=`<div class="di-dest">${dest}</div>`;
+    if(dest) html+=`<div class="di-dest">${dest}</div>`;
+    if(trsfItinerary) html+=trsfItinerary;
     html+=`<div class="di-meta">`;
     if(oraRange) html+=`<span><i class="fas fa-clock"></i> ${oraRange}</span>`;
     if(c.fattorino) html+=`<span><i class="fas fa-person-biking"></i> ${esc(c.fattorino)}</span>`;
@@ -985,11 +1007,6 @@ function renderGiorno(){
     html+=`<button class="btn btn-outline btn-sm" onclick="apriModifica('${c.id}')"><i class="fas fa-pencil"></i> Modifica</button>`;
     html+=`<button class="btn btn-sm" style="background:${st.bg};color:${st.c};border:1px solid ${st.c}44" onclick="apriModalStato('${c.id}')"><i class="fas fa-circle-dot"></i> Aggiorna stato</button>`;
     if(c.tipo_destinazione!=='emporio') html+=`<button class="btn btn-outline btn-sm" onclick="stampaEtichetta('${c.id}')"><i class="fas fa-tag"></i> Etichetta</button>`;
-    if(c.tipo_destinazione==='emporio'&&c.emporio_partenza){
-      const _stops=[c.emporio_partenza,...(Array.isArray(c.tappe)&&c.tappe.length?c.tappe:[c.emporio_destinazione||''].filter(Boolean))];
-      const _mu='https://www.google.com/maps/dir/'+_stops.map(s=>{const _sd=_sediPartenza.find(x=>x.nome===s);const _a=_sd?.indirizzo?[_sd.indirizzo,_sd.cap&&_sd.comune?_sd.cap+' '+_sd.comune:_sd.comune].filter(Boolean).join(', '):s;return encodeURIComponent(_a);}).join('/');
-      html+=`<a href="${_mu}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration:none"><i class="fas fa-map-location-dot"></i> Maps</a>`;
-    }
     html+=`<button class="btn btn-outline btn-sm" onclick="duplicaConsegna('${c.id}')"><i class="fas fa-copy"></i> Duplica</button>`;
     if(c.tipo_destinazione==='emporio') html+=`<button class="btn btn-outline btn-sm" onclick="apriPeriodico('${c.id}')"><i class="fas fa-rotate"></i> Periodico</button>`;
     html+=`</div></div>`;
@@ -1623,11 +1640,18 @@ async function _geocodeStop(nome){
   const wait=400-(Date.now()-_lastGeocode);
   if(wait>0) await new Promise(r=>setTimeout(r,wait));
   _lastGeocode=Date.now();
-  const sede=_sediPartenza.find(s=>s.nome===nome);
-  const q=sede?.indirizzo?`${sede.indirizzo}, ${sede.cap?sede.cap+' ':''  }${sede.comune}, Italia`:`${nome}, Italia`;
+  // Match esatto o parziale case-insensitive
+  const nomeLc=nome.trim().toLowerCase();
+  const sede=_sediPartenza.find(s=>s.nome.trim().toLowerCase()===nomeLc)
+    || _sediPartenza.find(s=>nomeLc.includes(s.nome.trim().toLowerCase()))
+    || _sediPartenza.find(s=>{const c=(s.comune||'').toLowerCase();return c&&nomeLc.includes(c);});
+  const q=sede?.indirizzo
+    ?`${sede.indirizzo}, ${sede.cap?sede.cap+' ':''}${sede.comune}, Italia`
+    :sede?.comune?`${sede.comune}, Italia`
+    :`${nome}, Italia`;
   const res=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=it`);
   const data=await res.json();
-  if(!data.length) throw new Error(`"${nome}" non trovato`);
+  if(!data.length) throw new Error(`"${nome}" non trovato — verifica l'indirizzo nella sezione Luoghi`);
   _percorsoCoords[nome]=[parseFloat(data[0].lon),parseFloat(data[0].lat)];
   return _percorsoCoords[nome];
 }
