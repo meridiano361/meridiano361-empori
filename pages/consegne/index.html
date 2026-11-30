@@ -574,7 +574,7 @@ async function init(){
 
 async function loadSediPartenza(){
   try{
-    const {data} = await _sb.from('sedi_partenza').select('id,nome,indirizzo,comune,cap').eq('attiva',true).order('ordine');
+    const {data} = await _sb.from('sedi_partenza').select('id,nome,indirizzo,comune,cap,provincia').eq('attiva',true).order('ordine');
     _sediPartenza = data || [];
   }catch{ _sediPartenza = []; }
   const sel = document.getElementById('f-emp');
@@ -1646,7 +1646,7 @@ async function _geocodeStop(nome){
     || _sediPartenza.find(s=>{const c=(s.comune||'').toLowerCase();return c&&nomeLc.includes(c);});
   // Se non in memoria, cerca live nel DB (sede inattiva o aggiunta dopo il caricamento)
   if(!sede?.indirizzo){
-    const {data:dbS}=await _sb.from('sedi_partenza').select('nome,indirizzo,comune,cap').eq('nome',nome).maybeSingle();
+    const {data:dbS}=await _sb.from('sedi_partenza').select('nome,indirizzo,comune,cap,provincia').eq('nome',nome).maybeSingle();
     if(dbS?.indirizzo){ sede=dbS; _sediPartenza.push(dbS); }
   }
   const q=sede?.indirizzo
@@ -1655,7 +1655,17 @@ async function _geocodeStop(nome){
     :`${nome}, Italia`;
   const res=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=it`);
   const data=await res.json();
-  if(!data.length) throw new Error(`"${nome}" non trovato — verifica l'indirizzo nella sezione Luoghi`);
+  if(!data.length){
+    // Fallback: geocodifica solo il comune (coordinate approssimate ma funzionanti)
+    if(sede?.comune){
+      const wait2=400-(Date.now()-_lastGeocode);if(wait2>0)await new Promise(r=>setTimeout(r,wait2));_lastGeocode=Date.now();
+      const q2=`${sede.comune}${sede.cap?', '+sede.cap:''}, Italia`;
+      const r2=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q2)}&format=json&limit=1&countrycodes=it`);
+      const d2=await r2.json();
+      if(d2.length){_percorsoCoords[nome]=[parseFloat(d2[0].lon),parseFloat(d2[0].lat)];return _percorsoCoords[nome];}
+    }
+    throw new Error(`"${nome}" non trovato — verifica l'indirizzo nella sezione Luoghi`);
+  }
   _percorsoCoords[nome]=[parseFloat(data[0].lon),parseFloat(data[0].lat)];
   return _percorsoCoords[nome];
 }
@@ -2321,12 +2331,15 @@ function renderLuoghiModal(){
         </div></div>
         <div class="form-row">
           <div class="form-field"><label class="form-lbl">Comune</label>
-            <input id="ln-com-${s.id}" class="form-inp" value="${esc(s.comune||'')}">
+            <input id="ln-com-${s.id}" class="form-inp" value="${esc(s.comune||'')}" onblur="_autoFillCapProv(${s.id},this.value)">
           </div>
           <div class="form-field"><label class="form-lbl">CAP</label>
             <input id="ln-cap-${s.id}" class="form-inp" maxlength="5" inputmode="numeric" value="${esc(s.cap||'')}">
           </div>
         </div>
+        <div class="form-row r1"><div class="form-field"><label class="form-lbl">Provincia</label>
+          <input id="ln-pro-${s.id}" class="form-inp" value="${esc(s.provincia||'')}" maxlength="80" placeholder="es. Cremona">
+        </div></div>
         ${s.indirizzo||s.comune?`<a href="https://maps.google.com/?q=${encodeURIComponent([s.indirizzo,s.cap&&s.comune?s.cap+' '+s.comune:s.comune].filter(Boolean).join(', '))}" target="_blank" rel="noopener" style="font-size:11px;color:#1a73e8;text-decoration:none;display:inline-flex;align-items:center;gap:4px;margin-bottom:8px"><i class="fas fa-map-location-dot"></i> Verifica su Maps</a>`:''}
         <div style="display:flex;gap:8px;margin-top:4px">
           <button class="btn btn-red" style="flex:1;justify-content:center;padding:8px" onclick="salvaLuogo(${s.id})"><i class="fas fa-check"></i> Salva</button>
@@ -2345,6 +2358,22 @@ function toggleLuogoEdit(id){
   if(chev) chev.style.transform=open?'rotate(180deg)':'';
 }
 
+async function _autoFillCapProv(id, comune) {
+  if (!comune.trim()) return;
+  const capEl = document.getElementById(`ln-cap-${id}`);
+  const proEl = document.getElementById(`ln-pro-${id}`);
+  if (capEl?.value.trim() && proEl?.value.trim()) return;
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(comune.trim()+', Italia')}&format=json&addressdetails=1&limit=1&countrycodes=it`);
+    const data = await res.json();
+    if (data.length) {
+      const addr = data[0].address;
+      if (capEl && !capEl.value.trim()) capEl.value = (addr.postcode||'').substring(0,5);
+      if (proEl && !proEl.value.trim()) proEl.value = addr.county || addr.state_district || '';
+    }
+  } catch(e) {}
+}
+
 async function salvaLuogo(id){
   const nome=document.getElementById('ln-nome-'+id)?.value.trim();
   if(!nome){M361.toast('Nome obbligatorio','warn');return;}
@@ -2353,6 +2382,7 @@ async function salvaLuogo(id){
     indirizzo: document.getElementById('ln-ind-'+id)?.value.trim()||null,
     comune:    document.getElementById('ln-com-'+id)?.value.trim()||null,
     cap:       document.getElementById('ln-cap-'+id)?.value.trim()||null,
+    provincia: document.getElementById('ln-pro-'+id)?.value.trim()||null,
   }).eq('id',id);
   if(error){M361.toast('Errore: '+error.message,'err');return;}
   M361.toast('Luogo salvato','ok');
@@ -2386,7 +2416,7 @@ async function aggiungiLuogo(){
 
 async function _ricaricaSedi(){
   try{
-    const {data}=await _sb.from('sedi_partenza').select('id,nome,indirizzo,comune,cap').eq('attiva',true).order('ordine');
+    const {data}=await _sb.from('sedi_partenza').select('id,nome,indirizzo,comune,cap,provincia').eq('attiva',true).order('ordine');
     _sediPartenza=data||[];
     // Aggiorna le select/datalist nel form trasferimento se aperto
     const dl=document.getElementById('dl-sedi-partenza');
