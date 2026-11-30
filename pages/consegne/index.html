@@ -966,7 +966,7 @@ function renderGiorno(){
       if(c.destinatario_indirizzo) parts.push(c.destinatario_indirizzo+(c.destinatario_citta?', '+c.destinatario_citta:''));
       dest=parts.filter(Boolean).map(esc).join(' • ');
     }
-    dest=dest||'Destinazione non specificata';
+    if(c.tipo_destinazione!=='emporio') dest=dest||'Destinazione non specificata';
 
     const oraRange=c.ora_prevista?(c.ora_fine?`${fmtOra(c.ora_prevista)}–${fmtOra(c.ora_fine)}`:fmtOra(c.ora_prevista)):'';
 
@@ -1653,17 +1653,18 @@ async function _geocodeStop(nome){
     ?`${sede.indirizzo}, ${sede.cap?sede.cap+' ':''}${sede.comune}, Italia`
     :sede?.comune?`${sede.comune}, Italia`
     :`${nome}, Italia`;
-  const res=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=it`);
-  const data=await res.json();
+  // Coordinate di fallback per le città più comuni (evita second Nominatim call e rate limiting)
+  const _CITY_COORDS={cremona:[10.0229,45.1333],casalmaggiore:[10.4229,44.9828],viadana:[10.5202,44.9263],'reggio emilia':[10.6306,44.6983],mantova:[10.7919,45.1564],rovereto:[11.0441,45.8912],brescia:[10.2118,45.5416],bergamo:[9.6701,45.6983],milano:[9.1900,45.4642],verona:[10.9922,45.4384],piacenza:[9.6920,45.0526],parma:[10.3279,44.8015],cremona:[10.0229,45.1333]};
+  let data=[];
+  try{
+    const res=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=it`);
+    data=await res.json();
+  }catch(e){/* fetch failed, try city fallback */}
   if(!data.length){
-    // Fallback: geocodifica solo il comune (coordinate approssimate ma funzionanti)
-    if(sede?.comune){
-      const wait2=400-(Date.now()-_lastGeocode);if(wait2>0)await new Promise(r=>setTimeout(r,wait2));_lastGeocode=Date.now();
-      const q2=`${sede.comune}${sede.cap?', '+sede.cap:''}, Italia`;
-      const r2=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q2)}&format=json&limit=1&countrycodes=it`);
-      const d2=await r2.json();
-      if(d2.length){_percorsoCoords[nome]=[parseFloat(d2[0].lon),parseFloat(d2[0].lat)];return _percorsoCoords[nome];}
-    }
+    // Fallback: coordinate hardcoded per comuni noti
+    const comuneLc=(sede?.comune||'').toLowerCase().trim();
+    const cityCoord=_CITY_COORDS[comuneLc];
+    if(cityCoord){_percorsoCoords[nome]=cityCoord;return cityCoord;}
     throw new Error(`"${nome}" non trovato — verifica l'indirizzo nella sezione Luoghi`);
   }
   _percorsoCoords[nome]=[parseFloat(data[0].lon),parseFloat(data[0].lat)];
@@ -1684,8 +1685,12 @@ async function calcolaPercorso(){
     const coords=[];
     for(const s of stops) coords.push(await _geocodeStop(s));
     const coordStr=coords.map(c=>c.join(',')).join(';');
-    const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=false&steps=true`);
-    const d=await r.json();
+    let r,d;
+    for(let _try=0;_try<2;_try++){
+      try{r=await fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=false&steps=true`);d=await r.json();break;}
+      catch(e){if(_try===1) throw new Error('Server percorso non raggiungibile — riprova tra qualche secondo');}
+      await new Promise(r=>setTimeout(r,1500));
+    }
     if(d.code!=='Ok') throw new Error('Errore routing: '+d.message);
     const route=d.routes[0];
     const km=route.distance/1000;
