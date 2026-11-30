@@ -946,6 +946,16 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
         <div style="font-size:13px;color:#64748b">Tessera digitale attivata con successo!</div>
       </div>
 
+      <!-- Domanda tessera cartacea -->
+      <div id="converti-fisica-prompt" style="background:#fefce8;border:1.5px solid #fde68a;border-radius:12px;padding:12px 14px;margin-bottom:14px">
+        <div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:9px">📋 Cosa succede alla tessera cartacea?</div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap">
+          <button type="button" onclick="_convertiMantieniCartacea()" style="font-size:11px;font-weight:800;padding:6px 10px;border:1.5px solid #d97706;border-radius:7px;background:#fff;color:#b45309;cursor:pointer;flex:1">🗂️ Mantieni</button>
+          <button type="button" onclick="_convertiRimuoviCartacea()" style="font-size:11px;font-weight:800;padding:6px 10px;border:1.5px solid #94a3b8;border-radius:7px;background:#fff;color:#475569;cursor:pointer;flex:1">↩️ Sostituita</button>
+          <button type="button" onclick="_convertiRimuoviCartacea()" style="font-size:11px;font-weight:800;padding:6px 10px;border:1.5px solid #94a3b8;border-radius:7px;background:#fff;color:#475569;cursor:pointer;flex:1">✅ Completata</button>
+        </div>
+      </div>
+
       <!-- Spesa opzionale -->
       <div style="background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:16px">
         <label style="display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:#374151;cursor:pointer">
@@ -1749,6 +1759,20 @@ function _fisicaKeep() {
 function _fisicaRimuovi() {
   document.getElementById('f-carta-fisica').checked = false;
   document.getElementById('f-fisica-prompt').style.display = 'none';
+}
+function _convertiMantieniCartacea() {
+  document.getElementById('converti-fisica-prompt').style.display = 'none';
+}
+async function _convertiRimuoviCartacea() {
+  const prompt = document.getElementById('converti-fisica-prompt');
+  prompt.style.opacity = '0.5';
+  prompt.querySelectorAll('button').forEach(b => b.disabled = true);
+  if (_convertiTesseraId) {
+    await _sb.from('tessere').update({ ha_carta_fisica: false }).eq('id', _convertiTesseraId);
+    const idx = allTessere.findIndex(x => x.id === _convertiTesseraId);
+    if (idx >= 0) allTessere[idx] = { ...allTessere[idx], ha_carta_fisica: false };
+  }
+  prompt.style.display = 'none';
 }
 
 function _buildTessereMap() {
@@ -5550,6 +5574,8 @@ function apriConvertiModal() {
   document.getElementById('converti-spesa-importo').value = '';
   document.getElementById('converti-spesa-preview').textContent = '';
   document.getElementById('btn-converti-wa-label').textContent = 'Invia su WA';
+  const fp = document.getElementById('converti-fisica-prompt');
+  if (fp) { fp.style.display = ''; fp.style.opacity = '1'; fp.querySelectorAll('button').forEach(b => b.disabled = false); }
   converti_step(1);
   document.getElementById('converti-modal').classList.add('open');
   setTimeout(() => document.getElementById('converti-search').focus(), 200);
