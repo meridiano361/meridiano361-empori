@@ -1202,14 +1202,15 @@ function buildFormCns(c, dataDefault, tipoForzato){
         <div class="form-field" style="flex:1">
           <label class="form-lbl">Dal *</label>
           <input id="fc-data" class="form-inp" type="date"
-            value="${isEdit ? (c.da_concordare ? '' : (c.data_consegna||'')) : (dataDefault||dateKey(new Date()))}"
-            oninput="if(this.value){const cb=document.getElementById('fc-concordare');if(cb)cb.checked=false;}">
+            value="${isEdit ? (c.data_consegna||'') : (dataDefault||dateKey(new Date()))}"
+            oninput="if(this.value&&!document.getElementById('fc-data-fine')?.value){const cb=document.getElementById('fc-concordare');if(cb)cb.checked=false;}">
         </div>
         <div class="form-field" id="fc-fino-al-wrap" style="flex:1;${isEdit&&c.data_consegna_fine?'':'display:none'}">
           <label class="form-lbl">Fino al</label>
           <div style="display:flex;align-items:center;gap:4px">
-            <input id="fc-data-fine" class="form-inp" type="date" value="${isEdit?c.data_consegna_fine||'':''}" style="flex:1">
-            <button type="button" onclick="document.getElementById('fc-fino-al-wrap').style.display='none';document.getElementById('fc-data-fine').value=''" style="background:none;border:none;cursor:pointer;color:#94a3b8;font-size:16px;padding:4px;line-height:1" title="Rimuovi range"><i class="fas fa-xmark"></i></button>
+            <input id="fc-data-fine" class="form-inp" type="date" value="${isEdit?c.data_consegna_fine||'':''}" style="flex:1"
+              oninput="if(this.value){const cb=document.getElementById('fc-concordare');if(cb){cb.checked=true;onConcordareGiornoChange();}}">
+            <button type="button" onclick="document.getElementById('fc-fino-al-wrap').style.display='none';document.getElementById('fc-data-fine').value='';document.getElementById('fc-btn-range').style.display='';if(document.getElementById('fc-data')?.value){const cb=document.getElementById('fc-concordare');if(cb)cb.checked=false;}" style="background:none;border:none;cursor:pointer;color:#94a3b8;font-size:16px;padding:4px;line-height:1" title="Rimuovi range"><i class="fas fa-xmark"></i></button>
           </div>
         </div>
         <button type="button" id="fc-btn-range" onclick="toggleRangeData()" style="flex-shrink:0;padding:8px 10px;background:#f1f5f9;border:1.5px solid #e2e8f0;border-radius:9px;cursor:pointer;color:#64748b;font-size:11px;font-weight:700;white-space:nowrap;${isEdit&&c.data_consegna_fine?'display:none':''}" title="Aggiungi data fine consegna">
@@ -1905,8 +1906,12 @@ function toggleRangeData(){
 function onConcordareGiornoChange(){
   const checked = document.getElementById('fc-concordare')?.checked;
   if(checked){
-    const dataInp = document.getElementById('fc-data');
-    if(dataInp) dataInp.value = '';
+    // Se c'è un range, non svuotiamo la data di inizio (serve come "prima data possibile")
+    const haRange = !!document.getElementById('fc-data-fine')?.value;
+    if(!haRange){
+      const dataInp = document.getElementById('fc-data');
+      if(dataInp) dataInp.value = '';
+    }
   }
 }
 function onConcordareOrarioChange(){
