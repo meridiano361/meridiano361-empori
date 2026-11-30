@@ -1640,11 +1640,15 @@ async function _geocodeStop(nome){
   const wait=400-(Date.now()-_lastGeocode);
   if(wait>0) await new Promise(r=>setTimeout(r,wait));
   _lastGeocode=Date.now();
-  // Match esatto o parziale case-insensitive
   const nomeLc=nome.trim().toLowerCase();
-  const sede=_sediPartenza.find(s=>s.nome.trim().toLowerCase()===nomeLc)
+  let sede=_sediPartenza.find(s=>s.nome.trim().toLowerCase()===nomeLc)
     || _sediPartenza.find(s=>nomeLc.includes(s.nome.trim().toLowerCase()))
     || _sediPartenza.find(s=>{const c=(s.comune||'').toLowerCase();return c&&nomeLc.includes(c);});
+  // Se non in memoria, cerca live nel DB (sede inattiva o aggiunta dopo il caricamento)
+  if(!sede?.indirizzo){
+    const {data:dbS}=await _sb.from('sedi_partenza').select('nome,indirizzo,comune,cap').eq('nome',nome).maybeSingle();
+    if(dbS?.indirizzo){ sede=dbS; _sediPartenza.push(dbS); }
+  }
   const q=sede?.indirizzo
     ?`${sede.indirizzo}, ${sede.cap?sede.cap+' ':''}${sede.comune}, Italia`
     :sede?.comune?`${sede.comune}, Italia`
