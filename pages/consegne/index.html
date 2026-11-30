@@ -553,6 +553,7 @@ let _currentTempoPagamento  = null; // null | 'subito' | 'dopo'
 let _currentMetodoPagamento = null;
 let _rubricaOpen  = false;
 let _trasfTappe   = [];
+let _trasfTappeNote = [];
 let _rubricaResults = [];
 let _percorsoCoords = {}; // cache geocoding: nome → [lon, lat]
 let _lastGeocode = 0;
@@ -1151,6 +1152,7 @@ function buildFormCns(c, dataDefault, tipoForzato){
   _currentMetodoPagamento = isEdit ? (c.metodo_pagamento || null) : null;
   _rubricaOpen = false;
   _trasfTappe = isTrasf ? (isEdit&&Array.isArray(c.tappe) ? [...c.tappe] : []) : [];
+  _trasfTappeNote = isTrasf ? (isEdit&&Array.isArray(c.tappe_note) ? [...c.tappe_note] : []) : [];
 
   const curUser = getOperatoreLoggato();
   const compilatoLbl = isEdit ? esc(c.creato_da||'—') : esc(curUser?.nome||curUser?.email||'—');
@@ -1517,28 +1519,33 @@ function _applyFattorinoRestrictions() {
 function renderTappe(){
   const list = document.getElementById('tappe-list');
   if(!list) return;
-  // Render tappe list
   const n = _trasfTappe.length;
   list.innerHTML = n===0
     ? '<div style="font-size:12px;color:#94a3b8;padding:4px 0">Nessuna tappa aggiunta</div>'
     : _trasfTappe.map((t,i)=>{
       const _sd=_sediPartenza.find(s=>s.nome===t);
       const _mq=_sd?.indirizzo?[_sd.indirizzo,_sd.cap&&_sd.comune?_sd.cap+' '+_sd.comune:_sd.comune].filter(Boolean).join(', '):t;
+      const nota=_trasfTappeNote[i]||'';
       return `
-      <div style="display:flex;align-items:center;gap:5px;background:#f1f5f9;border-radius:8px;padding:5px 8px;margin-bottom:4px">
-        <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0">
-          <button type="button" onclick="spostaTappa(${i},-1)" ${i===0?'disabled':''} style="background:none;border:none;cursor:pointer;color:${i===0?'#e2e8f0':'#94a3b8'};font-size:11px;padding:0;line-height:1;height:12px" title="Su"><i class="fas fa-chevron-up"></i></button>
-          <button type="button" onclick="spostaTappa(${i},1)" ${i===n-1?'disabled':''} style="background:none;border:none;cursor:pointer;color:${i===n-1?'#e2e8f0':'#94a3b8'};font-size:11px;padding:0;line-height:1;height:12px" title="Giù"><i class="fas fa-chevron-down"></i></button>
+      <div style="display:flex;flex-direction:column;gap:3px;background:#f1f5f9;border-radius:8px;padding:5px 8px;margin-bottom:4px">
+        <div style="display:flex;align-items:center;gap:5px">
+          <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0">
+            <button type="button" onclick="spostaTappa(${i},-1)" ${i===0?'disabled':''} style="background:none;border:none;cursor:pointer;color:${i===0?'#e2e8f0':'#94a3b8'};font-size:11px;padding:0;line-height:1;height:12px" title="Su"><i class="fas fa-chevron-up"></i></button>
+            <button type="button" onclick="spostaTappa(${i},1)" ${i===n-1?'disabled':''} style="background:none;border:none;cursor:pointer;color:${i===n-1?'#e2e8f0':'#94a3b8'};font-size:11px;padding:0;line-height:1;height:12px" title="Giù"><i class="fas fa-chevron-down"></i></button>
+          </div>
+          <span style="font-size:12px;font-weight:700;color:#64748b;min-width:16px;flex-shrink:0">${i+1}.</span>
+          <input type="text" list="dl-sedi-partenza" data-tappa-idx="${i}" value="${esc(t)}" autocomplete="off"
+            style="font-size:13px;font-weight:600;color:#1e293b;flex:1;min-width:0;border:none;background:transparent;padding:2px 4px;border-radius:4px;outline:none"
+            onfocus="this.style.background='#e2e8f0'" onblur="this.style.background='transparent';_aggiornaTappa(${i},this.value)"
+            onkeydown="if(event.key==='Enter'){this.blur();}">
+          <a href="https://maps.google.com/maps?q=${encodeURIComponent(_mq)}" target="_blank" rel="noopener" style="color:#94a3b8;font-size:13px;text-decoration:none;line-height:1;padding:0 2px;display:flex;align-items:center;flex-shrink:0" title="Apri in Google Maps"><i class="fas fa-map-location-dot"></i></a>
+          <button type="button" onclick="rimuoviTappa(${i})" style="background:none;border:none;cursor:pointer;color:#94a3b8;font-size:14px;padding:0;line-height:1;flex-shrink:0" title="Rimuovi">
+            <i class="fas fa-xmark"></i>
+          </button>
         </div>
-        <span style="font-size:12px;font-weight:700;color:#64748b;min-width:16px;flex-shrink:0">${i+1}.</span>
-        <input type="text" list="dl-sedi-partenza" data-tappa-idx="${i}" value="${esc(t)}" autocomplete="off"
-          style="font-size:13px;font-weight:600;color:#1e293b;flex:1;min-width:0;border:none;background:transparent;padding:2px 4px;border-radius:4px;outline:none"
-          onfocus="this.style.background='#e2e8f0'" onblur="this.style.background='transparent';_aggiornaTappa(${i},this.value)"
-          onkeydown="if(event.key==='Enter'){this.blur();}">
-        <a href="https://maps.google.com/maps?q=${encodeURIComponent(_mq)}" target="_blank" rel="noopener" style="color:#94a3b8;font-size:13px;text-decoration:none;line-height:1;padding:0 2px;display:flex;align-items:center;flex-shrink:0" title="Apri in Google Maps"><i class="fas fa-map-location-dot"></i></a>
-        <button type="button" onclick="rimuoviTappa(${i})" style="background:none;border:none;cursor:pointer;color:#94a3b8;font-size:14px;padding:0;line-height:1;flex-shrink:0" title="Rimuovi">
-          <i class="fas fa-xmark"></i>
-        </button>
+        <input type="text" data-nota-idx="${i}" value="${esc(nota)}" placeholder="Nota (opzionale)…" autocomplete="off"
+          style="font-size:11px;color:#64748b;border:none;background:transparent;padding:1px 4px 1px 24px;border-radius:4px;outline:none;width:100%;box-sizing:border-box"
+          onfocus="this.style.background='#e2e8f0'" onblur="this.style.background='transparent';_aggiornaTappaNota(${i},this.value)">
       </div>`;
     }).join('');
 }
@@ -1551,10 +1558,21 @@ function _getTappe(){
   }
   return [..._trasfTappe];
 }
+function _getTappeNote(){
+  const list = document.getElementById('tappe-list');
+  if(list){
+    const inputs = list.querySelectorAll('[data-nota-idx]');
+    if(inputs.length > 0) return Array.from(inputs).map(inp=>inp.value.trim());
+  }
+  return [..._trasfTappeNote];
+}
 
 function _aggiornaTappa(idx, val){
   const v = val.trim();
   if(v && _trasfTappe[idx] !== v) _trasfTappe[idx] = v;
+}
+function _aggiornaTappaNota(idx, val){
+  _trasfTappeNote[idx] = val.trim();
 }
 
 function aggiungiTappa(){
@@ -1567,6 +1585,7 @@ function aggiungiTappa(){
 
 function rimuoviTappa(idx){
   _trasfTappe.splice(idx,1);
+  _trasfTappeNote.splice(idx,1);
   renderTappe();
 }
 
@@ -1883,6 +1902,7 @@ function spostaTappa(idx, dir){
   const newIdx = idx+dir;
   if(newIdx<0||newIdx>=_trasfTappe.length) return;
   [_trasfTappe[idx],_trasfTappe[newIdx]]=[_trasfTappe[newIdx],_trasfTappe[idx]];
+  [_trasfTappeNote[idx],_trasfTappeNote[newIdx]]=[_trasfTappeNote[newIdx],_trasfTappeNote[idx]];
   renderTappe();
 }
 
@@ -2133,6 +2153,7 @@ async function salvaConsegna(){
       emporio_destinazione:        tipo==='emporio'?(document.getElementById('fc-emp-dest')?.value||null):null,
       fascia_trasferimento:        tipo==='emporio'?(()=>{const m=document.getElementById('fc-trasf-mattino')?.checked,p=document.getElementById('fc-trasf-pomeriggio')?.checked;return(m&&p)?'entrambi':m?'mattino':p?'pomeriggio':null;})():null,
       tappe:                       tipo==='emporio'?(()=>{const t=_getTappe();return t.length>0?t:null;})():null,
+      tappe_note:                  tipo==='emporio'?_getTappeNote():null,
       destinatario_azienda:        tipo==='azienda'?(document.getElementById('fc-dest-azienda')?.value.trim()||null):null,
       telefono_azienda:            tipo==='azienda'?(document.getElementById('fc-dest-tel-az')?.value.trim()||null):null,
       tempo_pagamento:             tipo!=='emporio'&&_currentTipoPagamento==='da_pagare'?(_currentTempoPagamento||null):null,
