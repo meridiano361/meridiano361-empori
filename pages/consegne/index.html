@@ -82,6 +82,10 @@
     .btn-sm{padding:5px 10px;font-size:11px}
     .btn-ghost{background:#f1f5f9;border:none;color:#334155;padding:5px 10px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;font-family:inherit}
     .btn-ghost:hover{background:#e2e8f0}
+    @media(max-width:640px){
+      #btn-luoghi .btn-label,#btn-percorso .btn-label,#btn-nuova-trasf .btn-label{display:none}
+      #btn-nuova span.btn-label{display:none}
+    }
     .btn-filtri{background:#f1f5f9;border:none;color:#334155;padding:5px 10px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700;font-family:inherit;display:flex;align-items:center;gap:5px}
     .btn-filtri.has-active{background:#fdf1f0;color:var(--red)}
     .btn-danger{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
@@ -345,17 +349,17 @@
         <i class="fas fa-circle-info" style="color:#3b82f6"></i>
       </button>
       <div style="margin-left:auto;display:flex;gap:6px;flex-shrink:0">
-        <button id="btn-luoghi" class="btn btn-ghost" onclick="apriLuoghi()" style="display:none">
-          <i class="fas fa-map-pin"></i> Luoghi
+        <button id="btn-luoghi" class="btn btn-ghost" onclick="apriLuoghi()" style="display:none" title="Luoghi">
+          <i class="fas fa-map-pin"></i><span class="btn-label"> Luoghi</span>
         </button>
         <button class="btn btn-ghost" onclick="showPercorso()" title="Percorso del giorno" id="btn-percorso" style="display:none">
-          <i class="fas fa-route"></i> Percorso
+          <i class="fas fa-route"></i><span class="btn-label"> Percorso</span>
         </button>
-        <button class="btn btn-outline" onclick="apriNuovaTrasf(null)">
-          <i class="fas fa-right-left"></i> Trasferimento
+        <button id="btn-nuova-trasf" class="btn btn-outline" onclick="apriNuovaTrasf(null)" title="Nuovo trasferimento">
+          <i class="fas fa-right-left"></i><span class="btn-label"> Trasferimento</span>
         </button>
-        <button class="btn btn-red" onclick="apriNuova(null)">
-          <i class="fas fa-plus"></i> Nuova consegna
+        <button id="btn-nuova" class="btn btn-red" onclick="apriNuova(null)" title="Nuova consegna">
+          <i class="fas fa-plus"></i><span class="btn-label"> Nuova consegna</span>
         </button>
       </div>
     </div>
@@ -993,17 +997,19 @@ function renderGiorno(){
         ${allStops.map((stop,i)=>{
           const isF=i===0,isL=i===allStops.length-1;
           const dot=isF?'#22c55e':isL?'#B45050':'#64748b';
-          // Note: index 0 è partenza, 1..n sono tappe (nota a indice i-1), ultimo è arrivo
           const nota=(!isF&&!isL)?(_tappeNote[i-1]||''):'';
+          const _sd=_sediPartenza.find(x=>x.nome===stop);
+          const _addr=_sd?.indirizzo?[_sd.indirizzo,_sd.cap&&_sd.comune?_sd.cap+' '+_sd.comune:_sd.comune].filter(Boolean).join(', '):stop;
+          const _mapsStop='https://www.google.com/maps/search/'+encodeURIComponent(_addr);
           return (i>0?`<div style="width:2px;height:${nota?16:12}px;background:#e2e8f0;margin-left:9px"></div>`:'')
             +`<div style="display:flex;flex-direction:column;gap:1px">
-              <div style="display:flex;align-items:center;gap:9px">
+              <a href="${_mapsStop}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:9px;text-decoration:none;border-radius:8px;padding:2px 4px;margin:-2px -4px;transition:background .15s" onmouseenter="this.style.background='#e2e8f0'" onmouseleave="this.style.background='transparent'" ontouchstart="this.style.background='#e2e8f0'" ontouchend="this.style.background='transparent'">
                 <div style="width:20px;height:20px;border-radius:50%;background:${dot};flex-shrink:0;display:flex;align-items:center;justify-content:center">
                   <i class="fas ${isF?'fa-play':isL?'fa-flag':'fa-circle-dot'}" style="font-size:${isF?8:isL?8:7}px;color:#fff"></i>
                 </div>
                 <span style="font-size:${isF||isL?'14px':'13px'};font-weight:${isF||isL?700:600};color:${isF||isL?'#1e293b':'#475569'};flex:1">${esc(stop)}</span>
-                ${isF?`<span style="font-size:9px;background:#dcfce7;color:#166534;border-radius:4px;padding:1px 6px;font-weight:700">PARTENZA</span>`:isL?`<span style="font-size:9px;background:#fee2e2;color:#991b1b;border-radius:4px;padding:1px 6px;font-weight:700">ARRIVO</span>`:''}
-              </div>
+                ${isF?`<span style="font-size:9px;background:#dcfce7;color:#166534;border-radius:4px;padding:1px 6px;font-weight:700">PARTENZA</span>`:isL?`<span style="font-size:9px;background:#fee2e2;color:#991b1b;border-radius:4px;padding:1px 6px;font-weight:700">ARRIVO</span>`:`<i class="fas fa-map-location-dot" style="color:#cbd5e1;font-size:12px;flex-shrink:0"></i>`}
+              </a>
               ${nota?`<div style="margin-left:29px;font-size:11px;color:#94a3b8;font-style:italic">${esc(nota)}</div>`:''}
             </div>`;
         }).join('')}
