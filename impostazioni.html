@@ -5694,15 +5694,27 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
     }
 
     async function caricaProdotti() {
-        const [{ data: fr }, { data: pu }] = await Promise.all([
-            db.from('frontalini_catalogo').select('*').order('descrizione'),
-            db.from('prodotti_catalogo').select('*').order('descrizione'),
-        ]);
-        _prodFrontalini = fr || [];
-        _prodFornitura  = [];
-        _prodUnificati  = pu || [];
-        _aggiornaFiltriProd();
-        renderProdAll();
+        const tbody = document.getElementById('prod-all-tbody');
+        if (tbody) tbody.innerHTML = `<tr><td colspan="13" class="prod-empty"><i class="fas fa-spinner fa-spin" style="margin-right:6px"></i>Caricamento…</td></tr>`;
+        try {
+            const [resF, resPu] = await Promise.all([
+                db.from('frontalini_catalogo').select('*').order('descrizione'),
+                db.from('prodotti_catalogo').select('*').order('descrizione'),
+            ]);
+            if (resF.error) throw resF.error;
+            if (resPu.error) throw resPu.error;
+            _prodFrontalini = resF.data || [];
+            _prodFornitura  = [];
+            _prodUnificati  = resPu.data || [];
+            try { _aggiornaFiltriProd(); } catch(e) { console.warn('_aggiornaFiltriProd:', e); }
+            renderProdAll();
+        } catch(err) {
+            console.error('caricaProdotti:', err);
+            if (tbody) tbody.innerHTML = `<tr><td colspan="13" class="prod-empty" style="color:#ef4444">
+                <i class="fas fa-triangle-exclamation" style="margin-right:6px"></i>Errore caricamento: ${escHtml(err.message||String(err))}
+                <button onclick="caricaProdotti()" style="margin-left:12px;padding:3px 10px;border-radius:6px;border:1px solid #ef4444;background:none;color:#ef4444;cursor:pointer;font-size:12px;font-family:inherit">Riprova</button>
+            </td></tr>`;
+        }
     }
 
     function _aggiornaFiltriProd() {
