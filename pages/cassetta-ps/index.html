@@ -14,7 +14,7 @@
     body { font-family:'CenturyGothic','Century Gothic',sans-serif; background:#f8fafc; }
     .toolbar { position:sticky;top:56px;z-index:20;background:white;border-bottom:1px solid #e2e8f0;padding:8px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;box-shadow:0 1px 3px rgba(0,0,0,.04); }
     input[type=text],input[type=date],textarea,select { border:1px solid #e2e8f0;border-radius:8px;padding:5px 10px;font-size:13px;background:white;font-family:'CenturyGothic','Century Gothic',sans-serif; }
-    input:focus,textarea:focus { outline:none;border-color:var(--red); }
+    input:focus,textarea:focus,select:focus { outline:none;border-color:var(--red); }
 
     /* ── Scheda verifica ── */
     .verifica-card { background:white;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;margin-bottom:12px; }
@@ -30,13 +30,26 @@
     .check-tbl tr:last-child td { border-bottom:none; }
     .check-tbl tr:hover td { background:#fef2f2; }
     .check-tbl .gruppo-hdr td { background:#f8fafc;font-weight:800;font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.05em;padding:6px 10px; }
-    .check-tbl .obbligatorio { color:var(--red);font-weight:700;font-size:10px; }
-    .check-tbl .consigliato  { color:#9ca3af;font-size:10px; }
+    .check-tbl .obbligatorio { color:var(--red);font-weight:700; }
 
-    input[type=checkbox].big { width:18px;height:18px;accent-color:var(--red);cursor:pointer; }
-    input[type=checkbox].big-warn { width:18px;height:18px;accent-color:#f59e0b;cursor:pointer; }
-    input.scad { width:110px;border:1px solid #e2e8f0;border-radius:6px;padding:3px 6px;font-size:11px;font-family:inherit; }
-    input.scad:focus { outline:none;border-color:var(--red); }
+    /* ── Lotti ── */
+    .lotti-wrap { display:flex;flex-direction:column;gap:4px; }
+    .lotto-row { display:flex;align-items:center;gap:5px; }
+    .qty-input { width:52px;border:1px solid #e2e8f0;border-radius:6px;padding:3px 6px;font-size:11px;font-family:inherit;text-align:center; }
+    .qty-input:focus { outline:none;border-color:var(--red); }
+    .scad-input { width:116px;border:1px solid #e2e8f0;border-radius:6px;padding:3px 6px;font-size:11px;font-family:inherit; }
+    .scad-input:focus { outline:none;border-color:var(--red); }
+    .btn-rm-lotto { background:none;border:none;cursor:pointer;color:#cbd5e1;font-size:12px;padding:2px 4px;border-radius:4px;line-height:1; }
+    .btn-rm-lotto:hover { color:#ef4444;background:#fee2e2; }
+    .btn-add-lotto { background:none;border:1px dashed #cbd5e1;color:#94a3b8;font-size:10px;font-weight:700;cursor:pointer;padding:2px 8px;border-radius:5px;margin-top:2px;font-family:inherit; }
+    .btn-add-lotto:hover { border-color:var(--red);color:var(--red); }
+    .qty-badge { font-size:11px;font-weight:800;padding:1px 7px;border-radius:10px;white-space:nowrap; }
+    .qty-ok   { background:#dcfce7;color:#15803d; }
+    .qty-parz { background:#fef9c3;color:#a16207; }
+    .qty-miss { background:#fee2e2;color:var(--red); }
+
+    input[type=checkbox].big      { width:17px;height:17px;accent-color:var(--red);cursor:pointer; }
+    input[type=checkbox].big-warn { width:17px;height:17px;accent-color:#f59e0b;cursor:pointer; }
 
     /* stato badge */
     .badge-ok   { background:#dcfce7;color:#15803d;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:700; }
@@ -45,7 +58,7 @@
     .badge-info { background:#e0f2fe;color:#0369a1;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:700; }
 
     @media(max-width:640px) {
-      .col-scad,.col-int { display:none; }
+      .col-scad,.col-int,.col-qty { display:none; }
     }
   </style>
 </head>
@@ -58,11 +71,11 @@
   <a href="../../index.html" class="text-slate-400 hover:text-slate-600 mr-1">
     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
   </a>
-  <i class="fas fa-kit-medical text-red-500"></i>
+  <i class="fas fa-kit-medical" style="color:var(--red)"></i>
   <span class="font-bold text-slate-700 text-sm">Cassetta Pronto Soccorso</span>
   <div class="flex-1"></div>
   <div id="stato-prossima" class="hidden"></div>
-  <button onclick="apriNuovaVerifica()" class="bg-red-500 hover:bg-red-600 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors flex items-center gap-1.5">
+  <button onclick="apriNuovaVerifica()" class="text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors flex items-center gap-1.5" style="background:var(--red)">
     <i class="fas fa-clipboard-check text-xs"></i> Nuova verifica
   </button>
 </div>
@@ -79,12 +92,13 @@
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-3xl">
       <div class="flex items-center justify-between p-5 border-b border-slate-100">
         <h2 class="font-bold text-slate-800 text-lg flex items-center gap-2">
-          <i class="fas fa-kit-medical text-red-500"></i> Verifica cassetta pronto soccorso
+          <i class="fas fa-kit-medical" style="color:var(--red)"></i> Verifica cassetta pronto soccorso
         </h2>
         <button onclick="chiudiModal()" class="text-slate-400 hover:text-slate-600"><i class="fas fa-xmark text-xl"></i></button>
       </div>
 
       <div class="p-5 space-y-4">
+        <!-- Riga 1: Data + Incaricato -->
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Data verifica *</label>
@@ -95,14 +109,32 @@
             <input type="text" id="nv-incaricato" placeholder="Nome e cognome" class="w-full" autocomplete="off">
           </div>
         </div>
+        <!-- Riga 2: Emporio + Sede/Cassetta -->
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Emporio *</label>
+            <select id="nv-emporio" class="w-full">
+              <option value="">— seleziona —</option>
+              <option value="cremona">Cremona</option>
+              <option value="casalmaggiore">Casalmaggiore</option>
+              <option value="viadana">Viadana</option>
+              <option value="reggio emilia">Reggio Emilia</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Sede / Cassetta *</label>
+            <input type="text" id="nv-location" placeholder="es. Negozio, Ufficio, Furgone…" class="w-full" autocomplete="off">
+          </div>
+        </div>
 
+        <!-- Tabella checklist -->
         <div class="overflow-x-auto rounded-xl border border-slate-200">
           <table class="check-tbl" id="tbl-nuova">
             <thead><tr>
-              <th style="width:40%">Materiale</th>
-              <th class="text-center" style="width:80px">Presente</th>
-              <th class="col-scad" style="width:120px">Scadenza</th>
-              <th class="col-int text-center" style="width:100px">Da integrare</th>
+              <th style="width:36%">Materiale</th>
+              <th class="col-qty text-center" style="width:68px">Richiesti</th>
+              <th style="width:32%">Pezzi presenti · Scadenza</th>
+              <th class="col-int text-center" style="width:90px">Da integrare</th>
             </tr></thead>
             <tbody id="tbody-nuova"></tbody>
           </table>
@@ -116,7 +148,7 @@
 
       <div class="flex gap-3 p-5 border-t border-slate-100">
         <button onclick="chiudiModal()" class="flex-1 border border-slate-200 text-slate-600 font-semibold py-2 rounded-xl text-sm hover:bg-slate-50">Annulla</button>
-        <button onclick="salvaVerifica()" class="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 rounded-xl text-sm transition-colors">
+        <button onclick="salvaVerifica()" class="flex-1 text-white font-bold py-2 rounded-xl text-sm transition-colors" style="background:var(--red)">
           <i class="fas fa-floppy-disk mr-1"></i> Salva verifica
         </button>
       </div>
@@ -129,44 +161,46 @@ const SUPA_URL = 'https://hsalynvxazxqtmsvjrzc.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
 const db = supabase.createClient(SUPA_URL, SUPA_KEY);
 
+// qty = pezzi/confezioni obbligatorie (D.M. 388/03)
 const ITEMS = [
-  // Obbligatori D.M. 388/03
-  { id:'guanti_sterili',     nome:'Guanti sterili monouso (5 paia)',                              obbl:true  },
-  { id:'visiera',            nome:'Visiera paraschizzi',                                          obbl:true  },
-  { id:'iodopovidone',       nome:'Soluzione cutanea iodopovidone 10% da ½ litro (2 flaconi)',    obbl:true  },
-  { id:'fisiologica',        nome:'Soluzione fisiologica NaCl 0,9% da 500 ml (3 flaconi)',        obbl:true  },
-  { id:'garza_10x10',        nome:'Compresse garza sterile 10×10 in buste singole (10)',           obbl:true  },
-  { id:'garza_18x40',        nome:'Compresse garza sterile 18×40 in buste singole (2)',            obbl:true  },
-  { id:'teli_sterili',       nome:'Teli sterili monouso (2)',                                     obbl:true  },
-  { id:'pinzette',           nome:'Pinzette da medicazione sterili monouso (2)',                   obbl:true  },
-  { id:'rete_elastica',      nome:'Rete elastica di misura media (1 confezione)',                  obbl:true  },
-  { id:'cotone',             nome:'Cotone idrofilo (1 confezione)',                                obbl:true  },
-  { id:'cerotti_varie',      nome:'Cerotti di varie misure pronti all\'uso (2 confezioni)',        obbl:true  },
-  { id:'cerotto_rotolo',     nome:'Rotoli di cerotto alto 2,5 cm (2)',                             obbl:true  },
-  { id:'forbici',            nome:'Un paio di forbici',                                           obbl:true  },
-  { id:'lacci',              nome:'Lacci emostatici (3)',                                          obbl:true  },
-  { id:'ghiaccio',           nome:'Ghiaccio pronto uso (2 confezioni)',                            obbl:true  },
-  { id:'sacchetti',          nome:'Sacchetti monouso per rifiuti sanitari (2)',                    obbl:true  },
-  { id:'termometro',         nome:'Termometro',                                                   obbl:true  },
-  { id:'sfigmomanometro',    nome:'Apparecchio per la misurazione della pressione arteriosa',      obbl:true  },
+  { id:'guanti_sterili',  nome:'Guanti sterili monouso',                                     obbl:true,  qty:5,  unit:'paia' },
+  { id:'visiera',         nome:'Visiera paraschizzi',                                         obbl:true,  qty:1  },
+  { id:'iodopovidone',    nome:'Soluzione cutanea iodopovidone 10% da ½ litro',               obbl:true,  qty:2,  unit:'flaconi' },
+  { id:'fisiologica',     nome:'Soluzione fisiologica NaCl 0,9% da 500 ml',                   obbl:true,  qty:3,  unit:'flaconi' },
+  { id:'garza_10x10',     nome:'Compresse garza sterile 10×10 in buste singole',              obbl:true,  qty:10 },
+  { id:'garza_18x40',     nome:'Compresse garza sterile 18×40 in buste singole',              obbl:true,  qty:2  },
+  { id:'teli_sterili',    nome:'Teli sterili monouso',                                        obbl:true,  qty:2  },
+  { id:'pinzette',        nome:'Pinzette da medicazione sterili monouso',                      obbl:true,  qty:2  },
+  { id:'rete_elastica',   nome:'Rete elastica di misura media',                               obbl:true,  qty:1,  unit:'confezione' },
+  { id:'cotone',          nome:'Cotone idrofilo',                                             obbl:true,  qty:1,  unit:'confezione' },
+  { id:'cerotti_varie',   nome:'Cerotti di varie misure pronti all\'uso',                     obbl:true,  qty:2,  unit:'confezioni' },
+  { id:'cerotto_rotolo',  nome:'Rotoli di cerotto alto 2,5 cm',                               obbl:true,  qty:2  },
+  { id:'forbici',         nome:'Forbici',                                                     obbl:true,  qty:1,  unit:'paio' },
+  { id:'lacci',           nome:'Lacci emostatici',                                            obbl:true,  qty:3  },
+  { id:'ghiaccio',        nome:'Ghiaccio pronto uso',                                         obbl:true,  qty:2,  unit:'confezioni' },
+  { id:'sacchetti',       nome:'Sacchetti monouso per rifiuti sanitari',                      obbl:true,  qty:2  },
+  { id:'termometro',      nome:'Termometro',                                                  obbl:true,  qty:1  },
+  { id:'sfigmomanometro', nome:'Apparecchio per la misurazione della pressione arteriosa',    obbl:true,  qty:1  },
   // Consigliati
-  { id:'sapone',             nome:'Sapone liquido',                                               obbl:false },
-  { id:'coperta',            nome:'Coperta isotermica monouso',                                   obbl:false },
-  { id:'forbici_arrot',      nome:'Forbici con punta arrotondata',                                obbl:false },
-  { id:'benda',              nome:'Rotolo di benda orlata alta 10 cm',                            obbl:false },
-  { id:'amochina',           nome:'Amochina al 5%',                                              obbl:false },
-  { id:'acqua_oss',          nome:'Acqua ossigenata soluzione 10% vol. F.U.',                     obbl:false },
-  { id:'guanti_vinile',      nome:'Guanti monouso in vinile o lattice',                           obbl:false },
+  { id:'sapone',          nome:'Sapone liquido',                                              obbl:false, qty:1 },
+  { id:'coperta',         nome:'Coperta isotermica monouso',                                  obbl:false, qty:1 },
+  { id:'forbici_arrot',   nome:'Forbici con punta arrotondata',                               obbl:false, qty:1 },
+  { id:'benda',           nome:'Rotolo di benda orlata alta 10 cm',                           obbl:false, qty:1 },
+  { id:'amochina',        nome:'Amochina al 5%',                                             obbl:false, qty:1 },
+  { id:'acqua_oss',       nome:'Acqua ossigenata 10% vol. F.U.',                              obbl:false, qty:1 },
+  { id:'guanti_vinile',   nome:'Guanti monouso in vinile o lattice',                          obbl:false, qty:1, unit:'box' },
 ];
 
 function esc(s){ const d=document.createElement('div');d.textContent=s||'';return d.innerHTML; }
 function fmtDate(ts){ if(!ts) return ''; const d=new Date(ts+'T00:00:00'); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`; }
 function dateIn3Months(from){ const d=new Date(from+'T00:00:00'); d.setMonth(d.getMonth()+3); return d; }
 function today(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+const EMPORIO_LABEL = {cremona:'Cremona',casalmaggiore:'Casalmaggiore',viadana:'Viadana','reggio emilia':'Reggio Emilia'};
 
 async function init(){
   const u = getOperatoreLoggato(); if(!u){ location.replace('/login.html'); return; }
   document.getElementById('nv-incaricato').value = u.nome && u.cognome ? u.nome+' '+u.cognome : (u.nome||u.email||'');
+  if(u.emporio){ document.getElementById('nv-emporio').value = (u.emporio||'').toLowerCase(); }
   await loadVerifiche();
 }
 
@@ -180,16 +214,32 @@ async function loadVerifiche(){
 function aggiornaStatoProssima(list){
   const el = document.getElementById('stato-prossima');
   if(!list.length){ el.innerHTML=`<span class="badge-info">Nessuna verifica registrata</span>`; el.classList.remove('hidden'); return; }
-  const ultima = list[0]; // già ordinato desc
-  const prossima = dateIn3Months(ultima.data_verifica);
+  // Gruppo per location: trovare la più "arretrata" (prossima verifica più lontana nel passato)
+  const byLocation = new Map();
+  list.forEach(v => {
+    const key = (v.emporio||'')+'|'+(v.location||'');
+    if(!byLocation.has(key)) byLocation.set(key, v); // già ordinato desc → prima = più recente
+  });
   const oggi = new Date(); oggi.setHours(0,0,0,0);
-  const diff = Math.ceil((prossima - oggi)/(1000*60*60*24));
+  let worstDiff = Infinity;
+  byLocation.forEach(v => {
+    const prossima = dateIn3Months(v.data_verifica);
+    const diff = Math.ceil((prossima - oggi)/(1000*60*60*24));
+    if(diff < worstDiff) worstDiff = diff;
+  });
   let badge;
-  if(diff < 0)       badge = `<span class="badge-scad"><i class="fas fa-triangle-exclamation mr-1"></i>Verifica scaduta da ${Math.abs(diff)} gg</span>`;
-  else if(diff <= 14) badge = `<span class="badge-warn"><i class="fas fa-clock mr-1"></i>Prossima verifica tra ${diff} gg (${fmtDate(prossima.toISOString().slice(0,10))})</span>`;
-  else               badge = `<span class="badge-ok"><i class="fas fa-check mr-1"></i>Prossima verifica: ${fmtDate(prossima.toISOString().slice(0,10))}</span>`;
+  if(worstDiff < 0)        badge = `<span class="badge-scad"><i class="fas fa-triangle-exclamation mr-1"></i>Verifica scaduta da ${Math.abs(worstDiff)} gg</span>`;
+  else if(worstDiff <= 14) badge = `<span class="badge-warn"><i class="fas fa-clock mr-1"></i>Prossima verifica tra ${worstDiff} gg</span>`;
+  else                     badge = `<span class="badge-ok"><i class="fas fa-check mr-1"></i>Tutte le cassette in regola</span>`;
   el.innerHTML = badge;
   el.classList.remove('hidden');
+}
+
+function _itemStatus(savedItem, def){
+  const lotti = Array.isArray(savedItem?.lotti) ? savedItem.lotti : [];
+  const qtyPresente = lotti.reduce((s,l)=>s+(parseInt(l.qty,10)||0),0);
+  const qtyRich = def.qty || 1;
+  return { qtyPresente, qtyRich, lotti, daInt: !!(savedItem?.da_integrare) };
 }
 
 function renderVerifiche(list){
@@ -203,18 +253,27 @@ function renderVerifiche(list){
   }
   el.innerHTML = list.map((v,idx)=>{
     const items = Array.isArray(v.items) ? v.items : [];
-    const mancanti = items.filter(i=>!i.presente).length;
-    const daInt    = items.filter(i=>i.da_integrare).length;
+    const getIt = id => items.find(i=>i.id===id);
+    let mancanti=0, parziali=0, daInt=0;
+    ITEMS.forEach(def=>{
+      const st = _itemStatus(getIt(def.id), def);
+      if(st.qtyPresente === 0) mancanti++;
+      else if(st.qtyPresente < st.qtyRich) parziali++;
+      if(st.daInt) daInt++;
+    });
     const stato = mancanti>0 ? `<span class="badge-scad">${mancanti} mancanti</span>`
-                : daInt>0  ? `<span class="badge-warn">${daInt} da integrare</span>`
+                : parziali>0 ? `<span class="badge-warn">${parziali} parziali</span>`
+                : daInt>0    ? `<span class="badge-warn">${daInt} da integrare</span>`
                 : `<span class="badge-ok">Completa</span>`;
+    const empLab = EMPORIO_LABEL[v.emporio]||v.emporio||'';
+    const locLab = v.location ? ` · ${esc(v.location)}` : '';
     return `
     <div class="verifica-card">
       <div class="verifica-hdr" onclick="toggleVerifica('v${v.id}')">
         <div class="flex items-center gap-3 flex-1 min-w-0">
           <i class="fas fa-chevron-right text-slate-300 text-xs flex-shrink-0 transition-transform" id="icon-v${v.id}"></i>
           <div>
-            <div class="font-bold text-slate-800 text-sm">${fmtDate(v.data_verifica)}</div>
+            <div class="font-bold text-slate-800 text-sm">${fmtDate(v.data_verifica)}${empLab?' — '+empLab:''}${locLab}</div>
             <div class="text-xs text-slate-500">Incaricato: ${esc(v.incaricato)}${v.note?` · ${esc(v.note)}`:''}</div>
           </div>
         </div>
@@ -228,13 +287,11 @@ function renderVerifiche(list){
           <table class="check-tbl">
             <thead><tr>
               <th>Materiale</th>
-              <th class="text-center">Presente</th>
-              <th class="col-scad">Scadenza</th>
-              <th class="col-int text-center">Da integrare</th>
+              <th class="col-qty text-center" style="width:68px">Richiesti</th>
+              <th>Pezzi presenti · Scadenza</th>
+              <th class="col-int text-center" style="width:90px">Da integrare</th>
             </tr></thead>
-            <tbody>
-              ${renderItemsReadonly(items)}
-            </tbody>
+            <tbody>${renderItemsReadonly(items)}</tbody>
           </table>
         </div>
       </div>
@@ -244,21 +301,28 @@ function renderVerifiche(list){
 }
 
 function renderItemsReadonly(items){
-  const getItem = id => items.find(i=>i.id===id)||{presente:false,scadenza:'',da_integrare:false};
-  let html = '';
-  let wasObbl = null;
+  const getIt = id => items.find(i=>i.id===id);
+  let html=''; let wasObbl=null;
   ITEMS.forEach(def=>{
     if(wasObbl !== def.obbl){
       html += `<tr class="gruppo-hdr"><td colspan="4">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
       wasObbl = def.obbl;
     }
-    const it = getItem(def.id);
-    const presIco = it.presente ? '<i class="fas fa-check text-green-500"></i>' : '<i class="fas fa-xmark text-red-400"></i>';
-    const intIco  = it.da_integrare ? '<i class="fas fa-triangle-exclamation text-amber-500"></i>' : '<span class="text-slate-200">—</span>';
-    html += `<tr style="${!it.presente?'background:#fff5f5':''}">
-      <td class="${def.obbl?'obbligatorio':'consigliato'}">${def.obbl?'':'<span style="color:#9ca3af;font-size:9px">CONS. </span>'}${esc(def.nome)}</td>
-      <td class="text-center">${presIco}</td>
-      <td class="col-scad text-xs text-slate-500">${it.scadenza?fmtDate(it.scadenza):'—'}</td>
+    const st = _itemStatus(getIt(def.id), def);
+    const qBadge = st.qtyPresente >= st.qtyRich
+      ? `<span class="qty-badge qty-ok">${st.qtyPresente}/${st.qtyRich}</span>`
+      : st.qtyPresente > 0
+        ? `<span class="qty-badge qty-parz">${st.qtyPresente}/${st.qtyRich}</span>`
+        : `<span class="qty-badge qty-miss">0/${st.qtyRich}</span>`;
+    const lottiHtml = st.lotti.length
+      ? st.lotti.map(l=>`<div style="font-size:11px;color:#475569">${l.qty} pz${l.scadenza?' — scad. '+fmtDate(l.scadenza):''}</div>`).join('')
+      : `<span style="font-size:11px;color:#cbd5e1">—</span>`;
+    const intIco = st.daInt ? '<i class="fas fa-triangle-exclamation text-amber-500"></i>' : '<span style="color:#cbd5e1">—</span>';
+    const rowBg = st.qtyPresente === 0 ? 'background:#fff5f5' : st.qtyPresente < st.qtyRich ? 'background:#fffbeb' : '';
+    html += `<tr style="${rowBg}">
+      <td class="${def.obbl?'obbligatorio':''}" style="font-size:12px${!def.obbl?';color:#9ca3af':''}">${esc(def.nome)}${def.unit?` <span style="font-weight:400;color:#94a3b8;font-size:10px">(${def.unit})</span>`:''}</td>
+      <td class="col-qty text-center">${qBadge}</td>
+      <td>${lottiHtml}</td>
       <td class="col-int text-center">${intIco}</td>
     </tr>`;
   });
@@ -266,35 +330,72 @@ function renderItemsReadonly(items){
 }
 
 function toggleVerifica(id){
-  const body = document.getElementById(id);
-  const icon = document.getElementById('icon-'+id);
+  const body=document.getElementById(id); const icon=document.getElementById('icon-'+id);
   if(!body) return;
-  const open = body.classList.toggle('open');
-  if(icon) icon.style.transform = open ? 'rotate(90deg)' : '';
+  const open=body.classList.toggle('open');
+  if(icon) icon.style.transform=open?'rotate(90deg)':'';
 }
 
 function apriNuovaVerifica(){
-  document.getElementById('nv-data').value = today();
+  document.getElementById('nv-data').value=today();
   renderTabellaForm();
   document.getElementById('modal-verifica').classList.remove('hidden');
 }
 
+function _qtyBadgeForm(itemId, def){
+  const wrap = document.getElementById('lotti-wrap-'+itemId);
+  if(!wrap) return;
+  const rows = wrap.querySelectorAll('.lotto-row');
+  let tot=0; rows.forEach(r=>{ tot+=parseInt(r.querySelector('.qty-input')?.value,10)||0; });
+  const badge = document.getElementById('qbadge-'+itemId);
+  if(!badge) return;
+  const q=def.qty||1;
+  badge.textContent=`${tot}/${q}`;
+  badge.className='qty-badge '+(tot>=q?'qty-ok':tot>0?'qty-parz':'qty-miss');
+}
+
+function addLotto(itemId, def, qty='', scad=''){
+  const wrap=document.getElementById('lotti-wrap-'+itemId);
+  if(!wrap) return;
+  const row=document.createElement('div');
+  row.className='lotto-row';
+  row.innerHTML=`
+    <input type="number" class="qty-input" min="1" placeholder="N°" value="${esc(String(qty))}"
+           oninput="_qtyBadgeForm('${itemId}',ITEMS.find(x=>x.id==='${itemId}'))">
+    <input type="date" class="scad-input" value="${esc(scad)}">
+    <button class="btn-rm-lotto" onclick="this.closest('.lotto-row').remove();_qtyBadgeForm('${itemId}',ITEMS.find(x=>x.id==='${itemId}'))">×</button>`;
+  wrap.insertBefore(row, wrap.querySelector('.btn-add-lotto'));
+  _qtyBadgeForm(itemId, def);
+}
+
 function renderTabellaForm(){
-  let html = '';
-  let wasObbl = null;
+  let html=''; let wasObbl=null;
   ITEMS.forEach(def=>{
     if(wasObbl !== def.obbl){
-      html += `<tr class="gruppo-hdr"><td colspan="4">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
-      wasObbl = def.obbl;
+      html+=`<tr class="gruppo-hdr"><td colspan="4">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
+      wasObbl=def.obbl;
     }
-    html += `<tr>
-      <td style="font-size:12px;${!def.obbl?'color:#9ca3af':''}">${def.obbl?'<span class="obbligatorio"></span>':''}${esc(def.nome)}</td>
-      <td class="text-center"><input type="checkbox" class="big" id="pres-${def.id}" checked></td>
-      <td class="col-scad"><input type="date" class="scad" id="scad-${def.id}"></td>
+    const qReq=def.qty||1;
+    html+=`<tr>
+      <td style="font-size:12px${!def.obbl?';color:#9ca3af':''}">
+        ${def.obbl?`<span class="obbligatorio" style="font-size:10px;display:block">OBB.</span>`:''}
+        ${esc(def.nome)}
+        ${def.unit?`<span style="color:#94a3b8;font-size:10px"> (${def.unit})</span>`:''}
+      </td>
+      <td class="col-qty text-center">
+        <span class="qty-badge qty-miss" id="qbadge-${def.id}">0/${qReq}</span>
+      </td>
+      <td>
+        <div class="lotti-wrap" id="lotti-wrap-${def.id}">
+          <button class="btn-add-lotto" onclick="addLotto('${def.id}',ITEMS.find(x=>x.id==='${def.id}'))">+ aggiungi lotto</button>
+        </div>
+      </td>
       <td class="col-int text-center"><input type="checkbox" class="big-warn" id="int-${def.id}"></td>
     </tr>`;
   });
-  document.getElementById('tbody-nuova').innerHTML = html;
+  document.getElementById('tbody-nuova').innerHTML=html;
+  // Aggiunge 1 lotto iniziale per ogni item (qty default = qty richiesta, 1 lotto unico)
+  ITEMS.forEach(def=>addLotto(def.id, def, def.qty||1, ''));
 }
 
 function chiudiModal(){
@@ -302,24 +403,32 @@ function chiudiModal(){
 }
 
 async function salvaVerifica(){
-  const data   = document.getElementById('nv-data').value;
-  const incari = document.getElementById('nv-incaricato').value.trim();
-  if(!data){ alert('Inserisci la data'); return; }
-  if(!incari){ alert('Inserisci il nome dell\'incaricato'); return; }
+  const dataVal  = document.getElementById('nv-data').value;
+  const incari   = document.getElementById('nv-incaricato').value.trim();
+  const emporio  = document.getElementById('nv-emporio').value;
+  const location = document.getElementById('nv-location').value.trim();
+  if(!dataVal)   { alert('Inserisci la data'); return; }
+  if(!incari)    { alert('Inserisci il nome dell\'incaricato'); return; }
+  if(!emporio)   { alert('Seleziona l\'emporio'); return; }
+  if(!location)  { alert('Inserisci il nome della sede / cassetta'); return; }
 
-  const items = ITEMS.map(def=>({
-    id:          def.id,
-    nome:        def.nome,
-    obbl:        def.obbl,
-    presente:    document.getElementById('pres-'+def.id)?.checked ?? true,
-    scadenza:    document.getElementById('scad-'+def.id)?.value   || null,
-    da_integrare:document.getElementById('int-'+def.id)?.checked  ?? false,
-  }));
+  const items = ITEMS.map(def=>{
+    const wrap=document.getElementById('lotti-wrap-'+def.id);
+    const lotti=[];
+    if(wrap) wrap.querySelectorAll('.lotto-row').forEach(row=>{
+      const q=parseInt(row.querySelector('.qty-input')?.value,10)||0;
+      const s=row.querySelector('.scad-input')?.value||null;
+      if(q>0) lotti.push({qty:q,scadenza:s||null});
+    });
+    return { id:def.id, nome:def.nome, obbl:def.obbl, qty_richiesta:def.qty||1, lotti, da_integrare:document.getElementById('int-'+def.id)?.checked??false };
+  });
 
   const { error } = await db.from('cassetta_verifiche').insert({
-    data_verifica: data,
+    data_verifica: dataVal,
     incaricato:    incari,
-    note:          document.getElementById('nv-note').value.trim()||null,
+    emporio,
+    location,
+    note: document.getElementById('nv-note').value.trim()||null,
     items,
   });
   if(error){ alert('Errore: '+error.message); return; }
