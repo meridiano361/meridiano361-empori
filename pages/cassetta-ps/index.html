@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <link rel="icon" href="/faviconm361.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="../../assets/style/nav-style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cassetta Pronto Soccorso</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    body { font-family:'CenturyGothic','Century Gothic',sans-serif; background:#f8fafc; }
+    .toolbar { position:sticky;top:56px;z-index:20;background:white;border-bottom:1px solid #e2e8f0;padding:8px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;box-shadow:0 1px 3px rgba(0,0,0,.04); }
+    input[type=text],input[type=date],textarea,select { border:1px solid #e2e8f0;border-radius:8px;padding:5px 10px;font-size:13px;background:white;font-family:'CenturyGothic','Century Gothic',sans-serif; }
+    input:focus,textarea:focus { outline:none;border-color:#ef4444; }
+
+    /* ── Scheda verifica ── */
+    .verifica-card { background:white;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;margin-bottom:12px; }
+    .verifica-hdr { display:flex;align-items:center;justify-content:space-between;padding:14px 18px;cursor:pointer;gap:10px; }
+    .verifica-hdr:hover { background:#fef2f2; }
+    .verifica-body { display:none;border-top:1px solid #f1f5f9; }
+    .verifica-body.open { display:block; }
+
+    /* ── Tabella checklist ── */
+    .check-tbl { width:100%;border-collapse:collapse;font-size:12px; }
+    .check-tbl th { background:#1e293b;color:white;padding:8px 10px;text-align:left;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap; }
+    .check-tbl td { padding:6px 10px;border-bottom:1px solid #f1f5f9;vertical-align:middle; }
+    .check-tbl tr:last-child td { border-bottom:none; }
+    .check-tbl tr:hover td { background:#fef2f2; }
+    .check-tbl .gruppo-hdr td { background:#f8fafc;font-weight:800;font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.05em;padding:6px 10px; }
+    .check-tbl .obbligatorio { color:#dc2626;font-weight:700;font-size:10px; }
+    .check-tbl .consigliato  { color:#9ca3af;font-size:10px; }
+
+    input[type=checkbox].big { width:18px;height:18px;accent-color:#ef4444;cursor:pointer; }
+    input[type=checkbox].big-warn { width:18px;height:18px;accent-color:#f59e0b;cursor:pointer; }
+    input.scad { width:110px;border:1px solid #e2e8f0;border-radius:6px;padding:3px 6px;font-size:11px;font-family:inherit; }
+    input.scad:focus { outline:none;border-color:#ef4444; }
+
+    /* stato badge */
+    .badge-ok   { background:#dcfce7;color:#15803d;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:700; }
+    .badge-warn { background:#fef9c3;color:#a16207;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:700; }
+    .badge-scad { background:#fee2e2;color:#991b1b;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:700; }
+    .badge-info { background:#e0f2fe;color:#0369a1;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:700; }
+
+    @media(max-width:640px) {
+      .col-scad,.col-int { display:none; }
+    }
+  </style>
+</head>
+<body>
+<script src="../../scripts/nav-script.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="../../scripts/auth.js"></script>
+
+<div class="toolbar">
+  <a href="../../index.html" class="text-slate-400 hover:text-slate-600 mr-1">
+    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+  </a>
+  <i class="fas fa-kit-medical text-red-500"></i>
+  <span class="font-bold text-slate-700 text-sm">Cassetta Pronto Soccorso</span>
+  <div class="flex-1"></div>
+  <div id="stato-prossima" class="hidden"></div>
+  <button onclick="apriNuovaVerifica()" class="bg-red-500 hover:bg-red-600 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors flex items-center gap-1.5">
+    <i class="fas fa-clipboard-check text-xs"></i> Nuova verifica
+  </button>
+</div>
+
+<main class="max-w-4xl mx-auto p-4 space-y-4" id="main-content">
+  <div id="lista-verifiche">
+    <div class="text-center py-12 text-slate-400 text-sm"><i class="fas fa-spinner fa-spin mr-2"></i>Caricamento…</div>
+  </div>
+</main>
+
+<!-- MODAL NUOVA VERIFICA -->
+<div id="modal-verifica" class="fixed inset-0 z-50 bg-black/40 hidden overflow-y-auto">
+  <div class="min-h-full flex items-start justify-center py-8 px-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-3xl">
+      <div class="flex items-center justify-between p-5 border-b border-slate-100">
+        <h2 class="font-bold text-slate-800 text-lg flex items-center gap-2">
+          <i class="fas fa-kit-medical text-red-500"></i> Verifica cassetta pronto soccorso
+        </h2>
+        <button onclick="chiudiModal()" class="text-slate-400 hover:text-slate-600"><i class="fas fa-xmark text-xl"></i></button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Data verifica *</label>
+            <input type="date" id="nv-data" class="w-full">
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Incaricato *</label>
+            <input type="text" id="nv-incaricato" placeholder="Nome e cognome" class="w-full" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="check-tbl" id="tbl-nuova">
+            <thead><tr>
+              <th style="width:40%">Materiale</th>
+              <th class="text-center" style="width:80px">Presente</th>
+              <th class="col-scad" style="width:120px">Scadenza</th>
+              <th class="col-int text-center" style="width:100px">Da integrare</th>
+            </tr></thead>
+            <tbody id="tbody-nuova"></tbody>
+          </table>
+        </div>
+
+        <div>
+          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Note</label>
+          <textarea id="nv-note" rows="2" placeholder="Eventuali note aggiuntive…" class="w-full" style="resize:none"></textarea>
+        </div>
+      </div>
+
+      <div class="flex gap-3 p-5 border-t border-slate-100">
+        <button onclick="chiudiModal()" class="flex-1 border border-slate-200 text-slate-600 font-semibold py-2 rounded-xl text-sm hover:bg-slate-50">Annulla</button>
+        <button onclick="salvaVerifica()" class="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 rounded-xl text-sm transition-colors">
+          <i class="fas fa-floppy-disk mr-1"></i> Salva verifica
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const SUPA_URL = 'https://hsalynvxazxqtmsvjrzc.supabase.co';
+const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
+const db = supabase.createClient(SUPA_URL, SUPA_KEY);
+
+const ITEMS = [
+  // Obbligatori D.M. 388/03
+  { id:'guanti_sterili',     nome:'Guanti sterili monouso (5 paia)',                              obbl:true  },
+  { id:'visiera',            nome:'Visiera paraschizzi',                                          obbl:true  },
+  { id:'iodopovidone',       nome:'Soluzione cutanea iodopovidone 10% da ½ litro (2 flaconi)',    obbl:true  },
+  { id:'fisiologica',        nome:'Soluzione fisiologica NaCl 0,9% da 500 ml (3 flaconi)',        obbl:true  },
+  { id:'garza_10x10',        nome:'Compresse garza sterile 10×10 in buste singole (10)',           obbl:true  },
+  { id:'garza_18x40',        nome:'Compresse garza sterile 18×40 in buste singole (2)',            obbl:true  },
+  { id:'teli_sterili',       nome:'Teli sterili monouso (2)',                                     obbl:true  },
+  { id:'pinzette',           nome:'Pinzette da medicazione sterili monouso (2)',                   obbl:true  },
+  { id:'rete_elastica',      nome:'Rete elastica di misura media (1 confezione)',                  obbl:true  },
+  { id:'cotone',             nome:'Cotone idrofilo (1 confezione)',                                obbl:true  },
+  { id:'cerotti_varie',      nome:'Cerotti di varie misure pronti all\'uso (2 confezioni)',        obbl:true  },
+  { id:'cerotto_rotolo',     nome:'Rotoli di cerotto alto 2,5 cm (2)',                             obbl:true  },
+  { id:'forbici',            nome:'Un paio di forbici',                                           obbl:true  },
+  { id:'lacci',              nome:'Lacci emostatici (3)',                                          obbl:true  },
+  { id:'ghiaccio',           nome:'Ghiaccio pronto uso (2 confezioni)',                            obbl:true  },
+  { id:'sacchetti',          nome:'Sacchetti monouso per rifiuti sanitari (2)',                    obbl:true  },
+  { id:'termometro',         nome:'Termometro',                                                   obbl:true  },
+  { id:'sfigmomanometro',    nome:'Apparecchio per la misurazione della pressione arteriosa',      obbl:true  },
+  // Consigliati
+  { id:'sapone',             nome:'Sapone liquido',                                               obbl:false },
+  { id:'coperta',            nome:'Coperta isotermica monouso',                                   obbl:false },
+  { id:'forbici_arrot',      nome:'Forbici con punta arrotondata',                                obbl:false },
+  { id:'benda',              nome:'Rotolo di benda orlata alta 10 cm',                            obbl:false },
+  { id:'amochina',           nome:'Amochina al 5%',                                              obbl:false },
+  { id:'acqua_oss',          nome:'Acqua ossigenata soluzione 10% vol. F.U.',                     obbl:false },
+  { id:'guanti_vinile',      nome:'Guanti monouso in vinile o lattice',                           obbl:false },
+];
+
+function esc(s){ const d=document.createElement('div');d.textContent=s||'';return d.innerHTML; }
+function fmtDate(ts){ if(!ts) return ''; const d=new Date(ts+'T00:00:00'); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`; }
+function dateIn3Months(from){ const d=new Date(from+'T00:00:00'); d.setMonth(d.getMonth()+3); return d; }
+function today(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+
+async function init(){
+  const u = getOperatoreLoggato(); if(!u){ location.replace('/login.html'); return; }
+  document.getElementById('nv-incaricato').value = u.nome && u.cognome ? u.nome+' '+u.cognome : (u.nome||u.email||'');
+  await loadVerifiche();
+}
+
+async function loadVerifiche(){
+  const { data, error } = await db.from('cassetta_verifiche').select('*').order('data_verifica',{ascending:false});
+  if(error){ document.getElementById('lista-verifiche').innerHTML=`<div class="text-center py-10 text-red-400 text-sm">Errore: ${esc(error.message)}</div>`; return; }
+  renderVerifiche(data||[]);
+  aggiornaStatoProssima(data||[]);
+}
+
+function aggiornaStatoProssima(list){
+  const el = document.getElementById('stato-prossima');
+  if(!list.length){ el.innerHTML=`<span class="badge-info">Nessuna verifica registrata</span>`; el.classList.remove('hidden'); return; }
+  const ultima = list[0]; // già ordinato desc
+  const prossima = dateIn3Months(ultima.data_verifica);
+  const oggi = new Date(); oggi.setHours(0,0,0,0);
+  const diff = Math.ceil((prossima - oggi)/(1000*60*60*24));
+  let badge;
+  if(diff < 0)       badge = `<span class="badge-scad"><i class="fas fa-triangle-exclamation mr-1"></i>Verifica scaduta da ${Math.abs(diff)} gg</span>`;
+  else if(diff <= 14) badge = `<span class="badge-warn"><i class="fas fa-clock mr-1"></i>Prossima verifica tra ${diff} gg (${fmtDate(prossima.toISOString().slice(0,10))})</span>`;
+  else               badge = `<span class="badge-ok"><i class="fas fa-check mr-1"></i>Prossima verifica: ${fmtDate(prossima.toISOString().slice(0,10))}</span>`;
+  el.innerHTML = badge;
+  el.classList.remove('hidden');
+}
+
+function renderVerifiche(list){
+  const el = document.getElementById('lista-verifiche');
+  if(!list.length){
+    el.innerHTML=`<div class="text-center py-16 text-slate-400 text-sm">
+      <i class="fas fa-kit-medical text-4xl mb-3 block opacity-30"></i>
+      Nessuna verifica registrata — clicca <strong>Nuova verifica</strong> per iniziare
+    </div>`;
+    return;
+  }
+  el.innerHTML = list.map((v,idx)=>{
+    const items = Array.isArray(v.items) ? v.items : [];
+    const mancanti = items.filter(i=>!i.presente).length;
+    const daInt    = items.filter(i=>i.da_integrare).length;
+    const stato = mancanti>0 ? `<span class="badge-scad">${mancanti} mancanti</span>`
+                : daInt>0  ? `<span class="badge-warn">${daInt} da integrare</span>`
+                : `<span class="badge-ok">Completa</span>`;
+    return `
+    <div class="verifica-card">
+      <div class="verifica-hdr" onclick="toggleVerifica('v${v.id}')">
+        <div class="flex items-center gap-3 flex-1 min-w-0">
+          <i class="fas fa-chevron-right text-slate-300 text-xs flex-shrink-0 transition-transform" id="icon-v${v.id}"></i>
+          <div>
+            <div class="font-bold text-slate-800 text-sm">${fmtDate(v.data_verifica)}</div>
+            <div class="text-xs text-slate-500">Incaricato: ${esc(v.incaricato)}${v.note?` · ${esc(v.note)}`:''}</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          ${stato}
+          <button onclick="event.stopPropagation();eliminaVerifica(${v.id})" class="text-slate-300 hover:text-red-400 transition-colors ml-2"><i class="fas fa-trash text-xs"></i></button>
+        </div>
+      </div>
+      <div class="verifica-body" id="v${v.id}">
+        <div class="overflow-x-auto">
+          <table class="check-tbl">
+            <thead><tr>
+              <th>Materiale</th>
+              <th class="text-center">Presente</th>
+              <th class="col-scad">Scadenza</th>
+              <th class="col-int text-center">Da integrare</th>
+            </tr></thead>
+            <tbody>
+              ${renderItemsReadonly(items)}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+  if(list.length>0) toggleVerifica('v'+list[0].id);
+}
+
+function renderItemsReadonly(items){
+  const getItem = id => items.find(i=>i.id===id)||{presente:false,scadenza:'',da_integrare:false};
+  let html = '';
+  let wasObbl = null;
+  ITEMS.forEach(def=>{
+    if(wasObbl !== def.obbl){
+      html += `<tr class="gruppo-hdr"><td colspan="4">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
+      wasObbl = def.obbl;
+    }
+    const it = getItem(def.id);
+    const presIco = it.presente ? '<i class="fas fa-check text-green-500"></i>' : '<i class="fas fa-xmark text-red-400"></i>';
+    const intIco  = it.da_integrare ? '<i class="fas fa-triangle-exclamation text-amber-500"></i>' : '<span class="text-slate-200">—</span>';
+    html += `<tr style="${!it.presente?'background:#fff5f5':''}">
+      <td class="${def.obbl?'obbligatorio':'consigliato'}">${def.obbl?'':'<span style="color:#9ca3af;font-size:9px">CONS. </span>'}${esc(def.nome)}</td>
+      <td class="text-center">${presIco}</td>
+      <td class="col-scad text-xs text-slate-500">${it.scadenza?fmtDate(it.scadenza):'—'}</td>
+      <td class="col-int text-center">${intIco}</td>
+    </tr>`;
+  });
+  return html;
+}
+
+function toggleVerifica(id){
+  const body = document.getElementById(id);
+  const icon = document.getElementById('icon-'+id);
+  if(!body) return;
+  const open = body.classList.toggle('open');
+  if(icon) icon.style.transform = open ? 'rotate(90deg)' : '';
+}
+
+function apriNuovaVerifica(){
+  document.getElementById('nv-data').value = today();
+  renderTabellaForm();
+  document.getElementById('modal-verifica').classList.remove('hidden');
+}
+
+function renderTabellaForm(){
+  let html = '';
+  let wasObbl = null;
+  ITEMS.forEach(def=>{
+    if(wasObbl !== def.obbl){
+      html += `<tr class="gruppo-hdr"><td colspan="4">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
+      wasObbl = def.obbl;
+    }
+    html += `<tr>
+      <td style="font-size:12px;${!def.obbl?'color:#9ca3af':''}">${def.obbl?'<span class="obbligatorio"></span>':''}${esc(def.nome)}</td>
+      <td class="text-center"><input type="checkbox" class="big" id="pres-${def.id}" checked></td>
+      <td class="col-scad"><input type="date" class="scad" id="scad-${def.id}"></td>
+      <td class="col-int text-center"><input type="checkbox" class="big-warn" id="int-${def.id}"></td>
+    </tr>`;
+  });
+  document.getElementById('tbody-nuova').innerHTML = html;
+}
+
+function chiudiModal(){
+  document.getElementById('modal-verifica').classList.add('hidden');
+}
+
+async function salvaVerifica(){
+  const data   = document.getElementById('nv-data').value;
+  const incari = document.getElementById('nv-incaricato').value.trim();
+  if(!data){ alert('Inserisci la data'); return; }
+  if(!incari){ alert('Inserisci il nome dell\'incaricato'); return; }
+
+  const items = ITEMS.map(def=>({
+    id:          def.id,
+    nome:        def.nome,
+    obbl:        def.obbl,
+    presente:    document.getElementById('pres-'+def.id)?.checked ?? true,
+    scadenza:    document.getElementById('scad-'+def.id)?.value   || null,
+    da_integrare:document.getElementById('int-'+def.id)?.checked  ?? false,
+  }));
+
+  const { error } = await db.from('cassetta_verifiche').insert({
+    data_verifica: data,
+    incaricato:    incari,
+    note:          document.getElementById('nv-note').value.trim()||null,
+    items,
+  });
+  if(error){ alert('Errore: '+error.message); return; }
+  chiudiModal();
+  await loadVerifiche();
+}
+
+async function eliminaVerifica(id){
+  if(!confirm('Eliminare questa verifica?')) return;
+  await db.from('cassetta_verifiche').delete().eq('id',id);
+  await loadVerifiche();
+}
+
+init();
+</script>
+</body>
+</html>
