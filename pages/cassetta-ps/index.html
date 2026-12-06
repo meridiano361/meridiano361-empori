@@ -119,6 +119,7 @@
               <option value="casalmaggiore">Casalmaggiore</option>
               <option value="viadana">Viadana</option>
               <option value="reggio emilia">Reggio Emilia</option>
+              <option value="mantova">Mantova</option>
             </select>
           </div>
           <div>
@@ -144,11 +145,25 @@
           <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Note</label>
           <textarea id="nv-note" rows="2" placeholder="Eventuali note aggiuntive…" class="w-full" style="resize:none"></textarea>
         </div>
+        <!-- Firma incaricato -->
+        <div>
+          <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Firma incaricato</label>
+          <div style="border:1.5px solid #e2e8f0;border-radius:10px;overflow:hidden;position:relative;height:90px;background:#fafafa">
+            <canvas id="firma-canvas" style="width:100%;height:90px;cursor:crosshair;touch-action:none" width="600" height="90"></canvas>
+            <button onclick="clearFirma()" style="position:absolute;top:4px;right:6px;font-size:10px;color:#94a3b8;border:none;background:none;cursor:pointer;font-family:inherit">✕ cancella</button>
+          </div>
+        </div>
       </div>
 
-      <div class="flex gap-3 p-5 border-t border-slate-100">
-        <button onclick="chiudiModal()" class="flex-1 border border-slate-200 text-slate-600 font-semibold py-2 rounded-xl text-sm hover:bg-slate-50">Annulla</button>
-        <button onclick="salvaVerifica()" class="flex-1 text-white font-bold py-2 rounded-xl text-sm transition-colors" style="background:var(--red)">
+      <div class="flex gap-2 p-5 border-t border-slate-100 flex-wrap">
+        <button onclick="chiudiModal()" class="border border-slate-200 text-slate-600 font-semibold py-2 px-4 rounded-xl text-sm hover:bg-slate-50">Annulla</button>
+        <button onclick="esportaExcel()" class="border border-slate-200 text-slate-600 font-semibold py-2 px-4 rounded-xl text-sm hover:bg-slate-50 flex items-center gap-1.5">
+          <i class="fas fa-file-excel text-green-600"></i> Excel
+        </button>
+        <button onclick="stampaPDF()" class="border border-slate-200 text-slate-600 font-semibold py-2 px-4 rounded-xl text-sm hover:bg-slate-50 flex items-center gap-1.5">
+          <i class="fas fa-print text-slate-500"></i> Stampa / PDF
+        </button>
+        <button onclick="salvaVerifica()" class="flex-1 text-white font-bold py-2 rounded-xl text-sm transition-colors" style="background:var(--red);min-width:120px">
           <i class="fas fa-floppy-disk mr-1"></i> Salva verifica
         </button>
       </div>
@@ -195,7 +210,7 @@ function esc(s){ const d=document.createElement('div');d.textContent=s||'';retur
 function fmtDate(ts){ if(!ts) return ''; const d=new Date(ts+'T00:00:00'); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`; }
 function dateIn3Months(from){ const d=new Date(from+'T00:00:00'); d.setMonth(d.getMonth()+3); return d; }
 function today(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
-const EMPORIO_LABEL = {cremona:'Cremona',casalmaggiore:'Casalmaggiore',viadana:'Viadana','reggio emilia':'Reggio Emilia'};
+const EMPORIO_LABEL = {cremona:'Cremona',casalmaggiore:'Casalmaggiore',viadana:'Viadana','reggio emilia':'Reggio Emilia',mantova:'Mantova'};
 
 async function init(){
   const u = getOperatoreLoggato(); if(!u){ location.replace('/login.html'); return; }
@@ -340,6 +355,7 @@ function apriNuovaVerifica(){
   document.getElementById('nv-data').value=today();
   renderTabellaForm();
   document.getElementById('modal-verifica').classList.remove('hidden');
+  setTimeout(_firmaInit, 50);
 }
 
 function _qtyBadgeForm(itemId, def){
@@ -400,6 +416,122 @@ function renderTabellaForm(){
 
 function chiudiModal(){
   document.getElementById('modal-verifica').classList.add('hidden');
+  clearFirma();
+}
+
+// ── Firma digitale ──
+let _firmaDrawing = false;
+function _firmaPos(canvas, e){
+  const r = canvas.getBoundingClientRect();
+  const src = e.touches ? e.touches[0] : e;
+  return {x:(src.clientX-r.left)*canvas.width/r.width, y:(src.clientY-r.top)*canvas.height/r.height};
+}
+function _firmaInit(){
+  const c = document.getElementById('firma-canvas'); if(!c) return;
+  const ctx = c.getContext('2d');
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  c.onpointerdown = e => { _firmaDrawing=true; c.setPointerCapture(e.pointerId); const p=_firmaPos(c,e); ctx.beginPath(); ctx.moveTo(p.x,p.y); };
+  c.onpointermove = e => { if(!_firmaDrawing) return; const p=_firmaPos(c,e); ctx.lineTo(p.x,p.y); ctx.stroke(); };
+  c.onpointerup = c.onpointercancel = () => { _firmaDrawing=false; };
+}
+function clearFirma(){
+  const c = document.getElementById('firma-canvas'); if(!c) return;
+  c.getContext('2d').clearRect(0,0,c.width,c.height);
+  _firmaInit();
+}
+function _firmaVuota(){
+  const c = document.getElementById('firma-canvas'); if(!c) return true;
+  const d = c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+  return !d.some(v=>v!==0);
+}
+function _firmaDataURL(){
+  const c = document.getElementById('firma-canvas'); if(!c||_firmaVuota()) return null;
+  return c.toDataURL('image/png');
+}
+
+// ── Export Excel (CSV scaricabile) ──
+function esportaExcel(){
+  const data  = document.getElementById('nv-data')?.value||today();
+  const emp   = EMPORIO_LABEL[document.getElementById('nv-emporio')?.value]||'';
+  const loc   = document.getElementById('nv-location')?.value||'';
+  const incari= document.getElementById('nv-incaricato')?.value||'';
+  const lines = [['Materiale','Obbligatorio','Qtà richiesta','Pezzi presenti','Lotti/Scadenze','Da integrare']];
+  ITEMS.forEach(def=>{
+    const wrap=document.getElementById('lotti-wrap-'+def.id);
+    const lotti=[]; let tot=0;
+    if(wrap) wrap.querySelectorAll('.lotto-row').forEach(r=>{
+      const q=parseInt(r.querySelector('.qty-input')?.value,10)||0;
+      const s=r.querySelector('.scad-input')?.value||'';
+      if(q>0){lotti.push(`${q} pz${s?' scad.'+s.split('-').reverse().join('/'):''}`);}
+      tot+=q;
+    });
+    lines.push([def.nome,def.obbl?'Sì':'No',def.qty||1,tot,lotti.join(' | '),document.getElementById('int-'+def.id)?.checked?'Sì':'No']);
+  });
+  const csv = lines.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const bom = '﻿';
+  const blob = new Blob([bom+csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`cassetta_ps_${emp}_${loc}_${data}.csv`.replace(/\s+/g,'_');
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+// ── Stampa / PDF ──
+function stampaPDF(){
+  const data  = document.getElementById('nv-data')?.value||today();
+  const emp   = EMPORIO_LABEL[document.getElementById('nv-emporio')?.value]||'';
+  const loc   = document.getElementById('nv-location')?.value||'';
+  const incari= document.getElementById('nv-incaricato')?.value||'';
+  const note  = document.getElementById('nv-note')?.value||'';
+  const firmaUrl = _firmaDataURL();
+
+  let rows='';
+  let wasObbl=null;
+  ITEMS.forEach(def=>{
+    if(wasObbl!==def.obbl){
+      rows+=`<tr><td colspan="5" style="background:#f1f5f9;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;padding:4px 8px;letter-spacing:.05em">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
+      wasObbl=def.obbl;
+    }
+    const wrap=document.getElementById('lotti-wrap-'+def.id);
+    const lotti=[]; let tot=0;
+    if(wrap) wrap.querySelectorAll('.lotto-row').forEach(r=>{
+      const q=parseInt(r.querySelector('.qty-input')?.value,10)||0;
+      const s=r.querySelector('.scad-input')?.value||'';
+      if(q>0){lotti.push(`${q} pz${s?' scad.'+s.split('-').reverse().join('/'):''}`);}
+      tot+=q;
+    });
+    const qReq=def.qty||1;
+    const qColor=tot>=qReq?'#15803d':tot>0?'#a16207':'#B5453A';
+    const daInt=document.getElementById('int-'+def.id)?.checked;
+    rows+=`<tr style="border-bottom:1px solid #f1f5f9">
+      <td style="padding:4px 8px;font-size:11px${!def.obbl?';color:#9ca3af':''}">${def.nome}${def.unit?` (${def.unit})`:''}</td>
+      <td style="padding:4px 8px;text-align:center;font-size:11px;font-weight:800;color:${qColor}">${tot}/${qReq}</td>
+      <td style="padding:4px 8px;font-size:10px;color:#475569">${lotti.join('<br>')}</td>
+      <td style="padding:4px 8px;text-align:center;font-size:11px">${daInt?'⚠️':''}</td>
+    </tr>`;
+  });
+
+  const html=`<!DOCTYPE html><html><head><meta charset="UTF-8">
+  <title>Cassetta P.S. — ${emp} ${loc} ${data.split('-').reverse().join('/')}</title>
+  <style>body{font-family:'Arial',sans-serif;margin:24px;color:#1e293b}h1{font-size:16px;margin:0 0 4px}
+  .sub{font-size:11px;color:#64748b;margin-bottom:16px}table{width:100%;border-collapse:collapse}
+  th{background:#1e293b;color:white;padding:6px 8px;font-size:10px;text-align:left}
+  tr:nth-child(even){background:#f8fafc}.firma-box{margin-top:32px;display:flex;gap:48px;align-items:flex-end}
+  .firma-line{flex:1;border-top:1.5px solid #1e293b;padding-top:4px;font-size:10px;color:#64748b}
+  @media print{@page{margin:14mm}}</style></head>
+  <body>
+  <h1><span style="color:#B5453A">🩺</span> Verifica Cassetta Pronto Soccorso</h1>
+  <div class="sub">Data: ${data.split('-').reverse().join('/')} &nbsp;|&nbsp; Emporio: ${emp} &nbsp;|&nbsp; Sede: ${loc} &nbsp;|&nbsp; Incaricato: ${incari}${note?` &nbsp;|&nbsp; Note: ${note}`:''}</div>
+  <table><thead><tr><th>Materiale</th><th style="width:70px;text-align:center">Presenti/Richi.</th><th>Lotti / Scadenze</th><th style="width:50px;text-align:center">Da integr.</th></tr></thead>
+  <tbody>${rows}</tbody></table>
+  <div class="firma-box">
+    ${firmaUrl?`<div style="flex:1"><div style="font-size:10px;color:#64748b;margin-bottom:4px">Firma incaricato</div><img src="${firmaUrl}" style="max-height:60px;border:1px solid #e2e8f0;border-radius:6px"></div>`:'<div class="firma-line">Firma incaricato</div>'}
+    <div class="firma-line" style="max-width:200px">Data e timbro</div>
+  </div>
+  <script>window.onload=()=>{window.print();}<\/script>
+  </body></html>`;
+  const w=window.open('','_blank');
+  w.document.write(html); w.document.close();
 }
 
 async function salvaVerifica(){
@@ -428,7 +560,8 @@ async function salvaVerifica(){
     incaricato:    incari,
     emporio,
     location,
-    note: document.getElementById('nv-note').value.trim()||null,
+    note:    document.getElementById('nv-note').value.trim()||null,
+    firma:   _firmaDataURL()||null,
     items,
   });
   if(error){ alert('Errore: '+error.message); return; }
