@@ -3624,7 +3624,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                 const sezioneId = cb.dataset.sezione;
                 const operaCb = document.getElementById('opera-' + sezioneId);
                 if (operaCb) {
-                    if (!checked) { operaCb.checked = false; operaCb.disabled = true; }
+                    if (!checked) { operaCb.checked = false; operaCb.defaultChecked = false; operaCb.disabled = true; }
                     else { operaCb.disabled = false; }
                 }
             });
@@ -3858,8 +3858,18 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
     function onSezVedeChange(sezId, vede) {
         const operaInput = document.querySelector(`.sez-opera[data-sez="${sezId}"]`);
         if (operaInput) {
-            if (!vede) { operaInput.checked = false; operaInput.disabled = true; }
-            else { operaInput.disabled = false; }
+            if (!vede) {
+                operaInput.dataset.prevChecked = operaInput.checked;
+                operaInput.checked = false;
+                operaInput.defaultChecked = false;
+                operaInput.disabled = true;
+            } else {
+                operaInput.disabled = false;
+                // Ripristina stato precedente (non il valore HTML iniziale)
+                const prev = operaInput.dataset.prevChecked;
+                operaInput.checked = prev === 'true';
+                delete operaInput.dataset.prevChecked;
+            }
         }
         aggiornaSezCard(sezId);
     }
@@ -3880,7 +3890,17 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                 cb.checked = val;
                 const sezId = cb.dataset.sez;
                 const operaCb = document.querySelector(`.sez-opera[data-sez="${sezId}"]`);
-                if (operaCb) { if (!val) { operaCb.checked = false; operaCb.disabled = true; } else { operaCb.disabled = false; } }
+                if (operaCb) {
+                    if (!val) {
+                        operaCb.dataset.prevChecked = operaCb.checked;
+                        operaCb.checked = false; operaCb.defaultChecked = false; operaCb.disabled = true;
+                    } else {
+                        operaCb.disabled = false;
+                        const prev = operaCb.dataset.prevChecked;
+                        operaCb.checked = prev === 'true';
+                        delete operaCb.dataset.prevChecked;
+                    }
+                }
                 aggiornaSezCard(sezId);
             });
         } else {
@@ -3911,7 +3931,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
             <div class="sez-toggle-row">
                 <span class="sez-toggle-label">Operativo</span>
                 <label class="sez-toggle">
-                    <input type="checkbox" class="sez-opera" data-sez="${sezId}" data-sistema="false" checked
+                    <input type="checkbox" class="sez-opera" data-sez="${sezId}" data-sistema="false"
                            onchange="aggiornaSezCard('${sezId}')">
                     <span class="sez-toggle-slider"></span>
                 </label>
