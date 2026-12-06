@@ -749,6 +749,25 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
         <option value="iscrizione">Solo iscrizioni</option>
         <option value="rinnovo">Solo rinnovi</option>
       </select>
+      <select id="tess-dati-sel" onchange="_tessereDati=this.value;_tessPage=0;renderTessereTab()" style="padding:7px 10px;border:1px solid #e2e8f0;border-radius:9px;font-size:13px;color:#1e293b;background:#fff;cursor:pointer">
+        <option value="tutti">Tutti i dati</option>
+        <optgroup label="Mancanti">
+          <option value="no-tel">Senza cellulare</option>
+          <option value="no-email">Senza email</option>
+          <option value="no-nascita">Senza data nascita</option>
+          <option value="no-citta">Senza città</option>
+          <option value="no-privacy">Senza consenso privacy</option>
+          <option value="qualcosa-manca">Qualcosa manca</option>
+        </optgroup>
+        <optgroup label="Presenti">
+          <option value="ha-tel">Con cellulare</option>
+          <option value="ha-email">Con email</option>
+          <option value="ha-nascita">Con data nascita</option>
+          <option value="ha-citta">Con città</option>
+          <option value="ha-privacy">Con consenso privacy</option>
+          <option value="completo">Dati completi</option>
+        </optgroup>
+      </select>
       <select id="tess-sort-sel" onchange="_tessereSort=this.value;_tessereDir='asc';_tessPage=0;renderTessereTab()" style="padding:7px 10px;border:1px solid #e2e8f0;border-radius:9px;font-size:13px;color:#1e293b;background:#fff;cursor:pointer">
         <option value="numero">Ordina: N° Tessera</option>
         <option value="cognome">Ordina: Cliente</option>
@@ -3898,6 +3917,7 @@ let _tessereEmpFilt  = 'tutti';
 let _tessereTipo     = 'tutti';
 let _tessereStato    = 'tutti';
 let _tessereAttivita = 'tutti';
+let _tessereDati     = 'tutti';
 let _tessereSort     = 'numero';
 let _tessereDir      = 'asc'; // 'asc' | 'desc'
 
@@ -3951,6 +3971,32 @@ function renderTessereTab() {
     tessere = tessere.filter(t =>
       _tessereAttivita === 'iscrizione' ? iscrizioniSet.has(t.id) : !iscrizioniSet.has(t.id)
     );
+  }
+  if (_tessereDati !== 'tutti') {
+    const cm = _getClientiMap();
+    tessere = tessere.filter(t => {
+      const c = cm.get(String(t.cliente_id));
+      if (!c) return false;
+      const hasTel     = !!(c.telefono || '').trim();
+      const haEmail    = !!(c.email || '').trim();
+      const haNascita  = !!(c.data_nascita || '').trim();
+      const haCitta    = !!(c.citta || '').trim();
+      const haPrivacy  = c.consenso_privacy === true;
+      const completo   = hasTel && haEmail && haNascita && haCitta && haPrivacy;
+      if (_tessereDati === 'no-tel')       return !hasTel;
+      if (_tessereDati === 'no-email')     return !haEmail;
+      if (_tessereDati === 'no-nascita')   return !haNascita;
+      if (_tessereDati === 'no-citta')     return !haCitta;
+      if (_tessereDati === 'no-privacy')   return !haPrivacy;
+      if (_tessereDati === 'qualcosa-manca') return !completo;
+      if (_tessereDati === 'ha-tel')       return hasTel;
+      if (_tessereDati === 'ha-email')     return haEmail;
+      if (_tessereDati === 'ha-nascita')   return haNascita;
+      if (_tessereDati === 'ha-citta')     return haCitta;
+      if (_tessereDati === 'ha-privacy')   return haPrivacy;
+      if (_tessereDati === 'completo')     return completo;
+      return true;
+    });
   }
   if (q) {
     const qDigits = q.replace(/\D/g, '');
