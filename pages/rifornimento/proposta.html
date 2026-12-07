@@ -516,13 +516,18 @@ function sortProds(arr) {
   return [...arr].sort((a, b) => {
     let va, vb;
     if (sortState.field === 'code') { va = a.codice || ''; vb = b.codice || ''; }
-    else if (sortState.field === 'desc') { va = a.descrizione || '';  vb = b.description || ''; }
+    else if (sortState.field === 'desc') { va = a.descrizione || '';  vb = b.descrizione || ''; }
     else if (sortState.field === 'pvp')  { va = Number(a.prezzo) || 0;   vb = Number(b.prezzo) || 0; }
     if (typeof va === 'string') return sortState.dir === 'asc'
       ? va.localeCompare(vb, 'it', { sensitivity: 'base' })
       : vb.localeCompare(va, 'it', { sensitivity: 'base' });
     return sortState.dir === 'asc' ? va - vb : vb - va;
   });
+}
+
+function resetSort() {
+  sortState = { field: null, dir: 'asc' };
+  renderTable();
 }
 
 // ── RENDER TABELLA ────────────────────────────────────────────────
@@ -546,12 +551,72 @@ function getFilteredProducts() {
   });
 }
 
+function _buildProdRow(p, readonly, extraClass = '') {
+  const r      = righe[p.codice] || { qty: 0, notes: '' };
+  const hasQty = r.qty > 0;
+  const ass    = getAss(p);
+  const pack   = p.pack_size && p.pack_size > 1 ? p.pack_size : 1;
+  const pvp    = p.prezzo != null ? `€ ${Number(p.prezzo).toFixed(2)}` : '—';
+  const conf   = pack > 1 ? `×${pack}` : '—';
+  const rowCls = [extraClass, hasQty ? 'has-qty' : '', ass === false ? 'no-assort' : ''].filter(Boolean).join(' ');
+  const marchioLabel = p.marchio ? escHtml(p.marchio) + (p.linea ? ` <span style="color:#7c3aed;font-size:10px">${escHtml(p.linea)}</span>` : '') : '—';
+  const qtyField = readonly
+    ? `<span class="font-bold ${hasQty ? 'text-amber-600' : 'text-slate-300'}">${hasQty ? r.qty : '—'}</span>`
+    : `<input type="number" min="0" step="${pack}" class="qty-input${hasQty ? ' filled' : ''}"
+         data-code="${p.codice}" data-catslug="" data-forn="" data-pack="${pack}"
+         value="${hasQty ? r.qty : ''}" placeholder="0"
+         oninput="onQtyChange(this)" onblur="onQtyBlur(this)">`;
+  const noteField = readonly
+    ? `<span class="text-xs text-slate-500">${r.notes || ''}</span>`
+    : `<input type="text" class="note-input" data-code="${p.codice}"
+         value="${escHtml(r.notes || '')}" placeholder="—" oninput="onNoteChange(this)">`;
+  return `<tr class="${rowCls}" id="row-${p.codice}">
+    <td class="td-code">${p.codice}</td>
+    <td class="td-desc">${escHtml(p.descrizione)}</td>
+    <td style="font-size:11px;color:#2563eb;font-weight:600">${marchioLabel}</td>
+    <td class="td-pvp">${pvp}</td>
+    <td class="td-conf">${conf}</td>
+    <td>${assLabel(ass)}</td>
+    <td>${qtyField}</td>
+    <td class="col-note">${noteField}</td>
+  </tr>`;
+}
+
+function _buildTableHead() {
+  const sortBadge = sortState.field
+    ? `<button onclick="resetSort()" title="Rimuovi ordinamento"
+         style="margin-left:8px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:4px;padding:1px 6px;font-size:11px;cursor:pointer;color:#64748b">× rimuovi ordine</button>`
+    : '';
+  return `<thead><tr>
+    <th style="width:9%;cursor:pointer;user-select:none" onclick="setSort('code')">Codice${sortIcon('code')}</th>
+    <th style="width:22%;cursor:pointer;user-select:none" onclick="setSort('desc')">Descrizione${sortIcon('desc')}${sortBadge}</th>
+    <th style="width:10%">Marchio</th>
+    <th style="width:9%;cursor:pointer;user-select:none" onclick="setSort('pvp')">PVP €${sortIcon('pvp')}</th>
+    <th style="width:7%">Conf</th>
+    <th style="width:7%">Ass.</th>
+    <th style="width:11%">Qtà</th>
+    <th class="col-note" style="width:16%">Note</th>
+  </tr></thead>`;
+}
+
 function renderTable() {
   const prods = getFilteredProducts();
 
   if (!prods.length) {
     document.getElementById('content').innerHTML =
       `<div class="text-center py-12 text-slate-400 text-sm">Nessun prodotto trovato.</div>`;
+    return;
+  }
+
+  const readonly = !isEditable;
+
+  // ── Vista piatta quando il sort è attivo ──────────────────────────
+  if (sortState.field) {
+    let html = `<div style="overflow-x:auto"><table class="tabella">
+      ${_buildTableHead()}<tbody>`;
+    sortProds(prods).forEach(p => { html += _buildProdRow(p, readonly); });
+    html += `</tbody></table></div>`;
+    document.getElementById('content').innerHTML = html;
     return;
   }
 
@@ -575,17 +640,7 @@ function renderTable() {
 
   // Unica tabella → un solo <thead> sticky, senza overflow:hidden che rompe lo sticky
   html += `<div style="overflow-x:auto"><table class="tabella">
-    <thead><tr>
-      <th style="width:9%;cursor:pointer;user-select:none" onclick="setSort('code')">Codice${sortIcon('code')}</th>
-      <th style="width:22%;cursor:pointer;user-select:none" onclick="setSort('desc')">Descrizione${sortIcon('desc')}</th>
-      <th style="width:10%">Marchio</th>
-      <th style="width:9%;cursor:pointer;user-select:none" onclick="setSort('pvp')">PVP €${sortIcon('pvp')}</th>
-      <th style="width:7%">Conf</th>
-      <th style="width:7%">Ass.</th>
-      <th style="width:11%">Qtà</th>
-      <th class="col-note" style="width:16%">Note</th>
-    </tr></thead>
-    <tbody>`;
+    ${_buildTableHead()}<tbody>`;
 
   Object.entries(byForn).forEach(([forn, byCat]) => {
     const fornSlug      = slugify(forn);
