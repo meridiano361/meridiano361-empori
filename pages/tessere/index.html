@@ -6469,6 +6469,15 @@ async function salvaSpesa() {
   btn.disabled = true;
   btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
 
+  // Safety timer: se dopo 15s il server non risponde, sblocca il bottone
+  const _safetyTimer = setTimeout(() => {
+    if (btn.disabled) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-check"></i> Registra';
+      alert('Connessione lenta. Riprova.');
+    }
+  }, 15000);
+
   // Tutti i dati sono in cache → calcola tutto sync, apri WA direttamente nel contesto click
   const tMap = new Map(allTessere.map(x => [x.id, x]));
   const cMap = new Map(allClienti.map(x => [x.id, x]));
@@ -6541,6 +6550,7 @@ async function salvaSpesa() {
       `Timbri: ${timbrDisplay}/${DIG_TIMBRI_MAX}${waWin ? ' · WhatsApp aperto' : ''}${scontoGenerato > 0 ? ' · Avvia ciclo successivo dalla tessera' : ''}`;
     document.getElementById('wa-link-btn').style.display = 'none';
 
+    clearTimeout(_safetyTimer);
     document.getElementById('wa-success-box').classList.add('show');
     btn.style.display = 'none';
 
@@ -6556,6 +6566,7 @@ async function salvaSpesa() {
 
     renderDigitale();
   } catch(e) {
+    clearTimeout(_safetyTimer);
     if (waWin) waWin.close();
     alert('Errore: ' + e.message);
     btn.disabled = false;
