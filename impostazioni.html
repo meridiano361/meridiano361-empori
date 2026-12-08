@@ -1376,8 +1376,9 @@
               <span class="prod-count" id="prod-all-count"></span>
               <button class="prod-admin-only" onclick="apriModalProdUnif(null)" style="align-items:center;gap:6px;background:#B5453A;color:#fff;border:none;border-radius:9px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:inherit"><i class="fas fa-plus"></i> Nuovo prodotto</button>
             </div>
-            <div style="margin-bottom:10px">
+            <div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap">
               <button id="btn-deduplica" onclick="deduplicaProdotti()" class="btn-secondary" style="font-size:12px;padding:6px 14px"><i class="fas fa-broom" style="margin-right:5px"></i>Deduplicazione + backfill dati fornitura</button>
+              <button onclick="rilevaBulkIva()" class="btn-secondary" style="font-size:12px;padding:6px 14px"><i class="fas fa-wand-magic-sparkles" style="margin-right:5px"></i>Rileva IVA automatica</button>
             </div>
             <div id="prod-sel-bar" style="display:none;align-items:center;gap:10px;padding:8px 14px;background:#fef3c7;border:1.5px solid #f59e0b;border-radius:10px;margin-bottom:8px;font-size:13px;font-weight:700;color:#92400e">
               <i class="fas fa-check-square"></i>
@@ -1490,13 +1491,15 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                   <select id="pfr-iva" class="form-select">
                     <option value="">— non spec. —</option>
                     <option value="4">4%</option>
+                    <option value="5">5%</option>
                     <option value="10">10%</option>
                     <option value="22">22%</option>
                   </select>
+                  <small id="pfr-iva-hint" style="margin-top:2px;line-height:1.3"></small>
                 </div>
                 <div style="grid-column:1/-1;display:flex;flex-direction:column;gap:4px">
                   <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">Descrizione *</label>
-                  <input id="pfr-descrizione" class="form-input" placeholder="NOME PRODOTTO (maiuscolo)" oninput="this.value=this.value.toUpperCase()">
+                  <input id="pfr-descrizione" class="form-input" placeholder="NOME PRODOTTO (maiuscolo)" oninput="this.value=this.value.toUpperCase();_aggiornaSuggeritaIva('pfr')">
                 </div>
                 <div style="display:flex;flex-direction:column;gap:4px">
                   <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">Fornitore</label>
@@ -1510,7 +1513,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                 </div>
                 <div style="grid-column:1/-1;display:flex;flex-direction:column;gap:4px">
                   <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">Categoria</label>
-                  <input id="pfr-category" class="form-input" list="pfr-cat-list" placeholder="es. BEVANDE">
+                  <input id="pfr-category" class="form-input" list="pfr-cat-list" placeholder="es. BEVANDE" oninput="_aggiornaSuggeritaIva('pfr')">
                   <datalist id="pfr-cat-list"></datalist>
                 </div>
                 <div style="display:flex;flex-direction:column;gap:4px">
@@ -1726,10 +1729,11 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
               <div style="display:flex;flex-direction:column;gap:4px">
                 <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">IVA (%)</label>
                 <input id="prun-iva" class="form-input" type="number" min="0" max="100" placeholder="es. 10">
+                <small id="prun-iva-hint" style="margin-top:2px;line-height:1.3"></small>
               </div>
               <div style="grid-column:1/-1;display:flex;flex-direction:column;gap:4px">
                 <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">Nome *</label>
-                <input id="prun-desc" class="form-input" placeholder="NOME PRODOTTO" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()">
+                <input id="prun-desc" class="form-input" placeholder="NOME PRODOTTO" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase();_aggiornaSuggeritaIva('prun')">
               </div>
               <div style="display:flex;flex-direction:column;gap:4px">
                 <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">PVP (€)</label>
@@ -1749,7 +1753,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
               </div>
               <div style="display:flex;flex-direction:column;gap:4px">
                 <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">Categoria</label>
-                <input id="prun-categoria" class="form-input" list="pfr-cat-list" placeholder="es. BEVANDE" oninput="(function(cat){const u=document.getElementById('prun-unita');if(!u.value||u.dataset.autoset)u.value=_unitaPerCat(cat)||u.dataset.autoset||'';u.dataset.autoset=_unitaPerCat(cat)||''})(this.value)">
+                <input id="prun-categoria" class="form-input" list="pfr-cat-list" placeholder="es. BEVANDE" oninput="(function(cat){const u=document.getElementById('prun-unita');if(!u.value||u.dataset.autoset)u.value=_unitaPerCat(cat)||u.dataset.autoset||'';u.dataset.autoset=_unitaPerCat(cat)||''})(this.value);_aggiornaSuggeritaIva('prun')">
               </div>
               <div style="display:flex;flex-direction:column;gap:4px">
                 <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">Linea</label>
@@ -6197,6 +6201,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         document.getElementById('modal-fr-prod-msg').className = 'modal-op-msg';
         document.getElementById('modal-fr-prod-msg').textContent = '';
         document.getElementById('modal-frontalino-prod').style.display = 'flex';
+        _aggiornaSuggeritaIva('pfr');
     }
     async function onPfrFotoChange(input) {
         const file = input.files?.[0]; if (!file) return;
@@ -6689,6 +6694,96 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         const c = cat.toLowerCase();
         if (c.includes('bevand')) return 'ml';
         return null;
+    }
+
+    // IVA automatica: DPR 633/1972, Tabella A — adattata alle categorie reali del catalogo
+    function _ivaAutoDetect(cat, desc) {
+        const c = (cat  || '').toUpperCase();
+        const d = (desc || '').toUpperCase();
+        // 22% — esclusi da Tabella A
+        if (/COSMESI|CURA PERSON|IGIENE PERSON/.test(c))                              return {iva:22, nota:'Cosmesi — escluso Tabella A'};
+        if (/ALCOLICH|BEVANDE.*ALCOL|\bVINO\b|\bBIRRA\b/.test(c))                    return {iva:22, nota:'Bevande alcoliche — aliquota ordinaria'};
+        if (/MATERIALE VARIO|CARTOLERIA|ABBIGLIAMENTO/.test(c))                       return {iva:22, nota:'Beni non alimentari — aliquota ordinaria'};
+        if (/VINO\b|BIRRA\b|SPUMANTE|LIQUORE/.test(d) && !c)                          return {iva:22, nota:'Bevanda alcolica'};
+        if (/SHAMPOO|BALSAMO|DEODORANTE|COSMETICI?|DETERSIVO|DETERGENTE/.test(d))    return {iva:22, nota:'Cosmetico/detergente'};
+        // 10% — Tab. A Parte III
+        if (/CAFFE'?|CAFFÈ/.test(c))                                                  return {iva:10, nota:'Caffè — Tab. A Parte III n.76'};
+        if (/TE'?\b|TÈ\b|TISANE|INFUSI/.test(c))                                     return {iva:10, nota:'Tè/infusi — Tab. A Parte III n.76'};
+        if (/ORZO.*CALD|CALD.*ORZO/.test(c))                                         return {iva:10, nota:'Orzo bevanda — Tab. A Parte III'};
+        if (/BASE CACAO|PREPARATI.*DOLCI|CACAO IN POLVERE/.test(c))                  return {iva:10, nota:'Preparazioni al cacao — Tab. A Parte III'};
+        if (/CONDIMENTI.*OLIO|OLIO.*CONDIM|\bOLIO\b/.test(c))                        return {iva:10, nota:'Olio — Tab. A Parte III n.74'};
+        if (/BISCOTTI|BISCOTTI E CEREALI/.test(c))                                   return {iva:10, nota:'Biscotti elaborati — Tab. A Parte III'};
+        if (/CIOCCOLAT|TAVOLETTE|BARRETTE|PRALINE|FUORI PASTO DOLCI/.test(c))        return {iva:10, nota:'Cioccolato/dolciumi — Tab. A Parte III n.76-bis'};
+        if (/SNACK/.test(c))                                                          return {iva:10, nota:'Snack — Tab. A Parte III'};
+        if (/CONDIMENTI.*SALSE|SALSE.*CONDIM|CONDIMENTI.*SPEZIE|SPEZIE.*AROMI/.test(c)) return {iva:10, nota:'Condimenti/spezie — Tab. A Parte III n.74'};
+        if (/CONSERVE|SOTTOLI|PELATI|PASSATA/.test(c))                               return {iva:10, nota:'Conserve alimentari — Tab. A Parte III'};
+        if (/SPALMABILI|MARMELLATE|CONFETTURA|CREME.*DOLCI/.test(c))                 return {iva:10, nota:'Marmellate/spalmabili — Tab. A Parte III'};
+        if (/BEVANDE ANALCOL|SCIROPPI|SUCCHI/.test(c))                               return {iva:10, nota:'Bevande analcoliche — Tab. A Parte III n.75'};
+        if (/INTEGRATORI/.test(c))                                                    return {iva:10, nota:'Integratori — Tab. A Parte III'};
+        if (/CONFETTI|RICORRENZE/.test(c))                                            return {iva:10, nota:'Confetti/dolciumi — Tab. A Parte III'};
+        // 4% — Tab. A Parte II
+        if (/PASTA\b/.test(c) && !/DENTIFRICIO|CREMA/.test(c))                       return {iva:4,  nota:'Pasta alimentare — Tab. A Parte II n.68'};
+        if (/RISO\b|ALTRI CEREALI/.test(c))                                           return {iva:4,  nota:'Riso/cereali — Tab. A Parte II n.68'};
+        if (/FARIN|SEMOL|FARRO/.test(c))                                              return {iva:4,  nota:'Farine — Tab. A Parte II n.68'};
+        if (/LEGUMI/.test(c))                                                         return {iva:4,  nota:'Legumi — Tab. A Parte II n.68'};
+        if (/ZUCCHERO/.test(c))                                                       return {iva:4,  nota:'Zucchero — Tab. A Parte II n.70'};
+        if (/MIELE/.test(c))                                                          return {iva:4,  nota:'Miele — Tab. A Parte II n.70'};
+        if (/FRUTTA.*CONFEZION|FRUTTA.*VEGETALI/.test(c) && !/SOTTO/.test(c))        return {iva:4,  nota:'Frutta — Tab. A Parte II n.71'};
+        // keyword fallback su descrizione
+        if (/PASTA\b|SPAGHETTI|RIGATONI|FUSILLI|TAGLIATELLE|PENNE|LINGUINE|TORTIGLIONI/.test(d)) return {iva:4, nota:'Pasta alimentare'};
+        if (/\bRISO\b/.test(d))                                                       return {iva:4,  nota:'Riso'};
+        if (/FARINA\b|SEMOLA\b/.test(d))                                              return {iva:4,  nota:'Farine'};
+        if (/\bLATTE\b|\bBURRO\b|MOZZARELLA|PARMIGIANO|GRANA\b|PECORINO|RICOTTA/.test(d)) return {iva:4, nota:'Latticini/formaggi'};
+        if (/\bUOVA\b|\bUOVO\b/.test(d))                                              return {iva:4,  nota:'Uova'};
+        if (/\bZUCCHERO\b/.test(d))                                                   return {iva:4,  nota:'Zucchero'};
+        if (/\bMIELE\b/.test(d))                                                      return {iva:4,  nota:'Miele'};
+        if (/CAFFE'?|CAFFÈ|\bCAFFE\b/.test(d))                                       return {iva:10, nota:'Caffè'};
+        if (/CIOCCOLAT|\bCIAO\b/.test(d))                                             return {iva:10, nota:'Cioccolato'};
+        if (/\bOLIO\b/.test(d))                                                       return {iva:10, nota:'Olio'};
+        if (/BISCOTTI|CRACKERS|GRISSINI/.test(d))                                     return {iva:10, nota:'Prodotti da forno'};
+        if (/VINO\b|BIRRA\b|SPUMANTE/.test(d))                                        return {iva:22, nota:'Bevanda alcolica'};
+        if (/SHAMPOO|CREMA VISO|DEODORANTE/.test(d))                                  return {iva:22, nota:'Cosmetico'};
+        return {iva:null, nota:''};
+    }
+
+    function _aggiornaSuggeritaIva(pfx) {
+        const catEl  = document.getElementById(pfx+'-category') || document.getElementById(pfx+'-categoria');
+        const descEl = document.getElementById(pfx+'-descrizione') || document.getElementById(pfx+'-desc');
+        const ivaEl  = document.getElementById(pfx+'-iva');
+        const hint   = document.getElementById(pfx+'-iva-hint');
+        if (!hint || !ivaEl) return;
+        const r = _ivaAutoDetect(catEl?.value||'', descEl?.value||'');
+        if (r.iva != null) {
+            hint.innerHTML = `<span style="color:#059669">💡 ${r.iva}% · <em>${r.nota}</em></span> &nbsp;<a href="javascript:void(0)" onclick="var el=document.getElementById('${pfx}-iva');if(el.tagName==='SELECT')el.value='${r.iva}';else el.value='${r.iva}';this.parentNode.querySelector('span').style.color='#94a3b8'" style="font-size:10px;color:#2563eb;text-decoration:underline">applica</a>`;
+        } else {
+            hint.textContent = '';
+        }
+    }
+
+    async function rilevaBulkIva() {
+        const senzaIva = (_prodUnificati||[]).filter(p => p.iva == null);
+        if (!senzaIva.length) { showToast('Tutti i prodotti hanno già l\'IVA impostata', 'ok'); return; }
+        const risultati = senzaIva.map(p => ({p, r:_ivaAutoDetect(p.category||'', p.descrizione||'')})).filter(x => x.r.iva != null);
+        if (!risultati.length) {
+            showToast(`${senzaIva.length} prodotti senza IVA — nessuno riconosciuto automaticamente`, 'info');
+            return;
+        }
+        const per4  = risultati.filter(x=>x.r.iva===4).length;
+        const per10 = risultati.filter(x=>x.r.iva===10).length;
+        const per22 = risultati.filter(x=>x.r.iva===22).length;
+        const esempi = risultati.slice(0,5).map(x=>`• ${x.p.descrizione}: ${x.r.iva}% (${x.r.nota})`).join('\n');
+        const msg = `Rilevamento IVA automatico\n\n${risultati.length} prodotti su ${senzaIva.length} senza IVA riconosciuti:\n  4%: ${per4}  |  10%: ${per10}  |  22%: ${per22}\n\nEsempi:\n${esempi}\n\nApplicare a tutti?`;
+        if (!confirm(msg)) return;
+        const btn = event?.target;
+        if (btn) { btn.disabled = true; btn.textContent = 'Applicazione…'; }
+        let ok = 0, err = 0;
+        for (const {p, r} of risultati) {
+            const {error} = await db.from('prodotti_catalogo').update({iva:r.iva}).eq('id',p.id);
+            if (error) err++; else ok++;
+        }
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-wand-magic-sparkles" style="margin-right:5px"></i>Rileva IVA automatica'; }
+        showToast(`IVA aggiornata su ${ok} prodotti${err?' ('+err+' errori)':''}`, ok?'ok':'err');
+        await caricaProdotti();
     }
 
     function _normStr(s) {
