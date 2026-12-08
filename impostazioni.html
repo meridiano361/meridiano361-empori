@@ -1362,6 +1362,23 @@
               <select id="prod-all-forn" onchange="renderProdAll()" style="max-width:150px"><option value="">Tutti i fornitori</option></select>
               <select id="prod-all-marc" onchange="renderProdAll()" style="max-width:140px"><option value="">Tutti i marchi</option></select>
               <select id="prod-all-cat" onchange="renderProdAll()" style="max-width:140px"><option value="">Tutte le categorie</option></select>
+              <select id="prod-all-dati" onchange="renderProdAll()" style="max-width:160px">
+                <option value="">Extra: tutti</option>
+                <optgroup label="Dati mancanti">
+                  <option value="no-cat">Senza categoria</option>
+                  <option value="no-prezzo">Senza prezzo</option>
+                  <option value="no-foto">Senza foto</option>
+                  <option value="no-peso">Senza peso/unità</option>
+                  <option value="no-codice">Senza codice</option>
+                  <option value="qualcosa-manca">Qualcosa manca</option>
+                </optgroup>
+                <optgroup label="Dati presenti">
+                  <option value="ha-cat">Con categoria</option>
+                  <option value="ha-prezzo">Con prezzo</option>
+                  <option value="ha-foto">Con foto</option>
+                  <option value="completo">Dati completi</option>
+                </optgroup>
+              </select>
               <span class="prod-count" id="prod-all-count"></span>
               <button class="prod-admin-only" onclick="apriModalProdUnif(null)" style="align-items:center;gap:6px;background:#B5453A;color:#fff;border:none;border-radius:9px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:inherit"><i class="fas fa-plus"></i> Nuovo prodotto</button>
             </div>
@@ -5762,7 +5779,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         if (selAC) { const v = selAC.value; selAC.innerHTML = '<option value="">Tutte le categorie</option>'+ categorie.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join(''); selAC.value = v; }
 
         // datalist autocomplete nei modal
-        document.getElementById('pfr-forn-list').innerHTML  = fornituriFr.map(f => `<option value="${escHtml(f)}">`).join('');
+        document.getElementById('pfr-forn-list').innerHTML  = allFornitori.map(f => `<option value="${escHtml(f)}">`).join('');
         document.getElementById('pfr-marc-list').innerHTML  = allMarchi.map(m => `<option value="${escHtml(m)}">`).join('');
         document.getElementById('pfr-cat-list').innerHTML   = categorie.map(c => `<option value="${escHtml(c)}">`).join('');
         document.getElementById('prif-forn-list').innerHTML = fornitoriRif.map(f => `<option value="${escHtml(f)}">`).join('');
@@ -5868,6 +5885,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         const forn = document.getElementById('prod-all-forn')?.value || '';
         const marc = document.getElementById('prod-all-marc')?.value || '';
         const cat  = document.getElementById('prod-all-cat')?.value  || '';
+        const dati = document.getElementById('prod-all-dati')?.value || '';
 
         const frItems = _prodFrontalini.map(p => ({
             _src:'frontalini', _id:p.id, codice:p.codice||'', descrizione:p.descrizione||'',
@@ -5892,6 +5910,24 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         if (marc) items = items.filter(p => p.marchio   === marc);
         if (cat)  items = items.filter(p => p.categoria === cat);
         if (q)    items = items.filter(p => [p.codice,p.descrizione,p.fornitore,p.marchio,p.categoria].some(s => s.toLowerCase().includes(q)));
+        if (dati) {
+            const hasC = p => !!(p.categoria||'').trim();
+            const hasP = p => p.pvp != null && p.pvp !== '';
+            const hasF = p => !!(p.foto);
+            const hasW = p => !!(p.peso != null && (p.peso+'').trim());
+            const hasK = p => !!(p.codice||'').trim();
+            const full = p => hasC(p) && hasP(p) && hasF(p) && hasW(p) && hasK(p);
+            if (dati === 'no-cat')       items = items.filter(p => !hasC(p));
+            else if (dati === 'no-prezzo') items = items.filter(p => !hasP(p));
+            else if (dati === 'no-foto')   items = items.filter(p => !hasF(p));
+            else if (dati === 'no-peso')   items = items.filter(p => !hasW(p));
+            else if (dati === 'no-codice') items = items.filter(p => !hasK(p));
+            else if (dati === 'qualcosa-manca') items = items.filter(p => !full(p));
+            else if (dati === 'ha-cat')    items = items.filter(p => hasC(p));
+            else if (dati === 'ha-prezzo') items = items.filter(p => hasP(p));
+            else if (dati === 'ha-foto')   items = items.filter(p => hasF(p));
+            else if (dati === 'completo')  items = items.filter(p => full(p));
+        }
 
         if (_prodSortKey) {
             const dir = _prodSortDir === 'asc' ? 1 : -1;
