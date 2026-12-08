@@ -6776,10 +6776,18 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         if (!confirm(msg)) return;
         const btn = event?.target;
         if (btn) { btn.disabled = true; btn.textContent = 'Applicazione…'; }
-        let ok = 0, err = 0;
+        // raggruppa per aliquota → 3 query invece di N singole
+        const byIva = {};
         for (const {p, r} of risultati) {
-            const {error} = await db.from('prodotti_catalogo').update({iva:r.iva}).eq('id',p.id);
-            if (error) err++; else ok++;
+            (byIva[r.iva] = byIva[r.iva] || []).push(p.id);
+        }
+        let ok = 0, err = 0;
+        for (const [iva, ids] of Object.entries(byIva)) {
+            const {error, count} = await db.from('prodotti_catalogo')
+                .update({iva: parseInt(iva)})
+                .in('id', ids)
+                .select('id', {count:'exact', head:true});
+            if (error) err += ids.length; else ok += ids.length;
         }
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-wand-magic-sparkles" style="margin-right:5px"></i>Rileva IVA automatica'; }
         showToast(`IVA aggiornata su ${ok} prodotti${err?' ('+err+' errori)':''}`, ok?'ok':'err');
