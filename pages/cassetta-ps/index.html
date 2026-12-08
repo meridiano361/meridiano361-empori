@@ -113,7 +113,7 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Emporio *</label>
-            <select id="nv-emporio" class="w-full">
+            <select id="nv-emporio" class="w-full" onchange="_updateLocHistory()">
               <option value="">— seleziona —</option>
               <option value="cremona">Cremona</option>
               <option value="casalmaggiore">Casalmaggiore</option>
@@ -123,8 +123,26 @@
             </select>
           </div>
           <div>
-            <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Sede / Cassetta *</label>
-            <input type="text" id="nv-location" placeholder="es. Negozio, Ufficio, Furgone…" class="w-full" autocomplete="off">
+            <label class="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1">Sede cassetta *</label>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <select id="nv-loc-tipo" class="w-full" onchange="_onLocTipoChange()">
+                <option value="">— tipo —</option>
+                <option value="Emporio">Emporio</option>
+                <option value="Ufficio">Ufficio</option>
+                <option value="Magazzino">Magazzino</option>
+                <option value="Mezzo">Mezzo</option>
+              </select>
+              <div id="nv-loc-detail-wrap" style="display:none;position:relative">
+                <input type="text" id="nv-loc-detail"
+                       list="nv-loc-history"
+                       class="w-full"
+                       autocomplete="off"
+                       placeholder="es. Via Roma 1 / AB123CD"
+                       oninput="_buildLocation()">
+                <datalist id="nv-loc-history"></datalist>
+              </div>
+            </div>
+            <input type="hidden" id="nv-location">
           </div>
         </div>
 
@@ -211,6 +229,48 @@ function fmtDate(ts){ if(!ts) return ''; const d=new Date(ts+'T00:00:00'); retur
 function dateIn3Months(from){ const d=new Date(from+'T00:00:00'); d.setMonth(d.getMonth()+3); return d; }
 function today(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 const EMPORIO_LABEL = {cremona:'Cremona',casalmaggiore:'Casalmaggiore',viadana:'Viadana','reggio emilia':'Reggio Emilia',mantova:'Mantova'};
+let _verificheCache = [];
+
+function _onLocTipoChange(){
+  const tipo = document.getElementById('nv-loc-tipo').value;
+  const wrap = document.getElementById('nv-loc-detail-wrap');
+  const det  = document.getElementById('nv-loc-detail');
+  const needsDetail = tipo && tipo !== 'Emporio';
+  wrap.style.display = needsDetail ? '' : 'none';
+  if(needsDetail){
+    det.placeholder = tipo === 'Mezzo' ? 'Targa (es. AB123CD)' : 'Via / indirizzo';
+    det.value = '';
+    _updateLocHistory();
+    det.focus();
+  }
+  _buildLocation();
+}
+
+function _buildLocation(){
+  const tipo = document.getElementById('nv-loc-tipo').value;
+  const det  = (document.getElementById('nv-loc-detail')?.value||'').trim();
+  let val = '';
+  if(tipo === 'Emporio') val = 'Emporio';
+  else if(tipo && det)   val = `${tipo} — ${det}`;
+  else if(tipo)          val = tipo;
+  document.getElementById('nv-location').value = val;
+}
+
+function _updateLocHistory(){
+  const tipo   = document.getElementById('nv-loc-tipo').value;
+  const emporio= document.getElementById('nv-emporio').value;
+  const dl     = document.getElementById('nv-loc-history');
+  if(!dl || !tipo || tipo === 'Emporio') return;
+  const prefix = tipo + ' — ';
+  const seen   = new Set();
+  _verificheCache
+    .filter(v => v.emporio === emporio && (v.location||'').startsWith(prefix))
+    .forEach(v => {
+      const detail = v.location.slice(prefix.length).trim();
+      if(detail && !seen.has(detail)){ seen.add(detail); }
+    });
+  dl.innerHTML = [...seen].map(d => `<option value="${esc(d)}">`).join('');
+}
 
 async function init(){
   const u = getOperatoreLoggato(); if(!u){ location.replace('/login.html'); return; }
@@ -222,8 +282,9 @@ async function init(){
 async function loadVerifiche(){
   const { data, error } = await db.from('cassetta_verifiche').select('*').order('data_verifica',{ascending:false});
   if(error){ document.getElementById('lista-verifiche').innerHTML=`<div class="text-center py-10 text-red-400 text-sm">Errore: ${esc(error.message)}</div>`; return; }
-  renderVerifiche(data||[]);
-  aggiornaStatoProssima(data||[]);
+  _verificheCache = data||[];
+  renderVerifiche(_verificheCache);
+  aggiornaStatoProssima(_verificheCache);
 }
 
 function aggiornaStatoProssima(list){
@@ -353,6 +414,10 @@ function toggleVerifica(id){
 
 function apriNuovaVerifica(){
   document.getElementById('nv-data').value=today();
+  document.getElementById('nv-loc-tipo').value='';
+  document.getElementById('nv-loc-detail').value='';
+  document.getElementById('nv-loc-detail-wrap').style.display='none';
+  document.getElementById('nv-location').value='';
   renderTabellaForm();
   document.getElementById('modal-verifica').classList.remove('hidden');
   setTimeout(_firmaInit, 50);
@@ -542,7 +607,8 @@ async function salvaVerifica(){
   if(!dataVal)   { alert('Inserisci la data'); return; }
   if(!incari)    { alert('Inserisci il nome dell\'incaricato'); return; }
   if(!emporio)   { alert('Seleziona l\'emporio'); return; }
-  if(!location)  { alert('Inserisci il nome della sede / cassetta'); return; }
+  if(!document.getElementById('nv-loc-tipo').value){ alert('Seleziona il tipo di sede cassetta'); return; }
+  if(!location)  { alert('Inserisci i dettagli della sede cassetta'); return; }
 
   const items = ITEMS.map(def=>{
     const wrap=document.getElementById('lotti-wrap-'+def.id);
