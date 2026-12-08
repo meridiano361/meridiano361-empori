@@ -255,8 +255,12 @@ Deno.serve(async (req) => {
     });
 
     const fasceTesto: string[] = [];
-    const fasceDiag: Array<{ fascia: string; colleghi: string[] }> = [];
+    const fasceDiag: Array<{ fascia: string; colleghi: string[]; emporio?: string }> = [];
     const seenFasce = new Set<string>();
+
+    // Se l'operatore è in turno in più empori, aggiungi il nome dell'emporio per chiarezza
+    const distinctEmporions = new Set(sorted.map(s => s.emporio));
+    const multiEmporio = distinctEmporions.size > 1;
 
     for (const s of sorted) {
       const uniqKey = `${s.emporio}:${s.turno}`;
@@ -270,8 +274,13 @@ Deno.serve(async (req) => {
 
       const rec  = turniOggi.find(t => t.emporio === s.emporio && t.turno === s.turno);
       const cols = rec ? altriInTurno(rec, nome) : [];
-      fasceTesto.push(cols.length > 0 ? `${orarioLabel} con ${joinNomi(cols)}` : `${orarioLabel} da ${soloSola(nome)}`);
-      fasceDiag.push({ fascia: orarioLabel, colleghi: cols });
+
+      // Prefissa con l'emporio solo se l'operatore è in più empori nello stesso giorno
+      const empPrefix = multiEmporio ? `${s.emporio}: ` : "";
+      fasceTesto.push(cols.length > 0
+        ? `${empPrefix}${orarioLabel} con ${joinNomi(cols)}`
+        : `${empPrefix}${orarioLabel} da ${soloSola(nome)}`);
+      fasceDiag.push({ fascia: orarioLabel, colleghi: cols, emporio: s.emporio });
     }
 
     if (!fasceTesto.length) {
@@ -283,7 +292,9 @@ Deno.serve(async (req) => {
     const body = customMsg || `Oggi sei in turno ${
       fasceTesto.length === 1
         ? fasceTesto[0]
-        : fasceTesto.slice(0, -1).join(", ") + " e " + fasceTesto.at(-1)
+        : multiEmporio
+          ? fasceTesto.join("; ")
+          : fasceTesto.slice(0, -1).join(", ") + " e " + fasceTesto.at(-1)
     }`;
 
     // Raccogli subscription (deduplicato per endpoint)
