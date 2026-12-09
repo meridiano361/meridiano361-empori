@@ -817,17 +817,19 @@ function buildNav() {
       return;
     }
 
-    // Aggiorna is_resp_acquisti e campi referente da DB (gestisce sessioni con localStorage stale)
+    // Aggiorna is_resp_acquisti, campi referente e ruoli sicurezza da DB (gestisce sessioni stale)
     const _needsRefresh = !user.is_resp_acquisti ||
-      user.referente_alimentari === undefined || user.referente_cosmesi === undefined;
+      user.referente_alimentari === undefined || user.referente_cosmesi === undefined ||
+      user.is_incaricato_primo_soccorso === undefined || user.is_delegato_cassetta_ps === undefined;
     if (_needsRefresh) {
       const { data: opDB } = await _supabase.from('operatori')
-        .select('is_resp_acquisti,referente_alimentari,referente_casa,referente_moda,referente_cosmesi,referente_ricorrenze,referente_contabilita')
+        .select('is_resp_acquisti,referente_alimentari,referente_casa,referente_moda,referente_cosmesi,referente_ricorrenze,referente_contabilita,is_incaricato_primo_soccorso,is_incaricato_antincendio,is_delegato_cassetta_ps')
         .eq('id', user.id).single();
       if (opDB) {
         const changed = {};
         if (opDB.is_resp_acquisti && !user.is_resp_acquisti) { user.is_resp_acquisti = true; changed.is_resp_acquisti = true; }
-        const refFields = ['referente_alimentari','referente_casa','referente_moda','referente_cosmesi','referente_ricorrenze','referente_contabilita'];
+        const refFields = ['referente_alimentari','referente_casa','referente_moda','referente_cosmesi','referente_ricorrenze','referente_contabilita',
+          'is_incaricato_primo_soccorso','is_incaricato_antincendio','is_delegato_cassetta_ps'];
         refFields.forEach(f => { if (opDB[f] !== undefined && user[f] !== opDB[f]) { user[f] = opDB[f]; changed[f] = opDB[f]; } });
         if (Object.keys(changed).length && !isImpersonating()) localStorage.setItem('m361_user', JSON.stringify({ ...user }));
         if (opDB.is_resp_acquisti) {

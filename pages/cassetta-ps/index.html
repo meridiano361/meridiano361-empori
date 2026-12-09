@@ -322,7 +322,32 @@ function _updateLocHistory(){
 }
 
 async function init(){
-  const u = getOperatoreLoggato(); if(!u){ location.replace('/login.html'); return; }
+  let u = getOperatoreLoggato(); if(!u){ location.replace('/login.html'); return; }
+
+  // Verifica accesso: rilegge da DB per evitare sessioni stale
+  const _supabase = getSupabase ? getSupabase() : null;
+  if(_supabase && u.id){
+    const { data: opFresh } = await _supabase.from('operatori')
+      .select('is_incaricato_primo_soccorso,is_delegato_cassetta_ps,ruolo')
+      .eq('id', u.id).maybeSingle();
+    if(opFresh){
+      u = { ...u, ...opFresh };
+      try { localStorage.setItem('m361_user', JSON.stringify(u)); } catch(_){}
+    }
+  }
+
+  const puoAccedere = isAdmin() || !!(u.is_incaricato_primo_soccorso) || !!(u.is_delegato_cassetta_ps);
+  if(!puoAccedere){
+    document.body.innerHTML = `
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;gap:16px;font-family:'CenturyGothic','Century Gothic',sans-serif;color:#1e293b;padding:24px;text-align:center">
+        <div style="font-size:48px">🔒</div>
+        <div style="font-size:18px;font-weight:800">Accesso non autorizzato</div>
+        <div style="font-size:14px;color:#64748b;max-width:320px">Questa sezione è riservata agli incaricati primo soccorso e ai delegati cassetta PS.<br>Contatta un amministratore per richiedere l'accesso.</div>
+        <a href="../../index.html" style="margin-top:8px;background:#B5453A;color:#fff;border-radius:10px;padding:10px 24px;font-size:14px;font-weight:700;text-decoration:none">Torna alla home</a>
+      </div>`;
+    return;
+  }
+
   document.getElementById('nv-incaricato').value = u.nome && u.cognome ? u.nome+' '+u.cognome : (u.nome||u.email||'');
   if(u.emporio){ document.getElementById('nv-emporio').value = (u.emporio||'').toLowerCase(); }
   await loadVerifiche();
