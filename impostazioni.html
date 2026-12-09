@@ -2361,6 +2361,17 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         if (id === 'messaggi') loadMessaggiSection();
     }
 
+    // Apertura automatica da URL param (es. da ordini_modifica con ?section=prodotti&codice=...)
+    (function() {
+        const params = new URLSearchParams(location.search);
+        const sec = params.get('section');
+        const cod = params.get('codice');
+        if (sec && cod) {
+            window._pendingOpenProdCodice = cod;
+            openSection(sec);
+        }
+    })();
+
     // ── LOGHI LISTINI ─────────────────────────────────────────────────────
     const _LOGHI_EMPORI = [
         { chiave: 'Casalmaggiore', label: 'Casalmaggiore' },
@@ -5765,6 +5776,16 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
             _prodUnificati  = resPu.data || [];
             try { _aggiornaFiltriProd(); } catch(e) { console.warn('_aggiornaFiltriProd:', e); }
             renderProdAll();
+            // Apertura automatica da URL param ?section=prodotti&codice=...
+            if (window._pendingOpenProdCodice) {
+                const c = window._pendingOpenProdCodice;
+                window._pendingOpenProdCodice = null;
+                const pu = _prodUnificati.find(p => p.codice === c);
+                const pf = !pu && _prodFrontalini.find(p => p.codice === c);
+                if (pu) apriModalProdUnif(pu.id);
+                else if (pf) apriModalFrontalinoProd(pf.id);
+                else { const inp = document.getElementById('prod-all-search'); if (inp) { inp.value = c; renderProdAll(); } }
+            }
         } catch(err) {
             console.error('caricaProdotti:', err);
             if (tbody) tbody.innerHTML = `<tr><td colspan="13" class="prod-empty" style="color:#ef4444">
