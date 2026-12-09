@@ -141,6 +141,18 @@
     .empty-state{text-align:center;padding:60px 20px;display:flex;flex-direction:column;align-items:center;color:#64748b}
     .loading-state{text-align:center;padding:60px 20px;color:#94a3b8}
 
+    /* ── Storico log ── */
+    .cns-log{margin-top:20px;padding-top:16px;border-top:1px solid #f1f5f9}
+    .cns-log-title{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:#94a3b8;margin-bottom:10px}
+    .cns-log-entry{display:flex;gap:10px;margin-bottom:10px;align-items:flex-start}
+    .cns-log-dot{width:28px;height:28px;border-radius:50%;background:#f1f5f9;display:flex;align-items:center;justify-content:center;font-size:11px;color:#64748b;flex-shrink:0;margin-top:1px}
+    .cns-log-dot.create{background:#ecfdf5;color:#16a34a}
+    .cns-log-body{flex:1;min-width:0}
+    .cns-log-who{font-size:12px;font-weight:700;color:#1e293b}
+    .cns-log-when{font-size:10px;color:#94a3b8;margin-left:5px}
+    .cns-log-change{font-size:11px;color:#64748b;margin-top:2px;line-height:1.5}
+    .cns-log-change b{color:#334155}
+
     /* ── Modals ── */
     .modal-ov{position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.55);backdrop-filter:blur(2px);display:flex;align-items:flex-end;justify-content:center}
     @media(min-width:600px){.modal-ov{align-items:center;padding:20px}}
@@ -1105,6 +1117,7 @@ async function apriModifica(id){
   if(!c){ M361.toast('Consegna non trovata','err'); return; }
   buildFormCns(c,null);
   document.getElementById('modal-cns').style.display='flex';
+  _caricaStoricoConsegna(id);
 }
 
 async function duplicaConsegna(id){
@@ -1517,8 +1530,8 @@ function buildFormCns(c, dataDefault, tipoForzato){
 
 function _applyFattorinoRestrictions() {
   const body = document.getElementById('modal-cns-body');
-  // Blocca sezioni non modificabili (emporio, destinazione, merce, pagamento, note)
-  ['fc-emp-part','fc-merce','fc-note'].forEach(id => {
+  // Blocca sezioni non modificabili (emporio, destinazione, merce, pagamento)
+  ['fc-emp-part','fc-merce'].forEach(id => {
     const sec = document.getElementById(id)?.closest('.form-sec');
     if (sec) { sec.style.opacity='.45'; sec.style.pointerEvents='none'; }
   });
@@ -1532,7 +1545,7 @@ function _applyFattorinoRestrictions() {
   // Banner informativo in cima
   const banner = document.createElement('div');
   banner.style.cssText = 'background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:9px 13px;font-size:12px;color:#1d4ed8;display:flex;align-items:center;gap:8px;margin-bottom:12px';
-  banner.innerHTML = '<i class="fas fa-lock" style="font-size:11px;flex-shrink:0"></i><span>Puoi modificare solo <strong>stato</strong>, <strong>data</strong> e <strong>orari</strong></span>';
+  banner.innerHTML = '<i class="fas fa-lock" style="font-size:11px;flex-shrink:0"></i><span>Puoi modificare <strong>stato</strong>, <strong>data</strong>, <strong>orari</strong> e <strong>note</strong></span>';
   body.insertBefore(banner, body.firstChild);
 }
 
@@ -2156,6 +2169,7 @@ async function salvaConsegna(){
       ora_fine:             _oraF,
       fasce_orarie:         _fasceOrarie,
       stato,
+      note:           document.getElementById('fc-note')?.value.trim()||null,
       motivo:         ['rinviato','annullato'].includes(stato)?(document.getElementById('fc-motivo')?.value.trim()||null):null,
       data_rinvio:    stato==='rinviato'?(document.getElementById('fc-data-rinvio')?.value||null):null,
     };
@@ -2220,25 +2234,104 @@ async function salvaConsegna(){
     // Avviso non bloccante — l'operatore può salvare comunque
   }
 
+  // Prepara diff per il log
+  const _logOp = getOperatoreLoggato()?.nome || getOperatoreLoggato()?.email || 'Sconosciuto';
+  const _origCns = _editId ? (_consegne.find(x=>x.id===_editId)||{}) : {};
+
   const btn=document.getElementById('btn-salva-cns');
   btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-spin"></i>';
 
-  let error;
+  let error, savedId;
   if(!_editId){
-    ({error}=await _sb.from('consegne').insert(payload));
+    const {data: ins, error: ie}=await _sb.from('consegne').insert(payload).select('id').single();
+    error=ie; savedId=ins?.id;
   } else {
     ({error}=await _sb.from('consegne').update(payload).eq('id',_editId));
+    savedId=_editId;
   }
 
   btn.disabled=false; btn.innerHTML='<i class="fas fa-check"></i> Salva';
 
   if(error){ M361.toast('Errore: '+error.message,'err'); return; }
 
+  // Scrivi log in background (non blocca il flusso)
+  if(savedId){
+    const _LOG_LABELS={stato:'Stato',data_consegna:'Data',ora_prevista:'Ora',note:'Note',merce:'Merce',
+      colli:'Colli',motivo:'Motivo',data_rinvio:'Data rinvio',fattorino:'Fattorino',
+      emporio_partenza:'Emporio partenza',destinatario_nome:'Destinatario',
+      destinatario_indirizzo:'Indirizzo',da_concordare:'Giorno da concordare',
+      orario_da_concordare:'Fascia da concordare',stato_consegna:'Stato'};
+    const diff=[];
+    for(const [k,v] of Object.entries(payload)){
+      if(!_LOG_LABELS[k]) continue;
+      const ov=_origCns[k]??null, nv=v??null;
+      if(JSON.stringify(ov)!==JSON.stringify(nv)) diff.push({campo:_LOG_LABELS[k],da:ov,a:nv});
+    }
+    _sb.from('consegne_log').insert({
+      consegna_id: savedId,
+      operatore: _logOp,
+      azione: _editId?'modificata':'creata',
+      dettaglio: diff.length>0?diff:null
+    });
+  }
+
   M361.toast(_editId?'Consegna aggiornata':'Consegna creata','ok');
   const payloadForWA = { ...payload };
   chiudiModalCns();
   await loadAndRender();
   mostraWASheet(payloadForWA);
+}
+
+/* ── Storico modifiche ───────────────────────────────────── */
+const _STATO_LABEL={da_programmare:'Da programmare',programmato:'Programmato',
+  in_consegna:'In consegna',consegnato:'Consegnato',rinviato:'Rinviato',annullato:'Annullato'};
+
+function _fmtLogVal(campo,v){
+  if(v===null||v===undefined||v==='') return '<em style="color:#cbd5e1">vuoto</em>';
+  if(campo==='Stato') return _STATO_LABEL[v]||v;
+  if(typeof v==='boolean') return v?'Sì':'No';
+  return String(v);
+}
+
+async function _caricaStoricoConsegna(consegnaId){
+  const body=document.getElementById('modal-cns-body');
+  if(!body) return;
+  // Aggiungi contenitore log (placeholder)
+  const existing=body.querySelector('.cns-log');
+  if(existing) existing.remove();
+  const logWrap=document.createElement('div');
+  logWrap.className='cns-log';
+  logWrap.innerHTML='<div class="cns-log-title"><i class="fas fa-clock-rotate-left" style="margin-right:5px"></i>Storico modifiche</div>'
+    +'<div class="cns-log-entries" style="color:#94a3b8;font-size:12px"><i class="fas fa-spinner fa-spin"></i> Caricamento…</div>';
+  body.appendChild(logWrap);
+
+  const {data,error}=await _sb.from('consegne_log')
+    .select('*').eq('consegna_id',consegnaId)
+    .order('created_at',{ascending:false}).limit(20);
+  if(error||!body.isConnected) return;
+
+  const entries=body.querySelector('.cns-log-entries');
+  if(!entries) return;
+  if(!data||data.length===0){
+    entries.innerHTML='<div style="font-size:12px;color:#cbd5e1">Nessuna modifica registrata</div>';
+    return;
+  }
+  entries.innerHTML=data.map(e=>{
+    const dt=new Date(e.created_at);
+    const when=dt.toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'2-digit'})
+      +' '+dt.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+    const isCreate=e.azione==='creata';
+    const changes=(e.dettaglio||[]).map(d=>`<div class="cns-log-change">
+      <b>${d.campo}</b>: ${_fmtLogVal(d.campo,d.da)} → ${_fmtLogVal(d.campo,d.a)}
+    </div>`).join('');
+    return `<div class="cns-log-entry">
+      <div class="cns-log-dot${isCreate?' create':''}"><i class="fas fa-${isCreate?'plus':'pen-to-square'}"></i></div>
+      <div class="cns-log-body">
+        <div><span class="cns-log-who">${esc(e.operatore)}</span><span class="cns-log-when">${when}</span></div>
+        ${isCreate?'<div class="cns-log-change">Consegna creata</div>':changes||'<div class="cns-log-change" style="color:#cbd5e1">Nessuna modifica rilevante</div>'}
+      </div>
+    </div>`;
+  }).join('');
 }
 
 /* ── WhatsApp ────────────────────────────────────────────── */
