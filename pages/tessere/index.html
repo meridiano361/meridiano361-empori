@@ -1180,6 +1180,26 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
   </div>
 </div>
 
+<!-- Modal codice nuova tessera cartacea -->
+<div class="small-modal" id="codice-rinnovo-modal">
+  <div class="small-modal-panel" style="max-width:340px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+      <h3 style="margin:0">Codice nuova tessera</h3>
+      <button onclick="document.getElementById('codice-rinnovo-modal').classList.remove('open')" style="background:none;border:none;cursor:pointer;font-size:18px;color:#94a3b8"><i class="fas fa-xmark"></i></button>
+    </div>
+    <p style="font-size:13px;color:#64748b;margin-bottom:14px">Il cliente ha una tessera cartacea. Inserisci il numero della <strong>nuova</strong> tessera da consegnare.</p>
+    <input id="codice-rinnovo-input" type="text" placeholder="es. 00123" autocomplete="off"
+      style="width:100%;box-sizing:border-box;padding:11px 14px;border:2px solid #e2e8f0;border-radius:10px;font-size:16px;font-family:inherit;color:#1e293b;outline:none;margin-bottom:14px"
+      onfocus="this.style.borderColor='#B5453A'" onblur="this.style.borderColor='#e2e8f0'"
+      onkeydown="if(event.key==='Enter')_salvaRinnovoConCodice()">
+    <div style="font-size:11px;color:#94a3b8;margin-bottom:14px">Lascia vuoto se il codice non è ancora disponibile (potrai aggiungerlo dopo).</div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-outline btn-sm" onclick="document.getElementById('codice-rinnovo-modal').classList.remove('open')" style="flex:1">Annulla</button>
+      <button class="btn btn-red btn-sm" onclick="_salvaRinnovoConCodice()" style="flex:1"><i class="fas fa-check"></i> Conferma</button>
+    </div>
+  </div>
+</div>
+
 <div id="panel-backdrop" onclick="closeClienteModal()"></div>
 <input type="file" id="foto-consenso-input" accept="image/*" style="display:none" onchange="handleFotoConsenso(this)">
 
@@ -3834,6 +3854,27 @@ function closeRinnovoModal() {
 async function _confermaRinnovo() {
   if (!_selectedMotivo || !editingClienteId) return;
   closeRinnovoModal();
+
+  // Se la tessera attuale è cartacea, chiedi il codice della nuova tessera
+  const curTessera = allTessere.find(t => t.id === editingTesseraId);
+  const isFisica = curTessera ? (curTessera.ha_carta_fisica && !curTessera.ha_carta_digitale) : false;
+  if (isFisica && _selectedMotivo !== 'digitale') {
+    document.getElementById('codice-rinnovo-input').value = '';
+    document.getElementById('codice-rinnovo-modal').classList.add('open');
+    setTimeout(() => document.getElementById('codice-rinnovo-input').focus(), 100);
+    return; // continua in _salvaRinnovoConCodice()
+  }
+
+  await _eseguiRinnovo(null);
+}
+
+async function _salvaRinnovoConCodice() {
+  document.getElementById('codice-rinnovo-modal').classList.remove('open');
+  const codice = document.getElementById('codice-rinnovo-input').value.trim() || null;
+  await _eseguiRinnovo(codice);
+}
+
+async function _eseguiRinnovo(codiceNuovo) {
   try {
     if (editingTesseraId) {
       await _sb.from('tessere').update({ attiva: false }).eq('id', editingTesseraId);
@@ -3841,20 +3882,22 @@ async function _confermaRinnovo() {
       if (cur) cur.attiva = false;
     }
     const newPayload = {
-      cliente_id:     editingClienteId,
-      tipo:           currentTipo,
-      emporio:        document.getElementById('f-emporio').value,
-      attiva:         true,
-      data_emissione: new Date().toISOString().slice(0, 10),
-      timbri_attuali: 0,
-      motivo_rinnovo: _selectedMotivo,
+      cliente_id:      editingClienteId,
+      tipo:            currentTipo,
+      emporio:         document.getElementById('f-emporio').value,
+      attiva:          true,
+      data_emissione:  new Date().toISOString().slice(0, 10),
+      timbri_attuali:  0,
+      motivo_rinnovo:  _selectedMotivo,
+      ha_carta_fisica: _selectedMotivo !== 'digitale' && !!(allTessere.find(t=>t.id===editingTesseraId)?.ha_carta_fisica),
     };
+    if (codiceNuovo) newPayload.codice_tessera = codiceNuovo;
     const { data: nt, error } = await _sb.from('tessere').insert(newPayload).select().single();
     if (error) throw error;
     allTessere.push(nt);
     _invalidateMaps();
     editingTesseraId = nt.id;
-    document.getElementById('f-codice').value    = '';
+    document.getElementById('f-codice').value    = codiceNuovo || '';
     document.getElementById('f-emissione').value = nt.data_emissione;
     document.getElementById('f-rinnovo').value   = '';
     renderStoricoTessere(editingClienteId);
