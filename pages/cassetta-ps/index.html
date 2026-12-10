@@ -368,17 +368,20 @@ async function init(){
 
   // Verifica accesso: rilegge da DB per evitare sessioni stale
   {
-    let q = u.id
-      ? db.from('operatori').select('id,is_incaricato_primo_soccorso,is_delegato_cassetta_ps,ruolo').eq('id', u.id)
-      : u.email
-        ? db.from('operatori').select('id,is_incaricato_primo_soccorso,is_delegato_cassetta_ps,ruolo').ilike('email', u.email)
-        : null;
-    if(q){
-      const { data: opFresh } = await q.maybeSingle();
-      if(opFresh){
-        u = { ...u, ...opFresh };
-        try { localStorage.setItem('m361_user', JSON.stringify(u)); } catch(_){}
-      }
+    const sel = 'id,is_incaricato_primo_soccorso,is_delegato_cassetta_ps,ruolo';
+    let opFresh = null;
+    if(u.id){
+      const { data } = await db.from('operatori').select(sel).eq('id', u.id).maybeSingle();
+      opFresh = data;
+    }
+    // Fallback email: se l'ID non ha trovato nulla (o non c'è)
+    if(!opFresh && u.email){
+      const { data } = await db.from('operatori').select(sel).ilike('email', u.email).maybeSingle();
+      opFresh = data;
+    }
+    if(opFresh){
+      u = { ...u, ...opFresh };
+      try { localStorage.setItem('m361_user', JSON.stringify(u)); } catch(_){}
     }
   }
 
