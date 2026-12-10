@@ -205,8 +205,8 @@
 
   if (isCassaOwner) _attivaCassaCard();
 
-  // Cassetta P.S.: di default solo Emilio — sbloccabile dall'admin per l'incaricato
-  if (isEmilio) {
+  // Cassetta P.S.: Emilio, incaricati e delegati (da localStorage)
+  if (isEmilio || user.is_incaricato_primo_soccorso || user.is_delegato_cassetta_ps) {
     document.querySelectorAll('[data-card-cassetta]').forEach(el => el.style.display = '');
   }
 
@@ -215,6 +215,18 @@
       'https://hsalynvxazxqtmsvjrzc.supabase.co',
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8'
     );
+
+    // Rileggi flag cassetta da DB (gestisce localStorage stale per incaricati/delegati)
+    if (!isEmilio && user.id) {
+      const { data: opPS } = await _db.from('operatori')
+        .select('is_incaricato_primo_soccorso,is_delegato_cassetta_ps')
+        .eq('id', user.id).maybeSingle();
+      if (opPS && (opPS.is_incaricato_primo_soccorso || opPS.is_delegato_cassetta_ps)) {
+        document.querySelectorAll('[data-card-cassetta]').forEach(el => el.style.display = '');
+        try { localStorage.setItem('m361_user', JSON.stringify({ ...user, ...opPS })); } catch(_){}
+      }
+    }
+
     const { data } = await _db
       .from('utenti_permessi')
       .select('sezione, può_vedere')

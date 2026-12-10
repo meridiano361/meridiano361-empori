@@ -171,9 +171,10 @@
       { id: 'inventario', label: 'Inventario',  icon: 'fa-barcode',           href: 'pages/inventario/index.html',                   section: null, active: true },
     ]},
     { group: 'Extra', items: [
-      { id: 'consegne',  label: 'Consegne',   icon: 'fa-truck',             href: 'pages/consegne/index.html',                     section: null, active: true },
+      { id: 'consegne',    label: 'Consegne',    icon: 'fa-truck',          href: 'pages/consegne/index.html',                       section: null, active: true },
+      { id: 'cassetta-ps', label: 'Cassetta PS', icon: 'fa-kit-medical',    href: 'pages/cassetta-ps/index.html',                    section: null, active: false },
       { id: 'conta-persone', label: 'Conta', icon: 'fa-person-walking', href: 'pages/conta-persone/conta-persone.html', section: null, active: true },
-      { id: 'azienda',   label: 'Azienda',    icon: 'fa-building',          href: 'pages/azienda/index.html',                      section: null, active: true },
+      { id: 'azienda',     label: 'Azienda',     icon: 'fa-building',       href: 'pages/azienda/index.html',                        section: null, active: true },
     ]},
     { group: null, items: [
       { id: 'guida', label: 'Aiuto', icon: 'fa-circle-question', href: 'pages/guida/guida.html', section: null, active: true },
@@ -615,6 +616,11 @@ function buildNav() {
   if (user && TESSERE_ALLOWED.includes(user.nome)) {
     const tessereItem = typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS.find(i => i.id === 'tessere') : null;
     if (tessereItem) tessereItem.active = true;
+  }
+  // Cassetta PS: visibile a incaricati, delegati e admin
+  if (_isAdminNav || (user && (user.is_incaricato_primo_soccorso || user.is_delegato_cassetta_ps))) {
+    const cassItem = typeof ALL_ITEMS !== 'undefined' ? ALL_ITEMS.find(i => i.id === 'cassetta-ps') : null;
+    if (cassItem) cassItem.active = true;
   }
 
   const nav = document.createElement('nav');
