@@ -1353,6 +1353,7 @@
           <div class="prod-tabs">
             <button class="prod-tab-btn active" data-tab="prodotti" onclick="showProdTab('prodotti')"><i class="fas fa-box" style="margin-right:5px"></i>Prodotti</button>
             <button class="prod-tab-btn" data-tab="unifica" onclick="showProdTab('unifica')"><i class="fas fa-code-merge" style="margin-right:5px"></i>Unifica</button>
+            <button class="prod-tab-btn" data-tab="duplicati" onclick="showProdTab('duplicati')"><i class="fas fa-copy" style="margin-right:5px"></i>Duplicati</button>
           </div>
 
           <!-- ── Tab Prodotti (unificato frontalini + fornitura) ── -->
@@ -1471,6 +1472,53 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                   <button onclick="copiaSQL()" style="position:absolute;top:10px;right:10px;background:#334155;color:#cbd5e1;border:none;border-radius:7px;padding:5px 10px;font-size:11px;cursor:pointer;font-family:inherit"><i class="fas fa-copy" style="margin-right:4px"></i>Copia</button>
                 </div>
               </details>
+
+            </div>
+          </div>
+
+          <!-- ── Tab Duplicati ── -->
+          <div id="prod-tab-duplicati" style="display:none">
+            <div style="padding:16px 0 10px">
+
+              <!-- Avvio ricerca -->
+              <div id="dupl-stato-wrap" style="margin-bottom:16px">
+                <button onclick="cercaDuplicati()" id="dupl-cerca-btn" style="background:#1d4ed8;color:#fff;border:none;border-radius:9px;padding:9px 20px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:7px"><i class="fas fa-magnifying-glass"></i>Cerca duplicati nel catalogo</button>
+                <span id="dupl-progr-msg" style="font-size:12px;color:#64748b;margin-left:12px"></span>
+              </div>
+
+              <!-- Intestazione navigazione -->
+              <div id="dupl-nav" style="display:none;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+                <span id="dupl-nav-label" style="font-size:13px;font-weight:700;color:#1e293b"></span>
+                <div style="display:flex;gap:6px;margin-left:auto">
+                  <button onclick="duplSalta()" style="background:#f1f5f9;color:#475569;border:1.5px solid #e2e8f0;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Salta →</button>
+                  <button onclick="duplUnifica()" id="dupl-btn-unifica" style="background:#15803d;color:#fff;border:none;border-radius:8px;padding:6px 18px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit"><i class="fas fa-code-merge" style="margin-right:5px"></i>Unifica</button>
+                </div>
+              </div>
+
+              <!-- Card coppia corrente -->
+              <div id="dupl-card" style="display:none">
+                <div class="s-card" style="padding:0;overflow:auto">
+                  <table id="dupl-tbl" style="width:100%;border-collapse:collapse;font-size:13px">
+                    <thead>
+                      <tr style="background:#f8fafc;border-bottom:2px solid #e2e8f0">
+                        <th style="padding:10px 14px;text-align:left;font-weight:700;color:#64748b;width:120px">Campo</th>
+                        <th style="padding:10px 14px;text-align:left;font-weight:700;color:#1d4ed8;min-width:200px"><span id="dupl-th-a">Prodotto A</span></th>
+                        <th style="padding:10px 14px;text-align:left;font-weight:700;color:#15803d;min-width:200px"><span id="dupl-th-b">Prodotto B</span></th>
+                      </tr>
+                    </thead>
+                    <tbody id="dupl-tbody"></tbody>
+                  </table>
+                </div>
+                <div style="margin-top:10px;font-size:11px;color:#94a3b8;font-style:italic" id="dupl-match-reason"></div>
+              </div>
+
+              <!-- Fine coppie -->
+              <div id="dupl-fine" style="display:none;text-align:center;padding:40px 0;color:#64748b">
+                <i class="fas fa-check-circle" style="font-size:36px;color:#15803d;margin-bottom:12px;display:block"></i>
+                <div style="font-weight:700;font-size:15px;color:#1e293b;margin-bottom:4px">Nessun duplicato rimasto</div>
+                <div style="font-size:13px">Tutte le coppie sono state riviste.</div>
+                <button onclick="cercaDuplicati()" style="margin-top:16px;background:#1d4ed8;color:#fff;border:none;border-radius:9px;padding:8px 18px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Cerca di nuovo</button>
+              </div>
 
             </div>
           </div>
@@ -5863,8 +5911,9 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
     let _doppAnalizzati = false;
 
     function showProdTab(tab) {
-        document.getElementById('prod-tab-prodotti').style.display = tab === 'prodotti' ? '' : 'none';
-        document.getElementById('prod-tab-unifica').style.display  = tab === 'unifica'  ? '' : 'none';
+        document.getElementById('prod-tab-prodotti').style.display  = tab === 'prodotti'  ? '' : 'none';
+        document.getElementById('prod-tab-unifica').style.display   = tab === 'unifica'   ? '' : 'none';
+        document.getElementById('prod-tab-duplicati').style.display = tab === 'duplicati' ? '' : 'none';
         document.querySelectorAll('.prod-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
         if (tab === 'unifica' && !_doppAnalizzati) avviaAnalisiDoppioni();
     }
@@ -6790,6 +6839,276 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         const c = cat.toLowerCase();
         if (c.includes('bevand')) return 'ml';
         return null;
+    }
+
+    // ── DUPLICATI CATALOGO ────────────────────────────────────────────────────
+    let _duplCoppie = [];
+    let _duplIdx    = 0;
+    const _duplSkip = new Set();
+
+    const DUPL_FIELDS = [
+      { k:'descrizione',              label:'Descrizione',     type:'text' },
+      { k:'codice',                   label:'Codice',          type:'text' },
+      { k:'barcode',                  label:'Barcode',         type:'text' },
+      { k:'fornitore',                label:'Fornitore',       type:'text' },
+      { k:'marchio',                  label:'Marchio',         type:'text' },
+      { k:'category',                 label:'Categoria',       type:'text' },
+      { k:'prezzo',                   label:'PVP (€)',         type:'num'  },
+      { k:'iva',                      label:'IVA (%)',         type:'num'  },
+      { k:'pack_size',                label:'Lotto',           type:'num'  },
+      { k:'peso',                     label:'Peso',            type:'num'  },
+      { k:'unita',                    label:'Unità',           type:'text' },
+      { k:'note',                     label:'Note',            type:'text' },
+      { k:'link_sito',                label:'Link sito',       type:'text' },
+      { k:'foto_url',                 label:'Foto URL',        type:'foto' },
+      { k:'bio',                      label:'BIO',             type:'bool' },
+      { k:'senza_glutine',            label:'Senza glutine',   type:'bool' },
+      { k:'vegano',                   label:'Vegano',          type:'bool' },
+      { k:'assortment_cremona',       label:'Cremona',         type:'bool' },
+      { k:'assortment_casalmaggiore', label:'Casalmaggiore',   type:'bool' },
+      { k:'assortment_viadana',       label:'Viadana',         type:'bool' },
+      { k:'assortment_reggioemilia',  label:'Reggio Emilia',   type:'bool' },
+      { k:'assortment_mantova',       label:'Mantova',         type:'bool' },
+      { k:'active',                   label:'Attivo',          type:'bool' },
+    ];
+
+    function _duplNorm(s) {
+      return (s || '').toUpperCase()
+        .normalize('NFD').replace(/[̀-ͯ]/g,'')
+        .replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+    }
+
+    function _duplSim(a, b) {
+      const na = _duplNorm(a), nb = _duplNorm(b);
+      if (!na || !nb) return 0;
+      if (na === nb) return 1;
+      const wa = new Set(na.split(' ')), wb = new Set(nb.split(' '));
+      const inter = [...wa].filter(w => wb.has(w)).length;
+      return inter / (wa.size + wb.size - inter);
+    }
+
+    function _duplCodSim(a, b) {
+      const na = (a||'').toUpperCase().replace(/[-_\s]/g,'');
+      const nb = (b||'').toUpperCase().replace(/[-_\s]/g,'');
+      if (!na || !nb) return 0;
+      if (na === nb) return 1;
+      const minLen = Math.min(na.length, nb.length);
+      let common = 0;
+      for (let i=0; i<minLen; i++) if (na[i]===nb[i]) common++; else break;
+      const prefixScore = common / Math.max(na.length, nb.length);
+      return Math.max(prefixScore, _duplSim(na, nb));
+    }
+
+    async function cercaDuplicati() {
+      const btn = document.getElementById('dupl-cerca-btn');
+      const msg = document.getElementById('dupl-progr-msg');
+      btn.disabled = true;
+      msg.textContent = 'Caricamento prodotti…';
+      document.getElementById('dupl-nav').style.display = 'none';
+      document.getElementById('dupl-card').style.display = 'none';
+      document.getElementById('dupl-fine').style.display = 'none';
+
+      const { data: tutti, error } = await db.from('prodotti_catalogo')
+        .select('id,codice,barcode,descrizione,fornitore,marchio,category,prezzo,iva,pack_size,peso,unita,note,link_sito,foto_url,bio,senza_glutine,vegano,assortment_cremona,assortment_casalmaggiore,assortment_viadana,assortment_reggioemilia,assortment_mantova,active,source_sheet')
+        .order('descrizione');
+      if (error) { msg.textContent = 'Errore: ' + error.message; btn.disabled=false; return; }
+
+      msg.textContent = `${tutti.length} prodotti — analisi in corso…`;
+
+      const coppie = [];
+      const viste  = new Set();
+
+      // 1. Match per barcode esatto
+      const byBarcode = {};
+      for (const p of tutti) {
+        if (!p.barcode) continue;
+        if (!byBarcode[p.barcode]) byBarcode[p.barcode] = [];
+        byBarcode[p.barcode].push(p);
+      }
+      for (const [bc, gruppo] of Object.entries(byBarcode)) {
+        for (let i=0; i<gruppo.length-1; i++) {
+          for (let j=i+1; j<gruppo.length; j++) {
+            const key = `${gruppo[i].id}-${gruppo[j].id}`;
+            if (!viste.has(key)) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Stesso barcode (${bc})`, score:1 }); }
+          }
+        }
+      }
+
+      // 2. Match per descrizione simile (blocco per prima parola)
+      const byFirstWord = {};
+      for (const p of tutti) {
+        const fw = _duplNorm(p.descrizione||'').split(' ')[0];
+        if (!fw) continue;
+        if (!byFirstWord[fw]) byFirstWord[fw] = [];
+        byFirstWord[fw].push(p);
+      }
+      for (const gruppo of Object.values(byFirstWord)) {
+        for (let i=0; i<gruppo.length-1; i++) {
+          for (let j=i+1; j<gruppo.length; j++) {
+            const key = `${gruppo[i].id}-${gruppo[j].id}`;
+            if (viste.has(key)) continue;
+            const s = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
+            if (s >= 0.75) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Descrizione simile (${Math.round(s*100)}%)`, score:s }); }
+          }
+        }
+      }
+
+      // 3. Match per codice simile (prefisso 4+ chars uguale)
+      const byCodPfx = {};
+      for (const p of tutti) {
+        const pfx = (p.codice||'').toUpperCase().replace(/[-_\s]/g,'').substring(0,6);
+        if (pfx.length < 4) continue;
+        if (!byCodPfx[pfx]) byCodPfx[pfx] = [];
+        byCodPfx[pfx].push(p);
+      }
+      for (const gruppo of Object.values(byCodPfx)) {
+        for (let i=0; i<gruppo.length-1; i++) {
+          for (let j=i+1; j<gruppo.length; j++) {
+            const key = `${gruppo[i].id}-${gruppo[j].id}`;
+            if (viste.has(key)) continue;
+            const s = _duplCodSim(gruppo[i].codice, gruppo[j].codice);
+            if (s >= 0.85) {
+              const ds = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
+              if (ds >= 0.5) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Codice simile (${Math.round(s*100)}%) + descrizione simile (${Math.round(ds*100)}%)`, score:s*0.6+ds*0.4 }); }
+            }
+          }
+        }
+      }
+
+      // Rimuovi coppie già saltate e ordina per score desc
+      _duplCoppie = coppie.filter(c => !_duplSkip.has(`${c.a.id}-${c.b.id}`))
+                          .sort((a,b) => b.score - a.score);
+      _duplIdx = 0;
+      btn.disabled = false;
+      msg.textContent = `${_duplCoppie.length} coppie potenzialmente duplicate trovate.`;
+      _duplMostra();
+    }
+
+    function _duplMostra() {
+      const nav  = document.getElementById('dupl-nav');
+      const card = document.getElementById('dupl-card');
+      const fine = document.getElementById('dupl-fine');
+
+      // Filtra coppie già saltate
+      while (_duplIdx < _duplCoppie.length && _duplSkip.has(`${_duplCoppie[_duplIdx].a.id}-${_duplCoppie[_duplIdx].b.id}`)) _duplIdx++;
+
+      if (_duplIdx >= _duplCoppie.length) {
+        nav.style.display = 'none'; card.style.display = 'none'; fine.style.display = '';
+        return;
+      }
+
+      const coppia = _duplCoppie[_duplIdx];
+      document.getElementById('dupl-nav-label').textContent = `Coppia ${_duplIdx+1} di ${_duplCoppie.length}`;
+      document.getElementById('dupl-match-reason').textContent = `Motivo: ${coppia.motivo}`;
+      document.getElementById('dupl-th-a').textContent = `A — ${(coppia.a.descrizione||'').substring(0,30)}`;
+      document.getElementById('dupl-th-b').textContent = `B — ${(coppia.b.descrizione||'').substring(0,30)}`;
+
+      const tbody = document.getElementById('dupl-tbody');
+      tbody.innerHTML = '';
+
+      for (const f of DUPL_FIELDS) {
+        const va = coppia.a[f.k];
+        const vb = coppia.b[f.k];
+        const same = String(va??'') === String(vb??'');
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid #f1f5f9';
+
+        // Auto-select: preferisce il valore non-null/false/zero; se uguale usa A
+        let defA = true;
+        if (f.type === 'bool') { defA = !(!va && vb); }
+        else { defA = va != null && va !== '' ? true : (vb == null || vb === '') ? true : false; }
+
+        const fmtVal = (v, type) => {
+          if (v == null || v === '') return '<span style="color:#cbd5e1;font-style:italic">—</span>';
+          if (type === 'bool') return v ? '<span style="color:#15803d;font-weight:700">✓ Sì</span>' : '<span style="color:#94a3b8">✗ No</span>';
+          if (type === 'foto') return `<img src="${v}" style="max-height:40px;border-radius:4px"> <span style="font-size:10px;color:#94a3b8">${v.substring(0,30)}…</span>`;
+          return `<span style="color:#1e293b">${String(v)}</span>`;
+        };
+
+        if (same) {
+          tr.innerHTML = `
+            <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
+            <td colspan="2" style="padding:7px 14px;color:#1e293b">${fmtVal(va,f.type)} <span style="font-size:10px;color:#94a3b8;margin-left:6px">(identici)</span></td>`;
+        } else {
+          tr.innerHTML = `
+            <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
+            <td style="padding:7px 14px;cursor:pointer;background:${defA?'#eff6ff':''}" onclick="_duplSel('${f.k}','a')" id="duplcell-a-${f.k}">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="radio" name="dupl-${f.k}" value="a" ${defA?'checked':''} onchange="_duplSel('${f.k}','a')" style="accent-color:#1d4ed8">
+                ${fmtVal(va,f.type)}
+              </label>
+            </td>
+            <td style="padding:7px 14px;cursor:pointer;background:${!defA?'#f0fdf4':''}" onclick="_duplSel('${f.k}','b')" id="duplcell-b-${f.k}">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="radio" name="dupl-${f.k}" value="b" ${!defA?'checked':''} onchange="_duplSel('${f.k}','b')" style="accent-color:#15803d">
+                ${fmtVal(vb,f.type)}
+              </label>
+            </td>`;
+        }
+        tbody.appendChild(tr);
+      }
+
+      nav.style.display  = 'flex';
+      card.style.display = '';
+      fine.style.display = 'none';
+    }
+
+    function _duplSel(campo, lato) {
+      const a = document.getElementById(`duplcell-a-${campo}`);
+      const b = document.getElementById(`duplcell-b-${campo}`);
+      if (a) a.style.background = lato==='a' ? '#eff6ff' : '';
+      if (b) b.style.background = lato==='b' ? '#f0fdf4' : '';
+      const ra = document.querySelector(`input[name="dupl-${campo}"][value="a"]`);
+      const rb = document.querySelector(`input[name="dupl-${campo}"][value="b"]`);
+      if (ra) ra.checked = lato==='a';
+      if (rb) rb.checked = lato==='b';
+    }
+
+    function duplSalta() {
+      const coppia = _duplCoppie[_duplIdx];
+      if (!coppia) return;
+      _duplSkip.add(`${coppia.a.id}-${coppia.b.id}`);
+      _duplIdx++;
+      _duplMostra();
+    }
+
+    async function duplUnifica() {
+      const coppia = _duplCoppie[_duplIdx];
+      if (!coppia) return;
+      const btn = document.getElementById('dupl-btn-unifica');
+      btn.disabled = true; btn.textContent = 'Unificazione…';
+
+      // Costruisci payload dai campi selezionati
+      const payload = {};
+      for (const f of DUPL_FIELDS) {
+        const same = String(coppia.a[f.k]??'') === String(coppia.b[f.k]??'');
+        if (same) { payload[f.k] = coppia.a[f.k]; continue; }
+        const radio = document.querySelector(`input[name="dupl-${f.k}"]:checked`);
+        const lato  = radio?.value || 'a';
+        payload[f.k] = lato === 'a' ? coppia.a[f.k] : coppia.b[f.k];
+      }
+
+      // Quale prodotto tenere? A come default (più completo)
+      const mantieni = coppia.a.id;
+      const elimina  = coppia.b.id;
+
+      // UPDATE mantieni con i valori scelti
+      const { error: updErr } = await db.from('prodotti_catalogo').update(payload).eq('id', mantieni);
+      if (updErr) { alert('Errore update: ' + updErr.message); btn.disabled=false; btn.innerHTML='<i class="fas fa-code-merge" style="margin-right:5px"></i>Unifica'; return; }
+
+      // DELETE elimina
+      const { error: delErr } = await db.from('prodotti_catalogo').delete().eq('id', elimina);
+      if (delErr) { alert('Errore delete: ' + delErr.message); btn.disabled=false; btn.innerHTML='<i class="fas fa-code-merge" style="margin-right:5px"></i>Unifica'; return; }
+
+      // Aggiorna cache locale
+      const ci = utentiCache ? null : null; // non usiamo utentiCache per prodotti
+      _duplSkip.add(`${coppia.a.id}-${coppia.b.id}`);
+      _duplIdx++;
+      btn.disabled=false; btn.innerHTML='<i class="fas fa-code-merge" style="margin-right:5px"></i>Unifica';
+      _duplMostra();
+
+      // Invalida cache prodotti per forzare ricaricamento al prossimo accesso al tab
+      _prodUnificati = [];
     }
 
     // IVA automatica: DPR 633/1972, Tabella A — adattata alle categorie reali del catalogo
