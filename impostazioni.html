@@ -1361,7 +1361,16 @@
               <input id="prod-all-search" placeholder="🔍  Cerca descrizione / codice…" oninput="renderProdAll()" style="flex:1;min-width:160px">
               <select id="prod-all-forn" onchange="renderProdAll()" style="max-width:150px"><option value="">Tutti i fornitori</option></select>
               <select id="prod-all-marc" onchange="renderProdAll()" style="max-width:140px"><option value="">Tutti i marchi</option></select>
-              <select id="prod-all-cat" onchange="renderProdAll()" style="max-width:140px"><option value="">Tutte le categorie</option></select>
+              <select id="prod-all-sett" onchange="_aggiornaFiltroCateg();renderProdAll()" style="max-width:160px">
+                <option value="">Tutti i settori</option>
+                <option>ALIMENTI E BEVANDE</option>
+                <option>BENESSERE PERSONA</option>
+                <option>CASA E REGALO</option>
+                <option>MODA</option>
+                <option>SERVIZI</option>
+                <option>SUPPORTI MARKETING E COMUNICAZIONE</option>
+              </select>
+              <select id="prod-all-cat" onchange="renderProdAll()" style="max-width:160px"><option value="">Tutte le categorie</option></select>
               <select id="prod-all-dati" onchange="renderProdAll()" style="max-width:160px">
                 <option value="">Extra: tutti</option>
                 <optgroup label="Dati mancanti">
@@ -1404,7 +1413,7 @@
                   <th class="sortable" onclick="sortProdAll('pvp')">PVP<i class="sort-arrow" id="sa-pvp">↕</i></th>
                   <th class="sortable" onclick="sortProdAll('fornitore')">Fornitore<i class="sort-arrow" id="sa-fornitore">↕</i></th>
                   <th class="sortable" onclick="sortProdAll('marchio')">Marchio<i class="sort-arrow" id="sa-marchio">↕</i></th>
-                  <th class="sortable" onclick="sortProdAll('categoria')">Categoria<i class="sort-arrow" id="sa-categoria">↕</i></th>
+                  <th class="sortable" onclick="sortProdAll('settore')">Settore / Categoria<i class="sort-arrow" id="sa-settore">↕</i></th>
                   <th title="Cremona / Casalmaggiore / Viadana">Empori</th>
                   <th class="sortable" onclick="sortProdAll('attivo')">Attivo<i class="sort-arrow" id="sa-attivo">↕</i></th>
                   <th>Peso/Unità</th><th>Attr.</th><th>Foto</th><th></th>
@@ -1819,8 +1828,21 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                 <input id="prun-marchio" class="form-input" list="pfr-marc-list" placeholder="es. Alce Nero" oninput="if(this.value)this.value=this.value.charAt(0).toUpperCase()+this.value.slice(1)">
               </div>
               <div style="display:flex;flex-direction:column;gap:3px">
+                <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase">Settore</label>
+                <select id="prun-settore" class="form-input" onchange="_aggiornaCatPerSettore('prun')">
+                  <option value="">— nessuno —</option>
+                  <option>ALIMENTI E BEVANDE</option>
+                  <option>BENESSERE PERSONA</option>
+                  <option>CASA E REGALO</option>
+                  <option>MODA</option>
+                  <option>SERVIZI</option>
+                  <option>SUPPORTI MARKETING E COMUNICAZIONE</option>
+                </select>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:3px">
                 <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase">Categoria</label>
-                <input id="prun-categoria" class="form-input" list="pfr-cat-list" placeholder="es. BEVANDE" oninput="(function(cat){const u=document.getElementById('prun-unita');if(!u.value||u.dataset.autoset)u.value=_unitaPerCat(cat)||u.dataset.autoset||'';u.dataset.autoset=_unitaPerCat(cat)||''})(this.value);_aggiornaSuggeritaIva('prun')">
+                <input id="prun-categoria" class="form-input" list="prun-cat-list" placeholder="es. RISO E ALTRI CEREALI" oninput="(function(cat){const u=document.getElementById('prun-unita');if(!u.value||u.dataset.autoset)u.value=_unitaPerCat(cat)||u.dataset.autoset||'';u.dataset.autoset=_unitaPerCat(cat)||''})(this.value);_aggiornaSuggeritaIva('prun')">
+                <datalist id="prun-cat-list"></datalist>
               </div>
               <div style="display:flex;flex-direction:column;gap:3px">
                 <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase">Linea</label>
@@ -5893,10 +5915,10 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
 
         const selAF = document.getElementById('prod-all-forn');
         const selAM = document.getElementById('prod-all-marc');
-        const selAC = document.getElementById('prod-all-cat');
         if (selAF) { const v = selAF.value; selAF.innerHTML = '<option value="">Tutti i fornitori</option>' + allFornitori.map(f => `<option value="${escHtml(f)}">${escHtml(f)}</option>`).join(''); selAF.value = v; }
         if (selAM) { const v = selAM.value; selAM.innerHTML = '<option value="">Tutti i marchi</option>'    + allMarchi.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join(''); selAM.value = v; }
-        if (selAC) { const v = selAC.value; selAC.innerHTML = '<option value="">Tutte le categorie</option>'+ categorie.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join(''); selAC.value = v; }
+        // Categoria dropdown dipende dal settore selezionato
+        _aggiornaFiltroCateg();
 
         // datalist autocomplete nei modal
         document.getElementById('pfr-forn-list').innerHTML  = allFornitori.map(f => `<option value="${escHtml(f)}">`).join('');
@@ -5904,6 +5926,41 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         document.getElementById('pfr-cat-list').innerHTML   = categorie.map(c => `<option value="${escHtml(c)}">`).join('');
         document.getElementById('prif-forn-list').innerHTML = fornitoriRif.map(f => `<option value="${escHtml(f)}">`).join('');
         document.getElementById('prif-cat-list').innerHTML  = categorie.map(c => `<option value="${escHtml(c)}">`).join('');
+    }
+
+    // Mappa settore → categorie possibili (derivate dai prodotti già in cache)
+    function _aggiornaFiltroCateg() {
+        const sett = document.getElementById('prod-all-sett')?.value || '';
+        const selAC = document.getElementById('prod-all-cat');
+        if (!selAC) return;
+        const prevVal = selAC.value;
+        // Filtra le categorie in base al settore selezionato
+        const cats = [...new Set(
+            _prodUnificati
+              .filter(p => !sett || p.settore === sett)
+              .map(p => p.category)
+              .filter(Boolean)
+        )].sort();
+        selAC.innerHTML = '<option value="">Tutte le categorie</option>' + cats.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+        if (cats.includes(prevVal)) selAC.value = prevVal;
+    }
+
+    // Aggiorna datalist categorie nel modal prodotto in base al settore scelto
+    const _CATEGORIE_PER_SETTORE = {
+        'ALIMENTI E BEVANDE': ['BEVANDE ALCOLICHE','BEVANDE ANALCOLICHE E SCIROPPI','BEVANDE CALDE - BASE CACAO',"BEVANDE CALDE - CAFFE'",'BEVANDE CALDE - INFUSI E TISANE','BEVANDE CALDE - ORZO',"BEVANDE CALDE - TE'",'BISCOTTI E CEREALI','CONDIMENTI - OLIO','CONDIMENTI - SALSE','CONDIMENTI - SPEZIE E AROMI','DOLCI DA FORNO','FRUTTA E VEGETALI CONFEZIONATI - FRUTTA CONFEZIONATA','FRUTTA E VEGETALI CONFEZIONATI - LEGUMI','FRUTTA E VEGETALI CONFEZIONATI - SOTTOLI','FUORI PASTO DOLCI - SNACK','FUORI PASTO DOLCI - CIOCCOLATINI E PRALINE','FUORI PASTO DOLCI - TAVOLETTE E BARRETTE','INGREDIENTI DI BASE - FARINA','INGREDIENTI DI BASE - PREPARATI PER DOLCI E CACAO IN POLVERE','INGREDIENTI DI BASE - ZUCCHERO DI CANNA','PASTA','RICORRENZE - CONFETTI','RISO E ALTRI CEREALI','SPALMABILI DOLCI - CREME','SPALMABILI DOLCI - MARMELLATE E CONFETTURA','SPALMABILI DOLCI - MIELE'],
+        'BENESSERE PERSONA': ['COSMESI','INTEGRATORI'],
+        'CASA E REGALO': ['EDITORIALI'],
+        'MODA': [],
+        'SERVIZI': [],
+        'SUPPORTI MARKETING E COMUNICAZIONE': ['MATERIALE VARIO'],
+    };
+
+    function _aggiornaCatPerSettore(prefix) {
+        const sett = document.getElementById(prefix + '-settore')?.value || '';
+        const dl = document.getElementById(prefix + '-cat-list');
+        if (!dl) return;
+        const cats = _CATEGORIE_PER_SETTORE[sett] || [];
+        dl.innerHTML = cats.map(c => `<option value="${escHtml(c)}">`).join('');
     }
 
     let _doppAnalizzati = false;
@@ -6007,31 +6064,36 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         const cat  = document.getElementById('prod-all-cat')?.value  || '';
         const dati = document.getElementById('prod-all-dati')?.value || '';
 
+        const sett = document.getElementById('prod-all-sett')?.value || '';
         const frItems = _prodFrontalini.map(p => ({
             _src:'frontalini', _id:p.id, codice:p.codice||'', descrizione:p.descrizione||'',
-            pvp:p.prezzo, pack:p.pack_size??null, fornitore:p.fornitore||'', marchio:p.marchio||'', categoria:p.category||'',
+            pvp:p.prezzo, pack:p.pack_size??null, fornitore:p.fornitore||'', marchio:p.marchio||'',
+            settore:p.settore||'', categoria:p.category||'',
             cr:null, ca:null, vi:null, attivo:true,
             peso:p.peso, unita:p.unita||'', bio:!!p.bio, sg:!!p.senza_glutine, veg:!!p.vegano, foto:p.foto_url||null, sito:p.sito_url||null,
         }));
         const rfItems = _prodFornitura.map(p => ({
             _src:'fornitura', _id:p.id, codice:p.product_code||'', descrizione:p.description||'',
-            pvp:p.pvp, pack:p.pack_size, fornitore:p.fornitore||'', marchio:p.marchio||'', categoria:p.category||'',
+            pvp:p.pvp, pack:p.pack_size, fornitore:p.fornitore||'', marchio:p.marchio||'',
+            settore:p.settore||'', categoria:p.category||'',
             cr:p.assortment_cremona, ca:p.assortment_casalmaggiore, vi:p.assortment_viadana, attivo:p.active!==false,
             peso:p.quantita, unita:p.unita_misura||'', bio:false, sg:false, veg:false, foto:p.foto_url||null, sito:null,
         }));
         const puItems = _prodUnificati.map(p => ({
             _src:'prodotti', _id:p.id, codice:p.codice||'', descrizione:p.descrizione||'',
-            pvp:p.prezzo, pack:p.pack_size??null, fornitore:p.fornitore||'', marchio:p.marchio||'', categoria:p.category||'',
+            pvp:p.prezzo, pack:p.pack_size??null, fornitore:p.fornitore||'', marchio:p.marchio||'',
+            settore:p.settore||'', categoria:p.category||'',
             cr:p.assortment_cremona, ca:p.assortment_casalmaggiore, vi:p.assortment_viadana, attivo:p.active!==false,
             peso:p.peso, unita:p.unita||'', bio:!!p.bio, sg:!!p.senza_glutine, veg:!!p.vegano, foto:p.foto_url||null, sito:p.sito_url||null,
         }));
         let items = [...frItems, ...rfItems, ...puItems];
         if (forn) items = items.filter(p => p.fornitore === forn);
         if (marc) items = items.filter(p => p.marchio   === marc);
+        if (sett) items = items.filter(p => p.settore   === sett);
         if (cat)  items = items.filter(p => p.categoria === cat);
-        if (q)    items = items.filter(p => [p.codice,p.descrizione,p.fornitore,p.marchio,p.categoria].some(s => s.toLowerCase().includes(q)));
+        if (q)    items = items.filter(p => [p.codice,p.descrizione,p.fornitore,p.marchio,p.settore,p.categoria].some(s => s.toLowerCase().includes(q)));
         if (dati) {
-            const hasC = p => !!(p.categoria||'').trim();
+            const hasC = p => !!(p.settore||p.categoria||'').trim();
             const hasP = p => p.pvp != null && p.pvp !== '';
             const hasF = p => !!(p.foto);
             const hasW = p => !!(p.peso != null && (p.peso+'').trim());
@@ -6110,7 +6172,10 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
               <td style="font-weight:600;white-space:nowrap">${p.pvp != null ? _fmtP(p.pvp) : '<span style="color:#cbd5e1">—</span>'}</td>
               <td style="max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.fornitore||'')}">${escHtml(p.fornitore||'—')}</td>
               <td style="max-width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.marchio||'')}">${escHtml(p.marchio||'—')}</td>
-              <td style="font-size:10px;color:#64748b;max-width:100px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.categoria||'')}">${escHtml(p.categoria||'—')}</td>
+              <td style="font-size:10px;color:#64748b;max-width:120px;overflow:hidden" title="${escHtml([p.settore,p.categoria].filter(Boolean).join(' / '))}">
+                ${p.settore ? `<div style="font-weight:700;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(p.settore)}</div>` : ''}
+                ${p.categoria ? `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(p.categoria)}</div>` : (!p.settore ? '<span style="color:#cbd5e1">—</span>' : '')}
+              </td>
               <td>${emporiCell}</td>
               <td>${attBadge}</td>
               <td style="white-space:nowrap">${fmtPeso(p)}</td>
@@ -6597,7 +6662,9 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         document.getElementById('prun-pack').value       = p?.pack_size   ?? '';
         document.getElementById('prun-fornitore').value  = p?.fornitore   || '';
         document.getElementById('prun-marchio').value    = p?.marchio     || '';
+        document.getElementById('prun-settore').value    = p?.settore     || '';
         document.getElementById('prun-categoria').value  = p?.category    || '';
+        _aggiornaCatPerSettore('prun');
         document.getElementById('prun-linea').value      = p?.linea       || '';
         document.getElementById('prun-peso').value       = p?.peso        ?? '';
         document.getElementById('prun-unita').value      = p?.unita       || '';
@@ -6675,6 +6742,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
             pack_size:               parseInt(document.getElementById('prun-pack').value) || null,
             fornitore:               document.getElementById('prun-fornitore').value.trim() || null,
             marchio:                 document.getElementById('prun-marchio').value.trim() || null,
+            settore:                 document.getElementById('prun-settore').value.trim() || null,
             category:                document.getElementById('prun-categoria').value.trim() || null,
             linea:                   document.getElementById('prun-linea').value.trim() || null,
             peso:                    parseFloat(document.getElementById('prun-peso').value) || null,
@@ -6733,7 +6801,9 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         document.getElementById('prun-pack').value      = p.pack_size ?? '';
         document.getElementById('prun-fornitore').value = p.fornitore || '';
         document.getElementById('prun-marchio').value   = p.marchio   || '';
+        document.getElementById('prun-settore').value   = p.settore   || '';
         document.getElementById('prun-categoria').value = p.category  || '';
+        _aggiornaCatPerSettore('prun');
         document.getElementById('prun-linea').value     = p.linea     || '';
         document.getElementById('prun-peso').value      = p.peso      ?? '';
         document.getElementById('prun-unita').value     = p.unita     || '';
@@ -6845,6 +6915,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
 
     const DUPL_FIELDS = [
       { k:'descrizione',              label:'Descrizione',     type:'text' },
+      { k:'settore',                  label:'Settore',         type:'text' },
       { k:'codice',                   label:'Codice',          type:'text' },
       { k:'barcode',                  label:'Barcode',         type:'text' },
       { k:'fornitore',                label:'Fornitore',       type:'text' },
@@ -6905,7 +6976,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
       document.getElementById('dupl-fine').style.display = 'none';
 
       const { data: tutti, error } = await db.from('prodotti_catalogo')
-        .select('id,codice,barcode,descrizione,fornitore,marchio,category,prezzo,iva,pack_size,peso,unita,note,foto_url,bio,senza_glutine,vegano,assortment_cremona,assortment_casalmaggiore,assortment_viadana,assortment_reggioemilia,assortment_mantova,active,source_sheet')
+        .select('id,codice,barcode,descrizione,fornitore,marchio,settore,category,prezzo,iva,pack_size,peso,unita,note,foto_url,bio,senza_glutine,vegano,assortment_cremona,assortment_casalmaggiore,assortment_viadana,assortment_reggioemilia,assortment_mantova,active,source_sheet')
         .order('descrizione');
       if (error) { msg.textContent = 'Errore: ' + error.message; btn.disabled=false; return; }
 
