@@ -108,16 +108,19 @@
     .qty-parz  { background:#fef9c3; color:#a16207; }
     .qty-miss  { background:#fee2e2; color:#B5453A; }
 
-    /* ── Lotti ── */
-    .lotti-wrap { display:flex; flex-direction:column; gap:6px; }
-    .lotto-row  { display:flex; align-items:center; gap:7px; }
-    .qty-input  { width:58px; padding:6px 7px; font-size:13px; text-align:center; }
-    .scad-input { width:120px; padding:6px 8px; font-size:13px; }
-    .lotto-sep    { font-size:11px; color:#94a3b8; white-space:nowrap; flex-shrink:0; align-self:center; }
-    .btn-rm-lotto { color:#cbd5e1; padding:5px 7px; border-radius:5px; font-size:14px; line-height:1; flex-shrink:0; }
-    .btn-rm-lotto:hover { color:#ef4444; background:#fee2e2; }
-    .btn-add-lotto { border:1px dashed #cbd5e1; color:#94a3b8; font-size:11px; font-weight:700; padding:5px 12px; border-radius:6px; margin-top:2px; background:none; }
-    .btn-add-lotto:hover { border-color:#B5453A; color:#B5453A; }
+    /* ── Form item (stepper) ── */
+    .form-item { padding:11px 14px; border-top:1px solid #f1f5f9; }
+    .form-item:hover { background:#fef9f9; }
+    .fi-nome { font-size:13px; font-weight:700; line-height:1.3; margin-bottom:8px; }
+    .fi-nome:not(.obbl) { color:#9ca3af; font-weight:400; }
+    .fi-unit { font-size:10px; color:#94a3b8; font-weight:400; margin-left:3px; }
+    .fi-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .step-btn { width:34px; height:34px; border-radius:9px; border:1.5px solid #e2e8f0; font-size:20px; color:#334155; display:flex; align-items:center; justify-content:center; flex-shrink:0; line-height:1; padding-bottom:1px; background:white; }
+    .step-btn:active { background:#f1f5f9; border-color:#B5453A; }
+    .qty-found { width:52px; text-align:center; font-size:16px; font-weight:800; border:1.5px solid #e2e8f0; border-radius:9px; padding:6px 4px; color:#1e293b; }
+    .qty-found:focus { border-color:#B5453A; outline:none; }
+    .fi-req { font-size:11px; color:#94a3b8; white-space:nowrap; flex-shrink:0; }
+    .fi-scad { flex:1; min-width:120px; font-size:14px; padding:7px 10px; border-radius:9px; }
     input[type=checkbox].big      { width:18px; height:18px; accent-color:#B5453A; cursor:pointer; }
     input[type=checkbox].big-warn { width:18px; height:18px; accent-color:#f59e0b; cursor:pointer; }
 
@@ -183,13 +186,12 @@
       .ci-lotti { padding-top:3px; }
       .ci-lotti-row { font-size:12px; }
 
-      /* Lotti input touch-friendly */
-      .qty-input  { width:54px; padding:9px 7px; font-size:16px; }
-      .scad-input { flex:1; min-width:0; width:auto; padding:9px 8px; font-size:15px; }
-      .lotto-sep  { font-size:11px; }
-      .lotto-row  { flex-wrap:nowrap; gap:6px; }
-      .btn-rm-lotto { padding:8px 10px; font-size:16px; }
-      .btn-add-lotto { padding:10px 14px; font-size:13px; width:100%; text-align:center; margin-top:4px; }
+      /* Form item stepper mobile */
+      .form-item { padding:12px 14px; }
+      .fi-row { gap:7px; }
+      .step-btn { width:38px; height:38px; font-size:22px; }
+      .qty-found { width:54px; font-size:18px; padding:7px 4px; }
+      .fi-scad { font-size:16px; padding:9px 10px; }
       input[type=checkbox].big,
       input[type=checkbox].big-warn { width:26px; height:26px; }
 
@@ -634,38 +636,32 @@ function apriNuovaVerifica(){
   setTimeout(_firmaInit, 50);
 }
 
-function _qtyBadgeForm(itemId, def){
-  const wrap = document.getElementById('lotti-wrap-'+itemId);
-  if(!wrap) return;
-  const rows = wrap.querySelectorAll('.lotto-row');
-  let tot=0; rows.forEach(r=>{ tot+=parseInt(r.querySelector('.qty-input')?.value,10)||0; });
-  const badge = document.getElementById('qbadge-'+itemId);
-  if(!badge) return;
-  const q=def.qty||1;
-  badge.textContent=`${tot}/${q}`;
-  badge.className='qty-badge '+(tot>=q?'qty-ok':tot>0?'qty-parz':'qty-miss');
-  const intEl = document.getElementById('int-'+itemId);
-  if(intEl) intEl.checked = tot < q;
+function stepQty(itemId, delta){
+  const inp = document.getElementById('qty-'+itemId);
+  if(!inp) return;
+  inp.value = Math.max(0, (parseInt(inp.value,10)||0) + delta);
+  onQtyChange(itemId);
 }
 
-function addLotto(itemId, def, qty='', scad=''){
-  const wrap=document.getElementById('lotti-wrap-'+itemId);
-  if(!wrap) return;
-  const row=document.createElement('div');
-  row.className='lotto-row';
-  row.innerHTML=`
-    <input type="number" class="qty-input" min="1" placeholder="Pz" value="${esc(String(qty))}"
-           oninput="_qtyBadgeForm('${itemId}',getActiveItems().find(x=>x.id==='${itemId}'))">
-    <span class="lotto-sep">pz&nbsp;·&nbsp;scad.</span>
-    <input type="date" class="scad-input" value="${esc(scad)}" title="Scadenza">
-    <button class="btn-rm-lotto" onclick="this.closest('.lotto-row').remove();_qtyBadgeForm('${itemId}',getActiveItems().find(x=>x.id==='${itemId}'))"><i class="fas fa-xmark"></i></button>`;
-  wrap.insertBefore(row, wrap.querySelector('.btn-add-lotto'));
-  _qtyBadgeForm(itemId, def);
+function onQtyChange(itemId){
+  const inp = document.getElementById('qty-'+itemId);
+  if(!inp) return;
+  const qty = Math.max(0, parseInt(inp.value,10)||0);
+  inp.value = qty;
+  const fi = document.getElementById('fi-'+itemId);
+  const qReq = parseInt(fi?.dataset.qreq||1);
+  const badge = document.getElementById('qbadge-'+itemId);
+  if(badge){
+    badge.textContent = `${qty}/${qReq}`;
+    badge.className = 'qty-badge '+(qty>=qReq?'qty-ok':qty>0?'qty-parz':'qty-miss');
+  }
+  const intEl = document.getElementById('int-'+itemId);
+  if(intEl) intEl.checked = qty < qReq;
 }
 
 function renderTabellaForm(){
   const activeItems = getActiveItems();
-  let html = `<div class="check-hdr-row"><div>Materiale</div><div style="text-align:center">Rich.</div><div>Pezzi presenti · Scadenza</div><div style="text-align:center">Da int.</div></div>`;
+  let html = '';
   let wasObbl = null;
   activeItems.forEach(def=>{
     if(wasObbl !== def.obbl){
@@ -673,15 +669,21 @@ function renderTabellaForm(){
       wasObbl=def.obbl;
     }
     const qReq=def.qty||1;
-    html+=`<div class="check-item has-int">
-      <div class="ci-nome${def.obbl?' obbl':''}">${esc(def.nome)}${def.unit?`<span class="ci-unit">(${def.unit})</span>`:''}</div>
-      <div class="ci-qty"><span class="qty-badge qty-miss" id="qbadge-${def.id}">0/${qReq}</span></div>
-      <div class="ci-lotti"><div class="lotti-wrap" id="lotti-wrap-${def.id}"><button class="btn-add-lotto" onclick="addLotto('${def.id}',getActiveItems().find(x=>x.id==='${def.id}'))">+ aggiungi lotto</button></div></div>
-      <div class="ci-int has-content"><span class="ci-int-txt">Da integr.</span><input type="checkbox" class="big-warn" id="int-${def.id}"></div>
+    html+=`<div class="form-item" id="fi-${def.id}" data-qreq="${qReq}">
+      <div class="fi-nome${def.obbl?' obbl':''}">${esc(def.nome)}${def.unit?`<span class="fi-unit">(${def.unit})</span>`:''}</div>
+      <div class="fi-row">
+        <button class="step-btn" type="button" onclick="stepQty('${def.id}',-1)">−</button>
+        <input type="number" class="qty-found" id="qty-${def.id}" min="0" value="0" oninput="onQtyChange('${def.id}')">
+        <button class="step-btn" type="button" onclick="stepQty('${def.id}',1)">+</button>
+        <span class="fi-req">/ ${qReq} richiesti</span>
+        <span class="qty-badge qty-miss" id="qbadge-${def.id}">0/${qReq}</span>
+        <input type="date" class="fi-scad" id="scad-${def.id}" title="Scadenza prodotto">
+        <input type="checkbox" class="big-warn" id="int-${def.id}" style="display:none">
+      </div>
     </div>`;
   });
   document.getElementById('check-nuova').innerHTML=html;
-  activeItems.forEach(def=>addLotto(def.id, def, def.qty||1, ''));
+  activeItems.forEach(def=>onQtyChange(def.id));
 }
 
 function chiudiModal(){
@@ -723,17 +725,12 @@ function esportaExcel(){
   const emp   = EMPORIO_LABEL[document.getElementById('nv-emporio')?.value]||'';
   const loc   = document.getElementById('nv-location')?.value||'';
   const incari= document.getElementById('nv-incaricato')?.value||'';
-  const lines = [['Materiale','Obbligatorio','Qtà richiesta','Pezzi presenti','Lotti/Scadenze','Da integrare']];
-  ITEMS.forEach(def=>{
-    const wrap=document.getElementById('lotti-wrap-'+def.id);
-    const lotti=[]; let tot=0;
-    if(wrap) wrap.querySelectorAll('.lotto-row').forEach(r=>{
-      const q=parseInt(r.querySelector('.qty-input')?.value,10)||0;
-      const s=r.querySelector('.scad-input')?.value||'';
-      if(q>0){lotti.push(`${q} pz${s?' scad.'+s.split('-').reverse().join('/'):''}`);}
-      tot+=q;
-    });
-    lines.push([def.nome,def.obbl?'Sì':'No',def.qty||1,tot,lotti.join(' | '),document.getElementById('int-'+def.id)?.checked?'Sì':'No']);
+  const lines = [['Materiale','Obbligatorio','Qtà richiesta','Pezzi presenti','Scadenza','Da integrare']];
+  getActiveItems().forEach(def=>{
+    const tot = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
+    const scad = document.getElementById('scad-'+def.id)?.value||'';
+    const scadFmt = scad ? scad.split('-').reverse().join('/') : '';
+    lines.push([def.nome,def.obbl?'Sì':'No',def.qty||1,tot,scadFmt,document.getElementById('int-'+def.id)?.checked?'Sì':'No']);
   });
   const csv = lines.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
   const blob = new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'});
@@ -753,24 +750,19 @@ function stampaPDF(){
   let rows=''; let wasObbl=null;
   getActiveItems().forEach(def=>{
     if(wasObbl!==def.obbl){
-      rows+=`<tr><td colspan="5" style="background:#f1f5f9;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;padding:4px 8px">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
+      rows+=`<tr><td colspan="4" style="background:#f1f5f9;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;padding:4px 8px">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
       wasObbl=def.obbl;
     }
-    const wrap=document.getElementById('lotti-wrap-'+def.id);
-    const lotti=[]; let tot=0;
-    if(wrap) wrap.querySelectorAll('.lotto-row').forEach(r=>{
-      const q=parseInt(r.querySelector('.qty-input')?.value,10)||0;
-      const s=r.querySelector('.scad-input')?.value||'';
-      if(q>0){lotti.push(`${q} pz${s?' scad.'+s.split('-').reverse().join('/'):''}`);}
-      tot+=q;
-    });
+    const tot = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
+    const scad = document.getElementById('scad-'+def.id)?.value||'';
+    const scadFmt = scad ? scad.split('-').reverse().join('/') : '';
     const qReq=def.qty||1;
     const qColor=tot>=qReq?'#15803d':tot>0?'#a16207':'#B5453A';
     const daInt=document.getElementById('int-'+def.id)?.checked;
     rows+=`<tr style="border-bottom:1px solid #f1f5f9">
       <td style="padding:4px 8px;font-size:11px${!def.obbl?';color:#9ca3af':''}">${def.nome}${def.unit?` (${def.unit})`:''}</td>
       <td style="padding:4px 8px;text-align:center;font-size:11px;font-weight:800;color:${qColor}">${tot}/${qReq}</td>
-      <td style="padding:4px 8px;font-size:10px;color:#475569">${lotti.join('<br>')}</td>
+      <td style="padding:4px 8px;font-size:10px;color:#475569">${scadFmt||'—'}</td>
       <td style="padding:4px 8px;text-align:center;font-size:11px">${daInt?'⚠️':''}</td>
     </tr>`;
   });
@@ -809,13 +801,9 @@ async function salvaVerifica(){
   if(!location)  { alert('Inserisci i dettagli del luogo cassetta'); return; }
 
   const items = getActiveItems().map(def=>{
-    const wrap=document.getElementById('lotti-wrap-'+def.id);
-    const lotti=[];
-    if(wrap) wrap.querySelectorAll('.lotto-row').forEach(row=>{
-      const q=parseInt(row.querySelector('.qty-input')?.value,10)||0;
-      const s=row.querySelector('.scad-input')?.value||null;
-      if(q>0) lotti.push({qty:q,scadenza:s||null});
-    });
+    const qty = Math.max(0, parseInt(document.getElementById('qty-'+def.id)?.value,10)||0);
+    const scad = document.getElementById('scad-'+def.id)?.value||null;
+    const lotti = qty > 0 ? [{qty, scadenza:scad||null}] : [];
     return { id:def.id, nome:def.nome, obbl:def.obbl, qty_richiesta:def.qty||1, lotti, da_integrare:document.getElementById('int-'+def.id)?.checked??false };
   });
 
