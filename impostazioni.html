@@ -476,6 +476,12 @@
                             <option value="restrizioni">Con restrizioni</option>
                             <option value="nessuno">Nessun accesso</option>
                         </select>
+                        <select id="filtro-sicurezza" onchange="applicaFiltri()">
+                            <option value="">Tutti gli incarichi sicurezza</option>
+                            <option value="is_incaricato_primo_soccorso">Incaricato P.S.</option>
+                            <option value="is_incaricato_antincendio">Incaricato antincendio</option>
+                            <option value="is_delegato_cassetta_ps">Delegato cassetta PS</option>
+                        </select>
                         <button class="filtri-reset" data-tip="Azzera filtri operatori" onclick="resetFiltri()" id="btn-reset-filtri" style="display:none">✕ Reset</button>
                         <span class="filtri-result-count" id="filtri-result-count"></span>
                     </div>
@@ -2024,7 +2030,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                     <div style="display:flex;flex-direction:column;gap:6px;padding:4px 0">
                         <label class="check-flag"><input type="checkbox" id="edit-op-primo-soccorso"><span>incaricato primo soccorso</span></label>
                         <label class="check-flag"><input type="checkbox" id="edit-op-antincendio"><span>incaricato antincendio</span></label>
-                        <label class="check-flag"><input type="checkbox" id="edit-op-delegato-cassetta"><span>delegato cassetta primo soccorso — ha accesso alla sezione Cassetta PS</span></label>
+                        <label class="check-flag"><input type="checkbox" id="edit-op-delegato-cassetta"><span>delegato cassetta primo soccorso</span></label>
                     </div>
                 </div>
                 <div class="campo-gruppo">
@@ -4055,11 +4061,12 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
 
     // ── FILTRI OPERATORI ─────────────────────────────────────────────────
     function applicaFiltri() {
-        const nome    = (document.getElementById('filtro-nome')?.value || '').toLowerCase().trim();
-        const ruolo   = (document.getElementById('filtro-ruolo')?.value || '').toLowerCase();
-        const emporio = document.getElementById('filtro-emporio')?.value || '';
-        const accesso = document.getElementById('filtro-accesso')?.value || '';
-        const hasFiltro = nome || ruolo || emporio || accesso;
+        const nome      = (document.getElementById('filtro-nome')?.value || '').toLowerCase().trim();
+        const ruolo     = (document.getElementById('filtro-ruolo')?.value || '').toLowerCase();
+        const emporio   = document.getElementById('filtro-emporio')?.value || '';
+        const accesso   = document.getElementById('filtro-accesso')?.value || '';
+        const sicurezza = document.getElementById('filtro-sicurezza')?.value || '';
+        const hasFiltro = nome || ruolo || emporio || accesso || sicurezza;
 
         const resetBtn = document.getElementById('btn-reset-filtri');
         if (resetBtn) resetBtn.style.display = hasFiltro ? '' : 'none';
@@ -4080,6 +4087,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
             }
             if (emporio && match && normalizzaEmporio(op.emporio) !== emporio) match = false;
             if (accesso && match && _tipoAccesso(opId) !== accesso) match = false;
+            if (sicurezza && match && !op[sicurezza]) match = false;
 
             tr.style.display = match ? '' : 'none';
             if (match) count++;
@@ -4104,7 +4112,7 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
     }
 
     function resetFiltri() {
-        ['filtro-nome','filtro-ruolo','filtro-emporio','filtro-accesso'].forEach(id => {
+        ['filtro-nome','filtro-ruolo','filtro-emporio','filtro-accesso','filtro-sicurezza'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.value = '';
         });
