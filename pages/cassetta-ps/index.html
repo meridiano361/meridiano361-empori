@@ -369,6 +369,33 @@ const ITEMS = [
   { id:'guanti_vinile',   nome:'Guanti monouso in vinile o lattice',                          obbl:false, qty:1, unit:'box' },
 ];
 
+/* Lista specifica per AUTOMEZZO — D.M. 388/03 pacchetto medicazione */
+const ITEMS_AUTOMEZZO = [
+  { id:'guanti_sterili',  nome:'Guanti sterili monouso',                                     obbl:true, qty:2,  unit:'paia' },
+  { id:'iodopovidone',    nome:'Soluzione cutanea iodopovidone 10% da 125 ml',               obbl:true, qty:1,  unit:'flacone' },
+  { id:'fisiologica',     nome:'Soluzione fisiologica NaCl 0,9% da 250 ml',                   obbl:true, qty:1,  unit:'flacone' },
+  { id:'garza_18x40',     nome:'Compresse garza sterile 18×40 in buste singole',              obbl:true, qty:1  },
+  { id:'garza_10x10',     nome:'Compresse garza sterile 10×10 in buste singole',              obbl:true, qty:3  },
+  { id:'pinzette',        nome:'Pinzette da medicazione sterili monouso',                      obbl:true, qty:1  },
+  { id:'cotone',          nome:'Cotone idrofilo',                                             obbl:true, qty:1,  unit:'confezione' },
+  { id:'cerotti_varie',   nome:"Cerotti di varie misure pronti all'uso",                     obbl:true, qty:1,  unit:'confezione' },
+  { id:'cerotto_rotolo',  nome:'Rotolo di cerotto alto 2,5 cm',                               obbl:true, qty:1  },
+  { id:'benda',           nome:'Rotolo di benda orlata alta 10 cm',                           obbl:true, qty:1  },
+  { id:'forbici',         nome:'Forbici',                                                     obbl:true, qty:1,  unit:'paio' },
+  { id:'lacci',           nome:'Laccio emostatico',                                           obbl:true, qty:1  },
+  { id:'ghiaccio',        nome:'Ghiaccio pronto uso',                                         obbl:true, qty:1,  unit:'confezione' },
+  { id:'sacchetti',       nome:'Sacchetti monouso per rifiuti sanitari',                      obbl:true, qty:1  },
+  { id:'istruzioni_ps',   nome:'Istruzioni per il primo soccorso',                            obbl:true, qty:1  },
+];
+
+function getActiveItems(){
+  const tipo = document.getElementById('nv-loc-tipo')?.value || '';
+  return tipo === 'Automezzo' ? ITEMS_AUTOMEZZO : ITEMS;
+}
+function getItemsForLocation(location){
+  return (location||'').startsWith('Automezzo') ? ITEMS_AUTOMEZZO : ITEMS;
+}
+
 function esc(s){ const d=document.createElement('div');d.textContent=s||'';return d.innerHTML; }
 function fmtDate(ts){ if(!ts) return ''; const d=new Date(ts+'T00:00:00'); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`; }
 function dateIn3Months(from){ const d=new Date(from+'T00:00:00'); d.setMonth(d.getMonth()+3); return d; }
@@ -393,6 +420,7 @@ function _onLocTipoChange(){
     det.focus();
   }
   _buildLocation();
+  renderTabellaForm();
 }
 
 function _buildLocation(){
@@ -514,8 +542,9 @@ function renderVerifiche(list){
   el.innerHTML = list.map((v)=>{
     const items = Array.isArray(v.items) ? v.items : [];
     const getIt = id => items.find(i=>i.id===id);
+    const itemDefs = getItemsForLocation(v.location);
     let mancanti=0, parziali=0, daInt=0;
-    ITEMS.forEach(def=>{
+    itemDefs.forEach(def=>{
       const st = _itemStatus(getIt(def.id), def);
       if(st.qtyPresente === 0) mancanti++;
       else if(st.qtyPresente < st.qtyRich) parziali++;
@@ -541,18 +570,19 @@ function renderVerifiche(list){
         </div>
       </div>
       <div class="verifica-body" id="v${v.id}">
-        <div class="check-list">${renderItemsReadonly(items)}</div>
+        <div class="check-list">${renderItemsReadonly(items, itemDefs)}</div>
       </div>
     </div>`;
   }).join('');
   if(list.length>0) toggleVerifica('v'+list[0].id);
 }
 
-function renderItemsReadonly(items){
+function renderItemsReadonly(items, itemDefs){
+  if(!itemDefs) itemDefs = ITEMS;
   const getIt = id => items.find(i=>i.id===id);
   let html = `<div class="check-hdr-row"><div>Materiale</div><div style="text-align:center">Richiesti</div><div>Pezzi · Scadenza</div><div style="text-align:center">Da int.</div></div>`;
   let wasObbl = null;
-  ITEMS.forEach(def=>{
+  itemDefs.forEach(def=>{
     if(wasObbl !== def.obbl){
       html += `<div class="check-group-hdr">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</div>`;
       wasObbl = def.obbl;
@@ -614,6 +644,8 @@ function _qtyBadgeForm(itemId, def){
   const q=def.qty||1;
   badge.textContent=`${tot}/${q}`;
   badge.className='qty-badge '+(tot>=q?'qty-ok':tot>0?'qty-parz':'qty-miss');
+  const intEl = document.getElementById('int-'+itemId);
+  if(intEl) intEl.checked = tot < q;
 }
 
 function addLotto(itemId, def, qty='', scad=''){
@@ -623,18 +655,19 @@ function addLotto(itemId, def, qty='', scad=''){
   row.className='lotto-row';
   row.innerHTML=`
     <input type="number" class="qty-input" min="1" placeholder="Pz" value="${esc(String(qty))}"
-           oninput="_qtyBadgeForm('${itemId}',ITEMS.find(x=>x.id==='${itemId}'))">
+           oninput="_qtyBadgeForm('${itemId}',getActiveItems().find(x=>x.id==='${itemId}'))">
     <span class="lotto-sep">pz&nbsp;·&nbsp;scad.</span>
     <input type="date" class="scad-input" value="${esc(scad)}" title="Scadenza">
-    <button class="btn-rm-lotto" onclick="this.closest('.lotto-row').remove();_qtyBadgeForm('${itemId}',ITEMS.find(x=>x.id==='${itemId}'))"><i class="fas fa-xmark"></i></button>`;
+    <button class="btn-rm-lotto" onclick="this.closest('.lotto-row').remove();_qtyBadgeForm('${itemId}',getActiveItems().find(x=>x.id==='${itemId}'))"><i class="fas fa-xmark"></i></button>`;
   wrap.insertBefore(row, wrap.querySelector('.btn-add-lotto'));
   _qtyBadgeForm(itemId, def);
 }
 
 function renderTabellaForm(){
+  const activeItems = getActiveItems();
   let html = `<div class="check-hdr-row"><div>Materiale</div><div style="text-align:center">Rich.</div><div>Pezzi presenti · Scadenza</div><div style="text-align:center">Da int.</div></div>`;
   let wasObbl = null;
-  ITEMS.forEach(def=>{
+  activeItems.forEach(def=>{
     if(wasObbl !== def.obbl){
       html+=`<div class="check-group-hdr">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</div>`;
       wasObbl=def.obbl;
@@ -643,12 +676,12 @@ function renderTabellaForm(){
     html+=`<div class="check-item has-int">
       <div class="ci-nome${def.obbl?' obbl':''}">${esc(def.nome)}${def.unit?`<span class="ci-unit">(${def.unit})</span>`:''}</div>
       <div class="ci-qty"><span class="qty-badge qty-miss" id="qbadge-${def.id}">0/${qReq}</span></div>
-      <div class="ci-lotti"><div class="lotti-wrap" id="lotti-wrap-${def.id}"><button class="btn-add-lotto" onclick="addLotto('${def.id}',ITEMS.find(x=>x.id==='${def.id}'))">+ aggiungi lotto</button></div></div>
+      <div class="ci-lotti"><div class="lotti-wrap" id="lotti-wrap-${def.id}"><button class="btn-add-lotto" onclick="addLotto('${def.id}',getActiveItems().find(x=>x.id==='${def.id}'))">+ aggiungi lotto</button></div></div>
       <div class="ci-int has-content"><span class="ci-int-txt">Da integr.</span><input type="checkbox" class="big-warn" id="int-${def.id}"></div>
     </div>`;
   });
   document.getElementById('check-nuova').innerHTML=html;
-  ITEMS.forEach(def=>addLotto(def.id, def, def.qty||1, ''));
+  activeItems.forEach(def=>addLotto(def.id, def, def.qty||1, ''));
 }
 
 function chiudiModal(){
@@ -718,7 +751,7 @@ function stampaPDF(){
   const note  = document.getElementById('nv-note')?.value||'';
   const firmaUrl = _firmaDataURL();
   let rows=''; let wasObbl=null;
-  ITEMS.forEach(def=>{
+  getActiveItems().forEach(def=>{
     if(wasObbl!==def.obbl){
       rows+=`<tr><td colspan="5" style="background:#f1f5f9;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;padding:4px 8px">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
       wasObbl=def.obbl;
@@ -775,7 +808,7 @@ async function salvaVerifica(){
   if(!document.getElementById('nv-loc-tipo').value){ alert('Seleziona il tipo di luogo'); return; }
   if(!location)  { alert('Inserisci i dettagli del luogo cassetta'); return; }
 
-  const items = ITEMS.map(def=>{
+  const items = getActiveItems().map(def=>{
     const wrap=document.getElementById('lotti-wrap-'+def.id);
     const lotti=[];
     if(wrap) wrap.querySelectorAll('.lotto-row').forEach(row=>{
