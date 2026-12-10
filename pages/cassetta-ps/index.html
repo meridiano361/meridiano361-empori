@@ -85,11 +85,45 @@
 
     /* modal form grid: 2 colonne desktop, 1 su mobile */
     .nv-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
-    @media(max-width:560px) {
+    @media(max-width:560px){
       .nv-grid { grid-template-columns:1fr; }
     }
-    @media(max-width:640px) {
-      .col-scad,.col-int,.col-qty { display:none; }
+    @media(max-width:639px){
+      /* Modal full-screen su mobile */
+      #modal-verifica .min-h-full { padding:0; align-items:stretch; }
+      #modal-verifica .bg-white { border-radius:0; min-height:100dvh; }
+      /* Tabella → layout a card */
+      .check-tbl,
+      .check-tbl tbody { display:block; }
+      .check-tbl thead { display:none; }
+      .check-tbl .gruppo-hdr { display:block; }
+      .check-tbl .gruppo-hdr td { display:block; }
+      .check-tbl tr:not(.gruppo-hdr) {
+        display:grid;
+        grid-template-areas:'mat qty' 'lotti lotti' 'int int';
+        grid-template-columns:1fr auto;
+        padding:10px 14px;
+        border-bottom:1px solid #f1f5f9;
+        gap:5px 8px;
+      }
+      .check-tbl tr:hover td { background:transparent; }
+      .check-tbl .td-mat { grid-area:mat; display:block; padding:0; border:0; align-self:start; }
+      .check-tbl .td-qty { grid-area:qty; display:block !important; padding:0; border:0; align-self:start; }
+      .check-tbl .td-lotti { grid-area:lotti; display:block !important; padding:0; border:0; }
+      .check-tbl .td-int {
+        grid-area:int; display:flex !important; align-items:center; gap:8px;
+        padding:3px 0 0; border:0; font-size:12px; color:#64748b;
+      }
+      .check-tbl .td-int::before { content:'Da integrare '; }
+      /* Target touch più grandi */
+      .qty-input { width:52px; padding:6px; font-size:13px; }
+      .scad-input { width:100%; padding:6px 8px; font-size:13px; min-width:0; }
+      .lotto-row { flex-wrap:wrap; gap:6px; }
+      .btn-add-lotto { padding:6px 12px; font-size:12px; }
+      input[type=checkbox].big,
+      input[type=checkbox].big-warn { width:22px; height:22px; }
+      /* Toolbar compatta */
+      .toolbar { gap:5px; padding:8px 12px; }
     }
   </style>
 </head>
@@ -266,6 +300,7 @@ function dateIn3Months(from){ const d=new Date(from+'T00:00:00'); d.setMonth(d.g
 function today(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 const EMPORIO_LABEL = {cremona:'Cremona',casalmaggiore:'Casalmaggiore',viadana:'Viadana','reggio emilia':'Reggio Emilia',mantova:'Mantova'};
 let _verificheCache = [];
+let _currentUser = null;
 
 function _onLocTipoChange(){
   const tipo = document.getElementById('nv-loc-tipo').value;
@@ -319,6 +354,12 @@ function _updateLocHistory(){
       if(detail && !seen.has(detail)){ seen.add(detail); }
     });
   dl.innerHTML = [...seen].map(d => `<option value="${esc(d)}">`).join('');
+  // Auto-proposta: se c'è un solo indirizzo noto per questo tipo+emporio, pre-compila
+  const det = document.getElementById('nv-loc-detail');
+  if(det && seen.size === 1 && !det.value.trim()){
+    det.value = [...seen][0];
+    _buildLocation();
+  }
 }
 
 async function init(){
@@ -348,6 +389,7 @@ async function init(){
     return;
   }
 
+  _currentUser = u;
   document.getElementById('nv-incaricato').value = u.nome && u.cognome ? u.nome+' '+u.cognome : (u.nome||u.email||'');
   if(u.emporio){ document.getElementById('nv-emporio').value = (u.emporio||'').toLowerCase(); }
   await loadVerifiche();
@@ -470,10 +512,10 @@ function renderItemsReadonly(items){
     const intIco = st.daInt ? '<i class="fas fa-triangle-exclamation text-amber-500"></i>' : '<span style="color:#cbd5e1">—</span>';
     const rowBg = st.qtyPresente === 0 ? 'background:#fff5f5' : st.qtyPresente < st.qtyRich ? 'background:#fffbeb' : '';
     html += `<tr style="${rowBg}">
-      <td class="${def.obbl?'obbligatorio':''}" style="font-size:12px${!def.obbl?';color:#9ca3af':''}">${esc(def.nome)}${def.unit?` <span style="font-weight:400;color:#94a3b8;font-size:10px">(${def.unit})</span>`:''}</td>
-      <td class="col-qty text-center">${qBadge}</td>
-      <td>${lottiHtml}</td>
-      <td class="col-int text-center">${intIco}</td>
+      <td class="td-mat${def.obbl?' obbligatorio':''}" style="font-size:12px${!def.obbl?';color:#9ca3af':''}">${esc(def.nome)}${def.unit?` <span style="font-weight:400;color:#94a3b8;font-size:10px">(${def.unit})</span>`:''}</td>
+      <td class="td-qty col-qty text-center">${qBadge}</td>
+      <td class="td-lotti">${lottiHtml}</td>
+      <td class="td-int col-int text-center">${intIco}</td>
     </tr>`;
   });
   return html;
@@ -488,6 +530,11 @@ function toggleVerifica(id){
 
 function apriNuovaVerifica(){
   document.getElementById('nv-data').value=today();
+  if(_currentUser){
+    document.getElementById('nv-incaricato').value = _currentUser.nome && _currentUser.cognome
+      ? _currentUser.nome+' '+_currentUser.cognome
+      : (_currentUser.nome||_currentUser.email||'');
+  }
   document.getElementById('nv-loc-tipo').value='';
   document.getElementById('nv-loc-detail').value='';
   document.getElementById('nv-loc-detail-wrap').style.display='none';
@@ -532,20 +579,19 @@ function renderTabellaForm(){
     }
     const qReq=def.qty||1;
     html+=`<tr>
-      <td style="font-size:12px${!def.obbl?';color:#9ca3af':''}">
-        ${def.obbl?`<span class="obbligatorio" style="font-size:10px;display:block">OBB.</span>`:''}
+      <td class="td-mat" style="font-size:12px${!def.obbl?';color:#9ca3af':''}">
         ${esc(def.nome)}
         ${def.unit?`<span style="color:#94a3b8;font-size:10px"> (${def.unit})</span>`:''}
       </td>
-      <td class="col-qty text-center">
+      <td class="td-qty col-qty text-center">
         <span class="qty-badge qty-miss" id="qbadge-${def.id}">0/${qReq}</span>
       </td>
-      <td>
+      <td class="td-lotti">
         <div class="lotti-wrap" id="lotti-wrap-${def.id}">
           <button class="btn-add-lotto" onclick="addLotto('${def.id}',ITEMS.find(x=>x.id==='${def.id}'))">+ aggiungi lotto</button>
         </div>
       </td>
-      <td class="col-int text-center"><input type="checkbox" class="big-warn" id="int-${def.id}"></td>
+      <td class="td-int col-int text-center"><input type="checkbox" class="big-warn" id="int-${def.id}"></td>
     </tr>`;
   });
   document.getElementById('tbody-nuova').innerHTML=html;
