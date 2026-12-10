@@ -1546,23 +1546,35 @@ function _applyFattorinoRestrictions() {
     const sec = document.getElementById(id)?.closest('.form-sec');
     if (sec) { sec.style.opacity='.45'; sec.style.pointerEvents='none'; }
   });
-  // Blocca tipo destinazione e pagamento
+  // Blocca solo i bottoni tipo-destinazione (cliente/azienda) — non l'intera sezione
   const tipoSel = body.querySelector('.tipo-sel');
-  if (tipoSel) { const sec=tipoSel.closest('.form-sec'); if(sec){ sec.style.opacity='.45'; sec.style.pointerEvents='none'; } }
-  const pagSel = body.querySelector('.pag-sel');
-  if (pagSel) { const sec=pagSel.closest('.form-sec'); if(sec){ sec.style.opacity='.45'; sec.style.pointerEvents='none'; } }
-  // Blocca nome/tel destinatario ma lascia indirizzo libero
-  ['fc-dest-nome','fc-dest-tel','fc-dest-tel-az','fc-azienda-row'].forEach(id => {
+  if (tipoSel) { tipoSel.style.opacity='.45'; tipoSel.style.pointerEvents='none'; }
+  // Pagamento: blocca tipo documento + tempo + importo; lascia pagato/da_pagare solo se è da_pagare
+  const pagSels = body.querySelectorAll('.pag-sel');
+  pagSels.forEach((ps,i) => { if(i===0||i>=2){ps.style.opacity='.45';ps.style.pointerEvents='none';} }); // blocca docType + tempo
+  document.getElementById('fc-tempo-wrap')?.style && (document.getElementById('fc-tempo-wrap').style.opacity='.45',document.getElementById('fc-tempo-wrap').style.pointerEvents='none');
+  document.getElementById('fc-pagamento-wrap')?.style && (document.getElementById('fc-pagamento-wrap').style.opacity='.45',document.getElementById('fc-pagamento-wrap').style.pointerEvents='none');
+  // Se NON è da_pagare, blocca anche i bottoni pagato/da_pagare
+  if (_currentTipoPagamento !== 'da_pagare') {
+    if (pagSels[1]) { pagSels[1].style.opacity='.45'; pagSels[1].style.pointerEvents='none'; }
+  }
+  // Blocca nome/tel destinatario e dati azienda, ma lascia indirizzo libero
+  ['fc-dest-nome','fc-dest-tel','fc-dest-tel-az','fc-azienda-row',
+   'fc-dest-azienda'].forEach(id => {
     const el = document.getElementById(id);
     if (el) { el.style.opacity='.45'; el.style.pointerEvents='none'; }
   });
+  // Blocca anche la rubrica search
+  const rubricaBtn = body.querySelector('#fc-dest-nome')?.closest('.form-row');
+  if (rubricaBtn) { rubricaBtn.style.opacity='.45'; rubricaBtn.style.pointerEvents='none'; }
   // Nascondi elimina
   const delSec = body.querySelector('.del-section');
   if (delSec) delSec.style.display = 'none';
   // Banner informativo in cima
   const banner = document.createElement('div');
   banner.style.cssText = 'background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:9px 13px;font-size:12px;color:#1d4ed8;display:flex;align-items:center;gap:8px;margin-bottom:12px';
-  banner.innerHTML = '<i class="fas fa-lock" style="font-size:11px;flex-shrink:0"></i><span>Puoi modificare <strong>stato</strong>, <strong>data</strong>, <strong>orari</strong>, <strong>sede di partenza</strong>, <strong>indirizzo cliente</strong> e <strong>note</strong></span>';
+  const pagExtra = _currentTipoPagamento==='da_pagare' ? ', <strong>pagamento</strong>' : '';
+  banner.innerHTML = `<i class="fas fa-lock" style="font-size:11px;flex-shrink:0"></i><span>Puoi modificare <strong>stato</strong>, <strong>data</strong>, <strong>orari</strong>, <strong>sede di partenza</strong>, <strong>indirizzo cliente</strong>, <strong>note</strong>${pagExtra}</span>`;
   body.insertBefore(banner, body.firstChild);
 }
 
@@ -2191,6 +2203,7 @@ async function salvaConsegna(){
       destinatario_citta:     document.getElementById('fc-dest-cit')?.value.trim()||null,
       destinatario_cap:       document.getElementById('fc-dest-cap')?.value.trim()||null,
       stato,
+      tipo_pagamento:       _currentTipoPagamento||null,
       note:                 document.getElementById('fc-note')?.value.trim()||null,
       note_fattorino:       document.getElementById('fc-note-fatt')?.value.trim()||null,
       motivo:         ['rinviato','annullato'].includes(stato)?(document.getElementById('fc-motivo')?.value.trim()||null):null,
