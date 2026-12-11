@@ -1402,9 +1402,33 @@
             <div id="prod-sel-bar" style="display:none;align-items:center;gap:10px;padding:8px 14px;background:#fef3c7;border:1.5px solid #f59e0b;border-radius:10px;margin-bottom:8px;font-size:13px;font-weight:700;color:#92400e">
               <i class="fas fa-check-square"></i>
               <span id="prod-sel-count"></span>
-              <button onclick="apriBulkEdit()" style="margin-left:4px;background:#1d4ed8;color:#fff;border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer"><i class="fas fa-pencil" style="margin-right:5px"></i>Modifica selezionati</button>
+              <button id="btn-unifica-sel" onclick="apriUnificaSelezionati()" style="display:none;margin-left:4px;background:#15803d;color:#fff;border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer"><i class="fas fa-code-merge" style="margin-right:5px"></i>Unifica selezionati</button>
+              <button onclick="apriBulkEdit()" style="background:#1d4ed8;color:#fff;border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer"><i class="fas fa-pencil" style="margin-right:5px"></i>Modifica selezionati</button>
               <button onclick="eliminaSelezionati()" style="background:#dc2626;color:#fff;border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer"><i class="fas fa-trash" style="margin-right:5px"></i>Elimina selezionati</button>
               <button onclick="_deselTutti()" style="background:#fff;color:#92400e;border:1.5px solid #f59e0b;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer">Deseleziona tutto</button>
+            </div>
+
+            <!-- Modal unifica selezionati -->
+            <div id="unifica-sel-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9000;overflow-y:auto;padding:24px 12px">
+              <div style="max-width:900px;margin:0 auto;background:#fff;border-radius:16px;box-shadow:0 8px 40px rgba(0,0,0,.18);overflow:hidden">
+                <div style="background:#15803d;color:#fff;padding:16px 20px;display:flex;align-items:center;justify-content:space-between">
+                  <div style="font-size:15px;font-weight:800"><i class="fas fa-code-merge" style="margin-right:8px"></i>Unifica prodotti selezionati</div>
+                  <button onclick="document.getElementById('unifica-sel-overlay').style.display='none'" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;line-height:1">×</button>
+                </div>
+                <div style="padding:16px 20px">
+                  <div id="unifica-sel-nome-wrap" style="margin-bottom:12px">
+                    <label style="font-size:12px;font-weight:700;color:#64748b;display:block;margin-bottom:4px">✏️ Nome unificato</label>
+                    <input id="unifica-sel-nome" type="text" style="width:100%;border:1.5px solid #fcd34d;border-radius:8px;padding:7px 12px;font-size:14px;font-weight:700;font-family:inherit;color:#1e293b;background:#fffbeb;outline:none">
+                  </div>
+                  <div style="overflow-x:auto">
+                    <table id="unifica-sel-tbl" style="width:100%;border-collapse:collapse;font-size:12px"></table>
+                  </div>
+                </div>
+                <div style="padding:12px 20px 20px;display:flex;gap:10px;justify-content:flex-end;border-top:1px solid #f1f5f9">
+                  <button onclick="document.getElementById('unifica-sel-overlay').style.display='none'" style="background:#f1f5f9;color:#475569;border:1.5px solid #e2e8f0;border-radius:8px;padding:8px 18px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">Annulla</button>
+                  <button id="btn-esegui-unifica-sel" onclick="eseguiUnificaSelezionati()" style="background:#15803d;color:#fff;border:none;border-radius:8px;padding:8px 22px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit"><i class="fas fa-code-merge" style="margin-right:6px"></i>Unifica</button>
+                </div>
+              </div>
             </div>
             <div class="s-card" style="overflow:auto">
               <table class="prod-tbl">
@@ -6050,21 +6074,21 @@
         const frItems = _prodFrontalini.map(p => ({
             _src:'frontalini', _id:p.id, codice:p.codice||'', descrizione:p.descrizione||'',
             pvp:p.prezzo, pack:p.pack_size??null, fornitore:p.fornitore||'', marchio:p.marchio||'',
-            settore:p.settore||'', categoria:p.category||'',
+            settore:p.settore||'', categoria:p.category||'', barcode:p.barcode||'',
             cr:null, ca:null, vi:null, attivo:true,
             peso:p.peso, unita:p.unita||'', bio:!!p.bio, sg:!!p.senza_glutine, veg:!!p.vegano, foto:p.foto_url||null, sito:p.sito_url||null,
         }));
         const rfItems = _prodFornitura.map(p => ({
             _src:'fornitura', _id:p.id, codice:p.product_code||'', descrizione:p.description||'',
             pvp:p.pvp, pack:p.pack_size, fornitore:p.fornitore||'', marchio:p.marchio||'',
-            settore:p.settore||'', categoria:p.category||'',
+            settore:p.settore||'', categoria:p.category||'', barcode:p.barcode||'',
             cr:p.assortment_cremona, ca:p.assortment_casalmaggiore, vi:p.assortment_viadana, attivo:p.active!==false,
             peso:p.quantita, unita:p.unita_misura||'', bio:false, sg:false, veg:false, foto:p.foto_url||null, sito:null,
         }));
         const puItems = _prodUnificati.map(p => ({
             _src:'prodotti', _id:p.id, codice:p.codice||'', descrizione:p.descrizione||'',
             pvp:p.prezzo, pack:p.pack_size??null, fornitore:p.fornitore||'', marchio:p.marchio||'',
-            settore:p.settore||'', categoria:p.category||'',
+            settore:p.settore||'', categoria:p.category||'', barcode:p.barcode||'',
             cr:p.assortment_cremona, ca:p.assortment_casalmaggiore, vi:p.assortment_viadana, attivo:p.active!==false,
             peso:p.peso, unita:p.unita||'', bio:!!p.bio, sg:!!p.senza_glutine, veg:!!p.vegano, foto:p.foto_url||null, sito:p.sito_url||null,
         }));
@@ -6234,11 +6258,147 @@
         const n = _selProd.size;
         bar.style.display = n > 0 ? 'flex' : 'none';
         if (cnt) cnt.textContent = `${n} prodott${n === 1 ? 'o' : 'i'} selezionat${n === 1 ? 'o' : 'i'}`;
+        // Mostra "Unifica" solo se 2-3 prodotti da prodotti_catalogo
+        const puSel = [..._selProd].filter(k => k.startsWith('prodotti:'));
+        const btnU = document.getElementById('btn-unifica-sel');
+        if (btnU) btnU.style.display = (puSel.length >= 2 && puSel.length <= 3) ? '' : 'none';
         // aggiorna checkbox "seleziona tutto"
         const rows = document.querySelectorAll('#prod-all-tbody tr[data-sel-key]');
         const selAll = document.getElementById('prod-sel-all');
         if (selAll && rows.length) selAll.checked = rows.length > 0 && [...rows].every(r => _selProd.has(r.dataset.selKey));
     }
+    let _unificaSelProdotti = []; // prodotti selezionati per unifica manuale
+
+    function apriUnificaSelezionati() {
+      const puSel = [..._selProd].filter(k => k.startsWith('prodotti:'));
+      if (puSel.length < 2 || puSel.length > 3) { alert('Seleziona 2 o 3 prodotti dal catalogo.'); return; }
+      const ids = puSel.map(k => Number(k.split(':')[1]));
+      _unificaSelProdotti = ids.map(id => _prodUnificati.find(p => p.id === id)).filter(Boolean);
+      if (_unificaSelProdotti.length < 2) { alert('Prodotti non trovati nel catalogo.'); return; }
+
+      const prods = _unificaSelProdotti;
+      const cols  = ['A','B','C'].slice(0, prods.length);
+
+      // Intestazione nome
+      const nomeDefault = prods[0].descrizione || '';
+      document.getElementById('unifica-sel-nome').value = nomeDefault;
+
+      // Costruisci tabella
+      const tbl = document.getElementById('unifica-sel-tbl');
+      let html = `<thead><tr style="background:#f8fafc;border-bottom:2px solid #e2e8f0">
+        <th style="padding:8px 12px;text-align:left;color:#64748b;font-weight:700;width:110px">Campo</th>
+        ${cols.map((c,i)=>`<th style="padding:8px 12px;text-align:left;color:${i===0?'#1d4ed8':i===1?'#15803d':'#7c3aed'};font-weight:700">${c} — ${(prods[i].descrizione||'').substring(0,25)}</th>`).join('')}
+      </tr></thead><tbody>`;
+
+      const fmtV = (v, type) => {
+        if (v == null || v === '') return '<span style="color:#cbd5e1;font-style:italic">—</span>';
+        if (type === 'bool') return v ? '<span style="color:#15803d;font-weight:700">✓ Sì</span>' : '<span style="color:#94a3b8">✗ No</span>';
+        if (type === 'foto') return v ? `<img src="${v}" style="max-height:36px;border-radius:4px">` : '<span style="color:#cbd5e1">—</span>';
+        return `<span style="color:#1e293b">${String(v)}</span>`;
+      };
+
+      const accColors = ['#1d4ed8','#15803d','#7c3aed'];
+
+      for (const f of DUPL_FIELDS) {
+        const vals = prods.map(p => p[f.k]);
+        const allSame = vals.every(v => String(v??'') === String(vals[0]??''));
+        const allEmpty = vals.every(v => v == null || v === '');
+
+        if (allSame && !allEmpty) {
+          html += `<tr style="border-bottom:1px solid #f1f5f9">
+            <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
+            <td colspan="${cols.length}" style="padding:6px 12px;color:#1e293b">${fmtV(vals[0],f.type)} <span style="font-size:10px;color:#94a3b8">(identici)</span></td>
+          </tr>`;
+        } else if (allEmpty && (f.type === 'text' || f.type === 'num')) {
+          let listAttr = '';
+          let dlHtml   = '';
+          if (f.k === 'category') { listAttr='list="usel-dl-cat"'; dlHtml=`<datalist id="usel-dl-cat">${(_duplCategorie||[]).map(c=>`<option value="${c}">`).join('')}</datalist>`; }
+          else if (f.k === 'settore') { listAttr='list="usel-dl-sett"'; dlHtml=`<datalist id="usel-dl-sett">${(_duplSettori||[]).map(s=>`<option value="${s}">`).join('')}</datalist>`; }
+          else if (f.k === 'unita') { listAttr='list="usel-dl-unita"'; dlHtml=`<datalist id="usel-dl-unita">${(_duplUnita||[]).map(u=>`<option value="${u}">`).join('')}</datalist>`; }
+          html += `<tr style="border-bottom:1px solid #f1f5f9;background:#fafafa">
+            <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
+            <td colspan="${cols.length}" style="padding:5px 12px">
+              <input id="usel-fill-${f.k}" type="${f.type==='num'?'number':'text'}" ${listAttr}
+                placeholder="✏️ Scrivi ${f.label.toLowerCase()}…"
+                style="width:100%;border:1.5px solid #e2e8f0;border-radius:7px;padding:4px 9px;font-size:12px;font-family:inherit;color:#1e293b;background:#fff;outline:none">
+              ${dlHtml}
+            </td>
+          </tr>`;
+        } else {
+          // Scegli default: primo valore non-null/non-false
+          let defIdx = vals.findIndex(v => v != null && v !== '');
+          if (defIdx < 0) defIdx = 0;
+          html += `<tr style="border-bottom:1px solid #f1f5f9">
+            <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
+            ${vals.map((v,i) => `<td style="padding:6px 12px;cursor:pointer;background:${i===defIdx?'#eff6ff':''}" id="usel-cell-${f.k}-${i}" onclick="_uselSel('${f.k}',${i})">
+              <label style="display:flex;align-items:center;gap:7px;cursor:pointer">
+                <input type="radio" name="usel-${f.k}" value="${i}" ${i===defIdx?'checked':''} onchange="_uselSel('${f.k}',${i})" style="accent-color:${accColors[i]}">
+                ${fmtV(v,f.type)}
+              </label>
+            </td>`).join('')}
+          </tr>`;
+        }
+      }
+      html += '</tbody>';
+      tbl.innerHTML = html;
+      document.getElementById('unifica-sel-overlay').style.display = '';
+    }
+
+    function _uselSel(campo, idx) {
+      const prods = _unificaSelProdotti;
+      const accColors = ['#eff6ff','#f0fdf4','#f5f3ff'];
+      prods.forEach((_,i) => {
+        const cell = document.getElementById(`usel-cell-${campo}-${i}`);
+        if (cell) cell.style.background = i===idx ? accColors[i] : '';
+        const r = document.querySelector(`input[name="usel-${campo}"][value="${i}"]`);
+        if (r) r.checked = i===idx;
+      });
+    }
+
+    async function eseguiUnificaSelezionati() {
+      const prods = _unificaSelProdotti;
+      if (prods.length < 2) return;
+      const btn = document.getElementById('btn-esegui-unifica-sel');
+      btn.disabled = true; btn.textContent = 'Unificazione…';
+
+      const payload = {};
+      for (const f of DUPL_FIELDS) {
+        const vals = prods.map(p => p[f.k]);
+        const allSame = vals.every(v => String(v??'') === String(vals[0]??''));
+        const allEmpty = vals.every(v => v == null || v === '');
+        if (allSame) { payload[f.k] = vals[0]; continue; }
+        if (allEmpty) {
+          const fillEl = document.getElementById(`usel-fill-${f.k}`);
+          const v = fillEl?.value?.trim();
+          if (v) payload[f.k] = f.type === 'num' ? parseFloat(v) : v;
+          continue;
+        }
+        const radio = document.querySelector(`input[name="usel-${f.k}"]:checked`);
+        const idx = radio ? parseInt(radio.value) : 0;
+        payload[f.k] = vals[idx];
+      }
+      // Nome custom
+      const nomeCustom = (document.getElementById('unifica-sel-nome')?.value||'').trim().toUpperCase();
+      if (nomeCustom) payload.descrizione = nomeCustom;
+
+      const mantieni = prods[0].id;
+      const elimina  = prods.slice(1).map(p => p.id);
+
+      for (const eid of elimina) {
+        const { error } = await db.from('prodotti_catalogo').delete().eq('id', eid);
+        if (error) { alert('Errore elimina: ' + error.message); btn.disabled=false; btn.textContent='Unifica'; return; }
+      }
+      const { error } = await db.from('prodotti_catalogo').update(payload).eq('id', mantieni);
+      if (error) { alert('Errore aggiornamento: ' + error.message); btn.disabled=false; btn.textContent='Unifica'; return; }
+
+      document.getElementById('unifica-sel-overlay').style.display = 'none';
+      _selProd.clear();
+      _prodUnificati = [];
+      await caricaProdAll();
+      showToast('Prodotti unificati con successo', 'ok');
+      btn.disabled=false; btn.innerHTML='<i class="fas fa-code-merge" style="margin-right:6px"></i>Unifica';
+    }
+
     async function eliminaSelezionati() {
         const n = _selProd.size;
         if (!n) return;
