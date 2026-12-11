@@ -1496,8 +1496,9 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                 <!-- Intestazione navigazione -->
                 <div id="dupl-nav" style="display:none;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
                   <span id="dupl-nav-label" style="font-size:13px;font-weight:700;color:#1e293b"></span>
-                  <div style="display:flex;gap:6px;margin-left:auto">
+                  <div style="display:flex;gap:6px;margin-left:auto;flex-wrap:wrap">
                     <button onclick="duplSalta()" style="background:#f1f5f9;color:#475569;border:1.5px solid #e2e8f0;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Salta →</button>
+                    <button onclick="duplNonDuplicato()" style="background:#fef3c7;color:#92400e;border:1.5px solid #fcd34d;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit" title="Contrassegna come prodotti distinti — non verrà riproposta questa coppia"><i class="fas fa-not-equal" style="margin-right:5px"></i>Distinti</button>
                     <button onclick="duplUnifica()" id="dupl-btn-unifica" style="background:#15803d;color:#fff;border:none;border-radius:8px;padding:6px 18px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit"><i class="fas fa-code-merge" style="margin-right:5px"></i>Unifica</button>
                   </div>
                 </div>
@@ -6915,11 +6916,11 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
 
     const DUPL_FIELDS = [
       { k:'descrizione',              label:'Descrizione',     type:'text' },
-      { k:'settore',                  label:'Settore',         type:'text' },
       { k:'codice',                   label:'Codice',          type:'text' },
       { k:'barcode',                  label:'Barcode',         type:'text' },
       { k:'fornitore',                label:'Fornitore',       type:'text' },
       { k:'marchio',                  label:'Marchio',         type:'text' },
+      { k:'settore',                  label:'Settore',         type:'text' },
       { k:'category',                 label:'Categoria',       type:'text' },
       { k:'prezzo',                   label:'PVP (€)',         type:'num'  },
       { k:'iva',                      label:'IVA (%)',         type:'num'  },
@@ -7042,6 +7043,9 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         }
       }
 
+      // Carica i "prodotti distinti" memorizzati e aggiungili allo skip
+      try { JSON.parse(localStorage.getItem('dupl_distinti')||'[]').forEach(k => _duplSkip.add(k)); } catch(e) {}
+
       // Rimuovi coppie già saltate e ordina per score desc
       _duplCoppie = coppie.filter(c => !_duplSkip.has(`${c.a.id}-${c.b.id}`))
                           .sort((a,b) => b.score - a.score);
@@ -7115,6 +7119,29 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         tbody.appendChild(tr);
       }
 
+      // Riga editabile nome prodotto
+      const trEdit = document.createElement('tr');
+      trEdit.style.borderBottom = '1px solid #f1f5f9';
+      trEdit.style.background = '#fffbeb';
+      const descRadio = document.querySelector('input[name="dupl-descrizione"]:checked');
+      const descVal   = descRadio ? (descRadio.value==='a' ? _duplCoppie[_duplIdx].a.descrizione : _duplCoppie[_duplIdx].b.descrizione) : (_duplCoppie[_duplIdx].a.descrizione || '');
+      trEdit.innerHTML = `
+        <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap;font-size:12px">✏️ Nome unificato</td>
+        <td colspan="2" style="padding:7px 14px">
+          <input id="dupl-desc-custom" type="text" value="${(descVal||'').replace(/"/g,'&quot;')}"
+            style="width:100%;border:1.5px solid #fcd34d;border-radius:7px;padding:6px 10px;font-size:13px;font-family:inherit;font-weight:700;color:#1e293b;outline:none;background:#fff"
+            placeholder="Modifica il nome prima di unificare…">
+        </td>`;
+      tbody.appendChild(trEdit);
+
+      // Aggiorna l'input nome quando si cambia la selezione Descrizione
+      document.querySelectorAll('input[name="dupl-descrizione"]').forEach(r => {
+        r.addEventListener('change', () => {
+          const inp = document.getElementById('dupl-desc-custom');
+          if (inp) inp.value = r.value === 'a' ? _duplCoppie[_duplIdx].a.descrizione : _duplCoppie[_duplIdx].b.descrizione;
+        });
+      });
+
       nav.style.display  = 'flex';
       card.style.display = '';
       fine.style.display = 'none';
@@ -7139,6 +7166,20 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
       _duplMostra();
     }
 
+    function duplNonDuplicato() {
+      const coppia = _duplCoppie[_duplIdx];
+      if (!coppia) return;
+      const key = `${coppia.a.id}-${coppia.b.id}`;
+      _duplSkip.add(key);
+      try {
+        const stored = JSON.parse(localStorage.getItem('dupl_distinti')||'[]');
+        stored.push(key);
+        localStorage.setItem('dupl_distinti', JSON.stringify([...new Set(stored)]));
+      } catch(e) {}
+      _duplIdx++;
+      _duplMostra();
+    }
+
     async function duplUnifica() {
       const coppia = _duplCoppie[_duplIdx];
       if (!coppia) return;
@@ -7154,6 +7195,9 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         const lato  = radio?.value || 'a';
         payload[f.k] = lato === 'a' ? coppia.a[f.k] : coppia.b[f.k];
       }
+      // Usa il nome editabile se compilato
+      const nomeCustom = (document.getElementById('dupl-desc-custom')?.value||'').trim().toUpperCase();
+      if (nomeCustom) payload.descrizione = nomeCustom;
 
       // Quale prodotto tenere? A come default (più completo)
       const mantieni = coppia.a.id;
