@@ -6955,9 +6955,14 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
       const na = _duplNorm(a), nb = _duplNorm(b);
       if (!na || !nb) return 0;
       if (na === nb) return 1;
-      const wa = new Set(na.split(' ')), wb = new Set(nb.split(' '));
+      // Filtra token di 1 char (cifre isolate, lettere solitarie) per ridurre rumore
+      const tok = s => new Set(s.split(' ').filter(w => w.length > 1));
+      const wa = tok(na), wb = tok(nb);
+      if (!wa.size || !wb.size) return 0;
       const inter = [...wa].filter(w => wb.has(w)).length;
-      return inter / (wa.size + wb.size - inter);
+      const jaccard   = inter / (wa.size + wb.size - inter);
+      const contain   = inter / Math.min(wa.size, wb.size); // cattura sottoinsiemi
+      return Math.max(jaccard, contain);
     }
 
     function _duplCodSim(a, b) {
@@ -7007,24 +7012,32 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
         }
       }
 
-      // 2. Match per descrizione simile (blocco per prima parola)
-      const byFirstWord = {};
+      // 2. Match per descrizione simile
+      // Blocco su prima parola significativa (>2 chars) O prime due parole
+      const _duplFw  = p => _duplNorm(p.descrizione||'').split(' ').find(w => w.length > 2) || '';
+      const _duplFw2 = p => { const t = _duplNorm(p.descrizione||'').split(' ').filter(w=>w.length>2); return t.slice(0,2).join(' '); };
+
+      const addGroup = (byMap, key, p) => { if (!byMap[key]) byMap[key]=[]; byMap[key].push(p); };
+      const byFirstWord = {}, byFirstTwo = {};
       for (const p of tutti) {
-        const fw = _duplNorm(p.descrizione||'').split(' ')[0];
-        if (!fw) continue;
-        if (!byFirstWord[fw]) byFirstWord[fw] = [];
-        byFirstWord[fw].push(p);
+        const fw = _duplFw(p);
+        if (fw) addGroup(byFirstWord, fw, p);
+        const f2 = _duplFw2(p);
+        if (f2 && f2.includes(' ')) addGroup(byFirstTwo, f2, p);
       }
-      for (const gruppo of Object.values(byFirstWord)) {
+
+      const checkGruppo = (gruppo) => {
         for (let i=0; i<gruppo.length-1; i++) {
           for (let j=i+1; j<gruppo.length; j++) {
             const key = `${gruppo[i].id}-${gruppo[j].id}`;
             if (viste.has(key)) continue;
             const s = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
-            if (s >= 0.75) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Descrizione simile (${Math.round(s*100)}%)`, score:s }); }
+            if (s >= 0.62) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Descrizione simile (${Math.round(s*100)}%)`, score:s }); }
           }
         }
-      }
+      };
+      for (const gruppo of Object.values(byFirstWord)) checkGruppo(gruppo);
+      for (const gruppo of Object.values(byFirstTwo))  checkGruppo(gruppo);
 
       // 3. Match per codice simile (prefisso 4+ chars uguale)
       const byCodPfx = {};
