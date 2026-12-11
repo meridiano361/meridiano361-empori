@@ -7360,9 +7360,24 @@
                 ${extraDl}
               </td>`;
           } else {
+            const canEdit = f.type === 'text' || f.type === 'num';
+            let listAttr2 = '', extraDl2 = '';
+            if (canEdit && f.k === 'category') { listAttr2='list="dupl-dl-cat"'; extraDl2=`<datalist id="dupl-dl-cat">${_duplCategorie.map(c=>`<option value="${c}">`).join('')}</datalist>`; }
+            else if (canEdit && f.k === 'settore') { listAttr2='list="dupl-dl-sett"'; extraDl2=`<datalist id="dupl-dl-sett">${_duplSettori.map(s=>`<option value="${s}">`).join('')}</datalist>`; }
+            else if (canEdit && f.k === 'unita') { listAttr2='list="dupl-dl-unita"'; extraDl2=`<datalist id="dupl-dl-unita">${_duplUnita.map(u=>`<option value="${u}">`).join('')}</datalist>`; }
             tr.innerHTML = `
               <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
-              <td colspan="2" style="padding:7px 14px;color:#1e293b">${fmtVal(va,f.type)} <span style="font-size:10px;color:#94a3b8;margin-left:6px">(identici)</span></td>`;
+              <td colspan="2" style="padding:7px 14px;color:#1e293b">
+                <div id="dupl-same-view-${f.k}" style="display:flex;align-items:center;gap:8px">
+                  ${fmtVal(va,f.type)} <span style="font-size:10px;color:#94a3b8">(identici)</span>
+                  ${canEdit?`<button onclick="_duplModifica('${f.k}','${String(va??'').replace(/'/g,"\\'")}')" style="border:none;background:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0 2px" title="Modifica">✏️</button>`:''}
+                </div>
+                <div id="dupl-same-edit-${f.k}" style="display:none">
+                  <input id="dupl-fill-${f.k}" type="${f.type==='num'?'number':'text'}" ${listAttr2} value="${String(va??'').replace(/"/g,'&quot;')}"
+                    style="width:100%;border:1.5px solid #fcd34d;border-radius:7px;padding:5px 10px;font-size:12px;font-family:inherit;color:#1e293b;background:#fffbeb;outline:none">
+                  ${extraDl2}
+                </div>
+              </td>`;
           }
         } else {
           tr.innerHTML = `
@@ -7420,6 +7435,12 @@
       const rb = document.querySelector(`input[name="dupl-${campo}"][value="b"]`);
       if (ra) ra.checked = lato==='a';
       if (rb) rb.checked = lato==='b';
+    }
+
+    function _duplModifica(campo, valAttuale) {
+      document.getElementById(`dupl-same-view-${campo}`)?.style.setProperty('display','none');
+      const editDiv = document.getElementById(`dupl-same-edit-${campo}`);
+      if (editDiv) { editDiv.style.display=''; const inp = editDiv.querySelector('input'); if (inp) { inp.value = valAttuale; inp.focus(); } }
     }
 
     function duplSalta() {
