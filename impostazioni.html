@@ -6895,9 +6895,12 @@
 
     // ── DUPLICATI CATALOGO ────────────────────────────────────────────────────
     let _duplCoppie    = [];
-    let _duplCoppieAll = []; // tutte le coppie trovate, senza filtri
+    let _duplCoppieAll = [];
     let _duplIdx       = 0;
     const _duplSkip    = new Set();
+    let _duplCategorie = [];
+    let _duplSettori   = [];
+    let _duplUnita     = [];
 
     const DUPL_FIELDS = [
       { k:'descrizione',              label:'Descrizione',     type:'text' },
@@ -6972,6 +6975,14 @@
       if (error) { msg.textContent = 'Errore: ' + error.message; btn.disabled=false; return; }
 
       msg.textContent = `${tutti.length} prodotti — analisi in corso…`;
+
+      // Raccogli valori unici per datalist
+      _duplCategorie = [...new Set(tutti.map(p=>p.category).filter(Boolean))].sort();
+      _duplSettori   = [...new Set(tutti.map(p=>p.settore).filter(Boolean))].sort();
+      _duplUnita     = [...new Set(tutti.map(p=>p.unita).filter(Boolean))].map(u=>u.toLowerCase()).sort();
+      // Aggiungi unità standard se non presenti
+      ['g','kg','mg','ml','l','cl','dl','pz','conf','bst','fz','sacch','cps','bustina','tab'].forEach(u => { if (!_duplUnita.includes(u)) _duplUnita.push(u); });
+      _duplUnita.sort();
 
       const coppie = [];
       const viste  = new Set();
@@ -7115,12 +7126,25 @@
           const isEmpty = (va == null || va === '');
           if (isEmpty && (f.type === 'text' || f.type === 'num')) {
             tr.style.background = '#fafafa';
+            let listAttr = '';
+            let extraDl  = '';
+            if (f.k === 'category') {
+              listAttr = 'list="dupl-dl-cat"';
+              extraDl  = `<datalist id="dupl-dl-cat">${_duplCategorie.map(c=>`<option value="${c}">`).join('')}</datalist>`;
+            } else if (f.k === 'settore') {
+              listAttr = 'list="dupl-dl-sett"';
+              extraDl  = `<datalist id="dupl-dl-sett">${_duplSettori.map(s=>`<option value="${s}">`).join('')}</datalist>`;
+            } else if (f.k === 'unita') {
+              listAttr = 'list="dupl-dl-unita"';
+              extraDl  = `<datalist id="dupl-dl-unita">${_duplUnita.map(u=>`<option value="${u}">`).join('')}</datalist>`;
+            }
             tr.innerHTML = `
               <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
               <td colspan="2" style="padding:6px 14px">
-                <input id="dupl-fill-${f.k}" type="${f.type==='num'?'number':'text'}"
+                <input id="dupl-fill-${f.k}" type="${f.type==='num'?'number':'text'}" ${listAttr}
                   placeholder="✏️ Scrivi ${f.label.toLowerCase()}…"
                   style="width:100%;border:1.5px solid #e2e8f0;border-radius:7px;padding:5px 10px;font-size:12px;font-family:inherit;color:#1e293b;background:#fff;outline:none">
+                ${extraDl}
               </td>`;
           } else {
             tr.innerHTML = `
