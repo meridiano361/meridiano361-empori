@@ -6384,7 +6384,9 @@
           // Non identici: radio button per ogni prodotto
           let defIdx = vals.findIndex(v => v != null && v !== '');
           if (defIdx < 0) defIdx = 0;
-          html += `<tr style="border-bottom:1px solid #f1f5f9">
+          const canCustom = f.type === 'text' || f.type === 'num';
+          const la = canCustom && listFor(f.k) ? `list="${listFor(f.k)}"` : '';
+          html += `<tr style="border-bottom:${canCustom?'none':'1px solid #f1f5f9'}">
             <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
             ${vals.map((v,i) => `<td style="padding:6px 12px;cursor:pointer;background:${i===defIdx?bgAccColors[i]:''}" id="usel-cell-${f.k}-${i}" onclick="_uselSel('${f.k}',${i})">
               <label style="display:flex;align-items:center;gap:7px;cursor:pointer">
@@ -6392,7 +6394,16 @@
                 ${fmtV(v,f.type)}
               </label>
             </td>`).join('')}
-          </tr>`;
+          </tr>
+          ${canCustom ? `<tr style="border-bottom:1px solid #f1f5f9;background:#fafafa">
+            <td></td>
+            <td colspan="${cols.length}" style="padding:2px 12px 6px">
+              <input id="usel-custom-${f.k}" type="${f.type==='num'?'number':'text'}" ${la}
+                placeholder="✏️ Oppure scrivi valore personalizzato…"
+                style="width:100%;border:1px solid #e2e8f0;border-radius:6px;padding:3px 9px;font-size:11px;font-family:inherit;color:#1e293b;background:#fff;outline:none">
+              ${dlFor(f.k)}
+            </td>
+          </tr>` : ''}`;
         }
       }
       html += '</tbody>';
@@ -6463,6 +6474,9 @@
         const radio = document.querySelector(`input[name="usel-${f.k}"]:checked`);
         const idx = radio ? parseInt(radio.value) : 0;
         payload[f.k] = vals[idx];
+        // Override personalizzato (sovrascrive la scelta radio)
+        const customEl = document.getElementById(`usel-custom-${f.k}`);
+        if (customEl) { const cv = customEl.value.trim(); if (cv) payload[f.k] = f.type === 'num' ? parseFloat(cv) : cv; }
       }
       // Nome custom
       const nomeCustom = (document.getElementById('unifica-sel-nome')?.value||'').trim().toUpperCase();
@@ -7423,6 +7437,8 @@
               </td>`;
           }
         } else {
+          const canCustom = f.type === 'text' || f.type === 'num';
+          tr.style.borderBottom = canCustom ? 'none' : '1px solid #f1f5f9';
           tr.innerHTML = `
             <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
             <td style="padding:7px 14px;cursor:pointer;background:${defA?'#eff6ff':''}" onclick="_duplSel('${f.k}','a')" id="duplcell-a-${f.k}">
@@ -7437,6 +7453,24 @@
                 ${fmtVal(vb,f.type)}
               </label>
             </td>`;
+          tbody.appendChild(tr);
+          if (canCustom) {
+            let la2 = '', dl2 = '';
+            if (f.k==='category') { la2='list="dupl-dl-cat"'; dl2=`<datalist id="dupl-dl-cat">${_duplCategorie.map(c=>`<option value="${c}">`).join('')}</datalist>`; }
+            else if (f.k==='settore') { la2='list="dupl-dl-sett"'; dl2=`<datalist id="dupl-dl-sett">${_duplSettori.map(s=>`<option value="${s}">`).join('')}</datalist>`; }
+            else if (f.k==='unita') { la2='list="dupl-dl-unita"'; dl2=`<datalist id="dupl-dl-unita">${_duplUnita.map(u=>`<option value="${u}">`).join('')}</datalist>`; }
+            const trC = document.createElement('tr');
+            trC.style.borderBottom = '1px solid #f1f5f9';
+            trC.style.background = '#fafafa';
+            trC.innerHTML = `<td></td><td colspan="2" style="padding:2px 14px 6px">
+              <input id="dupl-custom-${f.k}" type="${f.type==='num'?'number':'text'}" ${la2}
+                placeholder="✏️ Oppure scrivi valore personalizzato…"
+                style="width:100%;border:1px solid #e2e8f0;border-radius:6px;padding:3px 9px;font-size:11px;font-family:inherit;color:#1e293b;background:#fff;outline:none">
+              ${dl2}
+            </td>`;
+            tbody.appendChild(trC);
+          }
+          continue;
         }
         tbody.appendChild(tr);
       }
@@ -7565,6 +7599,9 @@
         const radio = document.querySelector(`input[name="dupl-${f.k}"]:checked`);
         const lato  = radio?.value || 'a';
         payload[f.k] = lato === 'a' ? coppia.a[f.k] : coppia.b[f.k];
+        // Override personalizzato
+        const custEl = document.getElementById(`dupl-custom-${f.k}`);
+        if (custEl) { const cv = custEl.value.trim(); if (cv) payload[f.k] = f.type === 'num' ? parseFloat(cv) : cv; }
       }
       // Usa il nome editabile se compilato
       const nomeCustom = (document.getElementById('dupl-desc-custom')?.value||'').trim().toUpperCase();
