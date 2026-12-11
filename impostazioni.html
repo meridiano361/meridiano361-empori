@@ -6279,6 +6279,15 @@
       const prods = _unificaSelProdotti;
       const cols  = ['A','B','C'].slice(0, prods.length);
 
+      // Popola datalist se non ancora fatto (es. senza aver cercato duplicati)
+      if (!_duplCategorie.length && _prodUnificati.length) {
+        _duplCategorie = [...new Set(_prodUnificati.map(p=>p.category).filter(Boolean))].sort();
+        _duplSettori   = [...new Set(_prodUnificati.map(p=>p.settore).filter(Boolean))].sort();
+        _duplUnita     = [...new Set(_prodUnificati.map(p=>p.unita).filter(Boolean))].map(u=>u.toLowerCase()).sort();
+        ['g','kg','mg','ml','l','cl','dl','pz','conf','bst','fz','sacch','cps','bustina','tab'].forEach(u => { if (!_duplUnita.includes(u)) _duplUnita.push(u); });
+        _duplUnita.sort();
+      }
+
       // Intestazione nome
       const nomeDefault = prods[0].descrizione || '';
       document.getElementById('unifica-sel-nome').value = nomeDefault;
@@ -6297,40 +6306,58 @@
         return `<span style="color:#1e293b">${String(v)}</span>`;
       };
 
-      const accColors = ['#1d4ed8','#15803d','#7c3aed'];
+      const accColors   = ['#1d4ed8','#15803d','#7c3aed'];
+      const bgAccColors = ['#eff6ff','#f0fdf4','#f5f3ff'];
+
+      const listFor = k => k==='category'?'usel-dl-cat':k==='settore'?'usel-dl-sett':k==='unita'?'usel-dl-unita':'';
+      const dlFor   = k => {
+        if (k==='category') return `<datalist id="usel-dl-cat">${(_duplCategorie||[]).map(c=>`<option value="${c}">`).join('')}</datalist>`;
+        if (k==='settore')  return `<datalist id="usel-dl-sett">${(_duplSettori||[]).map(s=>`<option value="${s}">`).join('')}</datalist>`;
+        if (k==='unita')    return `<datalist id="usel-dl-unita">${(_duplUnita||[]).map(u=>`<option value="${u}">`).join('')}</datalist>`;
+        return '';
+      };
 
       for (const f of DUPL_FIELDS) {
         const vals = prods.map(p => p[f.k]);
-        const allSame = vals.every(v => String(v??'') === String(vals[0]??''));
+        const allSame  = vals.every(v => String(v??'') === String(vals[0]??''));
         const allEmpty = vals.every(v => v == null || v === '');
 
         if (allSame && !allEmpty) {
-          html += `<tr style="border-bottom:1px solid #f1f5f9">
+          // Identici non-vuoti: mostra valore + icona matita per sovrascrivere
+          const dl = (f.type==='text'||f.type==='num') ? dlFor(f.k) : '';
+          const la = (f.type==='text'||f.type==='num') ? (listFor(f.k) ? `list="${listFor(f.k)}"` : '') : '';
+          html += `<tr id="usel-row-${f.k}" style="border-bottom:1px solid #f1f5f9">
             <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
-            <td colspan="${cols.length}" style="padding:6px 12px;color:#1e293b">${fmtV(vals[0],f.type)} <span style="font-size:10px;color:#94a3b8">(identici)</span></td>
+            <td colspan="${cols.length}" style="padding:6px 12px">
+              <div id="usel-same-view-${f.k}" style="display:flex;align-items:center;gap:8px">
+                ${fmtV(vals[0],f.type)} <span style="font-size:10px;color:#94a3b8">(identici)</span>
+                ${(f.type==='text'||f.type==='num')?`<button onclick="_uselModifica('${f.k}','${String(vals[0]).replace(/'/g,"\\'")}')" style="border:none;background:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0 2px" title="Modifica">✏️</button>`:''}
+              </div>
+              <div id="usel-same-edit-${f.k}" style="display:none">
+                <input id="usel-fill-${f.k}" type="${f.type==='num'?'number':'text'}" ${la} value="${String(vals[0]??'').replace(/"/g,'&quot;')}"
+                  style="width:100%;border:1.5px solid #fcd34d;border-radius:7px;padding:4px 9px;font-size:12px;font-family:inherit;color:#1e293b;background:#fffbeb;outline:none">
+                ${dl}
+              </div>
+            </td>
           </tr>`;
         } else if (allEmpty && (f.type === 'text' || f.type === 'num')) {
-          let listAttr = '';
-          let dlHtml   = '';
-          if (f.k === 'category') { listAttr='list="usel-dl-cat"'; dlHtml=`<datalist id="usel-dl-cat">${(_duplCategorie||[]).map(c=>`<option value="${c}">`).join('')}</datalist>`; }
-          else if (f.k === 'settore') { listAttr='list="usel-dl-sett"'; dlHtml=`<datalist id="usel-dl-sett">${(_duplSettori||[]).map(s=>`<option value="${s}">`).join('')}</datalist>`; }
-          else if (f.k === 'unita') { listAttr='list="usel-dl-unita"'; dlHtml=`<datalist id="usel-dl-unita">${(_duplUnita||[]).map(u=>`<option value="${u}">`).join('')}</datalist>`; }
+          const la = listFor(f.k) ? `list="${listFor(f.k)}"` : '';
           html += `<tr style="border-bottom:1px solid #f1f5f9;background:#fafafa">
             <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
             <td colspan="${cols.length}" style="padding:5px 12px">
-              <input id="usel-fill-${f.k}" type="${f.type==='num'?'number':'text'}" ${listAttr}
+              <input id="usel-fill-${f.k}" type="${f.type==='num'?'number':'text'}" ${la}
                 placeholder="✏️ Scrivi ${f.label.toLowerCase()}…"
                 style="width:100%;border:1.5px solid #e2e8f0;border-radius:7px;padding:4px 9px;font-size:12px;font-family:inherit;color:#1e293b;background:#fff;outline:none">
-              ${dlHtml}
+              ${dlFor(f.k)}
             </td>
           </tr>`;
         } else {
-          // Scegli default: primo valore non-null/non-false
+          // Non identici: radio button per ogni prodotto
           let defIdx = vals.findIndex(v => v != null && v !== '');
           if (defIdx < 0) defIdx = 0;
           html += `<tr style="border-bottom:1px solid #f1f5f9">
             <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
-            ${vals.map((v,i) => `<td style="padding:6px 12px;cursor:pointer;background:${i===defIdx?'#eff6ff':''}" id="usel-cell-${f.k}-${i}" onclick="_uselSel('${f.k}',${i})">
+            ${vals.map((v,i) => `<td style="padding:6px 12px;cursor:pointer;background:${i===defIdx?bgAccColors[i]:''}" id="usel-cell-${f.k}-${i}" onclick="_uselSel('${f.k}',${i})">
               <label style="display:flex;align-items:center;gap:7px;cursor:pointer">
                 <input type="radio" name="usel-${f.k}" value="${i}" ${i===defIdx?'checked':''} onchange="_uselSel('${f.k}',${i})" style="accent-color:${accColors[i]}">
                 ${fmtV(v,f.type)}
@@ -6341,6 +6368,16 @@
       }
       html += '</tbody>';
       tbl.innerHTML = html;
+
+      // Aggiorna nome quando cambia radio Descrizione
+      tbl.querySelectorAll('input[name="usel-descrizione"]').forEach(r => {
+        r.addEventListener('change', () => {
+          const idx = parseInt(r.value);
+          const inp = document.getElementById('unifica-sel-nome');
+          if (inp) inp.value = (_unificaSelProdotti[idx]?.descrizione || '').toUpperCase();
+        });
+      });
+
       document.getElementById('unifica-sel-overlay').style.display = '';
     }
 
@@ -6355,6 +6392,12 @@
       });
     }
 
+    function _uselModifica(campo, valAttuale) {
+      document.getElementById(`usel-same-view-${campo}`)?.style.setProperty('display','none');
+      const editDiv = document.getElementById(`usel-same-edit-${campo}`);
+      if (editDiv) { editDiv.style.display=''; const inp = editDiv.querySelector('input'); if (inp) { inp.value = valAttuale; inp.focus(); } }
+    }
+
     async function eseguiUnificaSelezionati() {
       const prods = _unificaSelProdotti;
       if (prods.length < 2) return;
@@ -6366,7 +6409,18 @@
         const vals = prods.map(p => p[f.k]);
         const allSame = vals.every(v => String(v??'') === String(vals[0]??''));
         const allEmpty = vals.every(v => v == null || v === '');
-        if (allSame) { payload[f.k] = vals[0]; continue; }
+        if (allSame) {
+          // Controlla se l'utente ha aperto l'edit per sovrascrivere
+          const editDiv = document.getElementById(`usel-same-edit-${f.k}`);
+          if (editDiv && editDiv.style.display !== 'none') {
+            const inp = editDiv.querySelector('input');
+            const v = inp?.value?.trim();
+            payload[f.k] = v ? (f.type === 'num' ? parseFloat(v) : v) : vals[0];
+          } else {
+            payload[f.k] = vals[0];
+          }
+          continue;
+        }
         if (allEmpty) {
           const fillEl = document.getElementById(`usel-fill-${f.k}`);
           const v = fillEl?.value?.trim();
