@@ -1495,6 +1495,20 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
                   <span id="dupl-progr-msg" style="font-size:12px;color:#64748b;margin-left:12px"></span>
                 </div>
 
+                <!-- Filtri ricerca coppie -->
+                <div id="dupl-filtro" style="display:none;margin-bottom:14px;padding:12px 14px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px">
+                  <div style="font-size:11px;font-weight:700;color:#94a3b8;margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em">Filtra le coppie trovate</div>
+                  <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+                    <input id="dupl-f-nome" placeholder="🔍 Nome / descrizione…" oninput="_duplFiltra()" style="flex:1;min-width:140px;border:1.5px solid #e2e8f0;border-radius:7px;padding:6px 10px;font-size:12px;font-family:inherit;background:#fff">
+                    <input id="dupl-f-codice" placeholder="Codice…" oninput="_duplFiltra()" style="width:120px;border:1.5px solid #e2e8f0;border-radius:7px;padding:6px 10px;font-size:12px;font-family:inherit;background:#fff">
+                    <input id="dupl-f-barcode" placeholder="Barcode…" oninput="_duplFiltra()" style="width:120px;border:1.5px solid #e2e8f0;border-radius:7px;padding:6px 10px;font-size:12px;font-family:inherit;background:#fff">
+                    <select id="dupl-f-settore" onchange="_duplFiltra()" style="border:1.5px solid #e2e8f0;border-radius:7px;padding:6px 10px;font-size:12px;font-family:inherit;background:#fff;max-width:160px"><option value="">Tutti i settori</option></select>
+                    <select id="dupl-f-cat" onchange="_duplFiltra()" style="border:1.5px solid #e2e8f0;border-radius:7px;padding:6px 10px;font-size:12px;font-family:inherit;background:#fff;max-width:180px"><option value="">Tutte le categorie</option></select>
+                    <button onclick="_duplFiltraReset()" style="background:#fff;color:#64748b;border:1.5px solid #e2e8f0;border-radius:7px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">✕ Reset</button>
+                    <span id="dupl-f-count" style="font-size:12px;color:#64748b;white-space:nowrap"></span>
+                  </div>
+                </div>
+
                 <!-- Intestazione navigazione -->
                 <div id="dupl-nav" style="display:none;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
                   <span id="dupl-nav-label" style="font-size:13px;font-weight:700;color:#1e293b"></span>
@@ -6915,9 +6929,10 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
     }
 
     // ── DUPLICATI CATALOGO ────────────────────────────────────────────────────
-    let _duplCoppie = [];
-    let _duplIdx    = 0;
-    const _duplSkip = new Set();
+    let _duplCoppie    = [];
+    let _duplCoppieAll = []; // tutte le coppie trovate, senza filtri
+    let _duplIdx       = 0;
+    const _duplSkip    = new Set();
 
     const DUPL_FIELDS = [
       { k:'descrizione',              label:'Descrizione',     type:'text' },
@@ -7065,11 +7080,26 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
       try { JSON.parse(localStorage.getItem('dupl_distinti')||'[]').forEach(k => _duplSkip.add(k)); } catch(e) {}
 
       // Rimuovi coppie già saltate e ordina per score desc
-      _duplCoppie = coppie.filter(c => !_duplSkip.has(`${c.a.id}-${c.b.id}`))
-                          .sort((a,b) => b.score - a.score);
+      _duplCoppieAll = coppie.filter(c => !_duplSkip.has(`${c.a.id}-${c.b.id}`))
+                             .sort((a,b) => b.score - a.score);
+      _duplCoppie = [..._duplCoppieAll];
       _duplIdx = 0;
       btn.disabled = false;
       msg.textContent = `${_duplCoppie.length} coppie potenzialmente duplicate trovate.`;
+
+      // Popola dropdowns filtro
+      const settoriSet = new Set(), catSet = new Set();
+      for (const c of _duplCoppieAll) {
+        [c.a, c.b].forEach(p => {
+          if (p.settore) settoriSet.add(p.settore);
+          if (p.category) catSet.add(p.category);
+        });
+      }
+      const fSett = document.getElementById('dupl-f-settore');
+      const fCat  = document.getElementById('dupl-f-cat');
+      fSett.innerHTML = '<option value="">Tutti i settori</option>' + [...settoriSet].sort().map(s=>`<option value="${s}">${s}</option>`).join('');
+      fCat.innerHTML  = '<option value="">Tutte le categorie</option>' + [...catSet].sort().map(s=>`<option value="${s}">${s}</option>`).join('');
+      document.getElementById('dupl-filtro').style.display = '';
       _duplMostra();
     }
 
@@ -7087,7 +7117,9 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
       }
 
       const coppia = _duplCoppie[_duplIdx];
-      document.getElementById('dupl-nav-label').textContent = `Coppia ${_duplIdx+1} di ${_duplCoppie.length}`;
+      const totLabel = _duplCoppie.length < _duplCoppieAll.length
+        ? `${_duplCoppie.length} filtrate / ${_duplCoppieAll.length}` : `${_duplCoppie.length}`;
+      document.getElementById('dupl-nav-label').textContent = `Coppia ${_duplIdx+1} di ${totLabel}`;
       document.getElementById('dupl-match-reason').textContent = `Motivo: ${coppia.motivo}`;
       document.getElementById('dupl-th-a').textContent = `A — ${(coppia.a.descrizione||'').substring(0,30)}`;
       document.getElementById('dupl-th-b').textContent = `B — ${(coppia.b.descrizione||'').substring(0,30)}`;
@@ -7196,6 +7228,41 @@ create policy "auth write"   on prodotti_catalogo for all using (auth.role() = '
       } catch(e) {}
       _duplIdx++;
       _duplMostra();
+    }
+
+    function _duplFiltra() {
+      const qNome    = (document.getElementById('dupl-f-nome')?.value||'').toUpperCase().trim();
+      const qCodice  = (document.getElementById('dupl-f-codice')?.value||'').toUpperCase().trim();
+      const qBarcode = (document.getElementById('dupl-f-barcode')?.value||'').toUpperCase().trim();
+      const qSett    = document.getElementById('dupl-f-settore')?.value||'';
+      const qCat     = document.getElementById('dupl-f-cat')?.value||'';
+
+      _duplCoppie = _duplCoppieAll.filter(c => {
+        const ab = [c.a, c.b];
+        if (qNome    && !ab.some(p => (p.descrizione||'').toUpperCase().includes(qNome)))    return false;
+        if (qCodice  && !ab.some(p => (p.codice||'').toUpperCase().includes(qCodice)))       return false;
+        if (qBarcode && !ab.some(p => (p.barcode||'').toUpperCase().includes(qBarcode)))     return false;
+        if (qSett    && !ab.some(p => p.settore === qSett))   return false;
+        if (qCat     && !ab.some(p => p.category === qCat))   return false;
+        return true;
+      });
+
+      _duplIdx = 0;
+      const countEl = document.getElementById('dupl-f-count');
+      if (countEl) countEl.textContent = _duplCoppie.length < _duplCoppieAll.length
+        ? `${_duplCoppie.length} di ${_duplCoppieAll.length}`
+        : `${_duplCoppieAll.length} coppie`;
+      _duplMostra();
+    }
+
+    function _duplFiltraReset() {
+      ['dupl-f-nome','dupl-f-codice','dupl-f-barcode'].forEach(id => {
+        const el = document.getElementById(id); if (el) el.value = '';
+      });
+      ['dupl-f-settore','dupl-f-cat'].forEach(id => {
+        const el = document.getElementById(id); if (el) el.value = '';
+      });
+      _duplFiltra();
     }
 
     async function duplUnifica() {
