@@ -7112,9 +7112,21 @@
         };
 
         if (same) {
-          tr.innerHTML = `
-            <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
-            <td colspan="2" style="padding:7px 14px;color:#1e293b">${fmtVal(va,f.type)} <span style="font-size:10px;color:#94a3b8;margin-left:6px">(identici)</span></td>`;
+          const isEmpty = (va == null || va === '');
+          if (isEmpty && (f.type === 'text' || f.type === 'num')) {
+            tr.style.background = '#fafafa';
+            tr.innerHTML = `
+              <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
+              <td colspan="2" style="padding:6px 14px">
+                <input id="dupl-fill-${f.k}" type="${f.type==='num'?'number':'text'}"
+                  placeholder="✏️ Scrivi ${f.label.toLowerCase()}…"
+                  style="width:100%;border:1.5px solid #e2e8f0;border-radius:7px;padding:5px 10px;font-size:12px;font-family:inherit;color:#1e293b;background:#fff;outline:none">
+              </td>`;
+          } else {
+            tr.innerHTML = `
+              <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
+              <td colspan="2" style="padding:7px 14px;color:#1e293b">${fmtVal(va,f.type)} <span style="font-size:10px;color:#94a3b8;margin-left:6px">(identici)</span></td>`;
+          }
         } else {
           tr.innerHTML = `
             <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
@@ -7248,6 +7260,15 @@
       // Usa il nome editabile se compilato
       const nomeCustom = (document.getElementById('dupl-desc-custom')?.value||'').trim().toUpperCase();
       if (nomeCustom) payload.descrizione = nomeCustom;
+
+      // Leggi i campi vuoti compilati manualmente
+      for (const f of DUPL_FIELDS) {
+        const fillEl = document.getElementById(`dupl-fill-${f.k}`);
+        if (!fillEl) continue;
+        const v = fillEl.value.trim();
+        if (!v) continue;
+        payload[f.k] = f.type === 'num' ? parseFloat(v) : v;
+      }
 
       // Quale prodotto tenere? A come default (più completo)
       const mantieni = coppia.a.id;
