@@ -6323,23 +6323,36 @@
         const allEmpty = vals.every(v => v == null || v === '');
 
         if (allSame && !allEmpty) {
-          // Identici non-vuoti: mostra valore + icona matita per sovrascrivere
-          const dl = (f.type==='text'||f.type==='num') ? dlFor(f.k) : '';
-          const la = (f.type==='text'||f.type==='num') ? (listFor(f.k) ? `list="${listFor(f.k)}"` : '') : '';
-          html += `<tr id="usel-row-${f.k}" style="border-bottom:1px solid #f1f5f9">
-            <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
-            <td colspan="${cols.length}" style="padding:6px 12px">
-              <div id="usel-same-view-${f.k}" style="display:flex;align-items:center;gap:8px">
-                ${fmtV(vals[0],f.type)} <span style="font-size:10px;color:#94a3b8">(identici)</span>
-                ${(f.type==='text'||f.type==='num')?`<button onclick="_uselModifica('${f.k}','${String(vals[0]).replace(/'/g,"\\'")}')" style="border:none;background:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0 2px" title="Modifica">✏️</button>`:''}
-              </div>
-              <div id="usel-same-edit-${f.k}" style="display:none">
-                <input id="usel-fill-${f.k}" type="${f.type==='num'?'number':'text'}" ${la} value="${String(vals[0]??'').replace(/"/g,'&quot;')}"
-                  style="width:100%;border:1.5px solid #fcd34d;border-radius:7px;padding:4px 9px;font-size:12px;font-family:inherit;color:#1e293b;background:#fffbeb;outline:none">
-                ${dl}
-              </div>
-            </td>
-          </tr>`;
+          if (f.type === 'bool') {
+            // Bool identici: checkbox toggle diretto
+            html += `<tr style="border-bottom:1px solid #f1f5f9">
+              <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
+              <td colspan="${cols.length}" style="padding:6px 12px">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                  <input type="checkbox" id="usel-bool-${f.k}" ${vals[0]?'checked':''} style="width:15px;height:15px;cursor:pointer;accent-color:#B45050">
+                  <span style="color:#64748b;font-size:12px">${vals[0]?'✓ Sì':'✗ No'} <span style="color:#94a3b8;font-size:10px">(identici — modifica se vuoi)</span></span>
+                </label>
+              </td>
+            </tr>`;
+          } else {
+            // Text/num identici: matita per sovrascrivere
+            const dl = dlFor(f.k);
+            const la = listFor(f.k) ? `list="${listFor(f.k)}"` : '';
+            html += `<tr id="usel-row-${f.k}" style="border-bottom:1px solid #f1f5f9">
+              <td style="padding:6px 12px;font-weight:600;color:#64748b">${f.label}</td>
+              <td colspan="${cols.length}" style="padding:6px 12px">
+                <div id="usel-same-view-${f.k}" style="display:flex;align-items:center;gap:8px">
+                  ${fmtV(vals[0],f.type)} <span style="font-size:10px;color:#94a3b8">(identici)</span>
+                  <button onclick="_uselModifica('${f.k}','${String(vals[0]).replace(/'/g,"\\'")}')" style="border:none;background:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0 2px" title="Modifica">✏️</button>
+                </div>
+                <div id="usel-same-edit-${f.k}" style="display:none">
+                  <input id="usel-fill-${f.k}" type="${f.type==='num'?'number':'text'}" ${la} value="${String(vals[0]??'').replace(/"/g,'&quot;')}"
+                    style="width:100%;border:1.5px solid #fcd34d;border-radius:7px;padding:4px 9px;font-size:12px;font-family:inherit;color:#1e293b;background:#fffbeb;outline:none">
+                  ${dl}
+                </div>
+              </td>
+            </tr>`;
+          }
         } else if (allEmpty && (f.type === 'text' || f.type === 'num')) {
           const la = listFor(f.k) ? `list="${listFor(f.k)}"` : '';
           html += `<tr style="border-bottom:1px solid #f1f5f9;background:#fafafa">
@@ -6410,14 +6423,18 @@
         const allSame = vals.every(v => String(v??'') === String(vals[0]??''));
         const allEmpty = vals.every(v => v == null || v === '');
         if (allSame) {
-          // Controlla se l'utente ha aperto l'edit per sovrascrivere
-          const editDiv = document.getElementById(`usel-same-edit-${f.k}`);
-          if (editDiv && editDiv.style.display !== 'none') {
-            const inp = editDiv.querySelector('input');
-            const v = inp?.value?.trim();
-            payload[f.k] = v ? (f.type === 'num' ? parseFloat(v) : v) : vals[0];
+          if (f.type === 'bool') {
+            const cb = document.getElementById(`usel-bool-${f.k}`);
+            payload[f.k] = cb ? cb.checked : vals[0];
           } else {
-            payload[f.k] = vals[0];
+            const editDiv = document.getElementById(`usel-same-edit-${f.k}`);
+            if (editDiv && editDiv.style.display !== 'none') {
+              const inp = editDiv.querySelector('input');
+              const v = inp?.value?.trim();
+              payload[f.k] = v ? (f.type === 'num' ? parseFloat(v) : v) : vals[0];
+            } else {
+              payload[f.k] = vals[0];
+            }
           }
           continue;
         }
@@ -7359,6 +7376,16 @@
                   style="width:100%;border:1.5px solid #e2e8f0;border-radius:7px;padding:5px 10px;font-size:12px;font-family:inherit;color:#1e293b;background:#fff;outline:none">
                 ${extraDl}
               </td>`;
+          } else if (f.type === 'bool') {
+            // Bool identici: checkbox toggle
+            tr.innerHTML = `
+              <td style="padding:7px 14px;font-weight:600;color:#64748b;white-space:nowrap">${f.label}</td>
+              <td colspan="2" style="padding:7px 14px">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                  <input type="checkbox" id="dupl-bool-${f.k}" ${va?'checked':''} style="width:15px;height:15px;cursor:pointer;accent-color:#B45050">
+                  <span style="color:#64748b;font-size:12px">${va?'✓ Sì':'✗ No'} <span style="color:#94a3b8;font-size:10px">(identici — modifica se vuoi)</span></span>
+                </label>
+              </td>`;
           } else {
             const canEdit = f.type === 'text' || f.type === 'num';
             let listAttr2 = '', extraDl2 = '';
@@ -7510,7 +7537,15 @@
       const payload = {};
       for (const f of DUPL_FIELDS) {
         const same = String(coppia.a[f.k]??'') === String(coppia.b[f.k]??'');
-        if (same) { payload[f.k] = coppia.a[f.k]; continue; }
+        if (same) {
+          if (f.type === 'bool') {
+            const cb = document.getElementById(`dupl-bool-${f.k}`);
+            payload[f.k] = cb ? cb.checked : coppia.a[f.k];
+          } else {
+            payload[f.k] = coppia.a[f.k];
+          }
+          continue;
+        }
         const radio = document.querySelector(`input[name="dupl-${f.k}"]:checked`);
         const lato  = radio?.value || 'a';
         payload[f.k] = lato === 'a' ? coppia.a[f.k] : coppia.b[f.k];
