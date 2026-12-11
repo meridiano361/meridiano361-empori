@@ -7193,17 +7193,22 @@
         .replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
     }
 
+    // Stemming leggero: rimuove la vocale finale per token > 4 char
+    // es: CAFFE→CAFF, ETIOPIA→ETIOPI, NATURALE→NATURAL
+    function _duplStem(w) {
+      return (w.length > 4 && 'AEIOU'.includes(w[w.length - 1])) ? w.slice(0, -1) : w;
+    }
+
     function _duplSim(a, b) {
       const na = _duplNorm(a), nb = _duplNorm(b);
       if (!na || !nb) return 0;
       if (na === nb) return 1;
-      // Filtra token di 1 char (cifre isolate, lettere solitarie) per ridurre rumore
-      const tok = s => new Set(s.split(' ').filter(w => w.length > 1));
+      const tok = s => new Set(s.split(' ').filter(w => w.length > 1).map(_duplStem));
       const wa = tok(na), wb = tok(nb);
       if (!wa.size || !wb.size) return 0;
       const inter = [...wa].filter(w => wb.has(w)).length;
       const jaccard   = inter / (wa.size + wb.size - inter);
-      const contain   = inter / Math.min(wa.size, wb.size); // cattura sottoinsiemi
+      const contain   = inter / Math.min(wa.size, wb.size);
       return Math.max(jaccard, contain);
     }
 
@@ -7263,9 +7268,9 @@
       }
 
       // 2. Match per descrizione simile
-      // Blocco su prima parola significativa (>2 chars) O prime due parole
-      const _duplFw  = p => _duplNorm(p.descrizione||'').split(' ').find(w => w.length > 2) || '';
-      const _duplFw2 = p => { const t = _duplNorm(p.descrizione||'').split(' ').filter(w=>w.length>2); return t.slice(0,2).join(' '); };
+      // Blocco su prima parola significativa (stemmed) O prime due parole (stemmed)
+      const _duplFw  = p => { const w = _duplNorm(p.descrizione||'').split(' ').find(w => w.length > 2); return w ? _duplStem(w) : ''; };
+      const _duplFw2 = p => { const t = _duplNorm(p.descrizione||'').split(' ').filter(w=>w.length>2).map(_duplStem); return t.slice(0,2).join(' '); };
 
       const addGroup = (byMap, key, p) => { if (!byMap[key]) byMap[key]=[]; byMap[key].push(p); };
       const byFirstWord = {}, byFirstTwo = {};
