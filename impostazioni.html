@@ -7405,6 +7405,48 @@
         }
       }
 
+      // 4. Inverted index su ogni token significativo (cattura coppie con parola chiave condivisa
+      //    ovunque nella descrizione, non solo nella prima parola)
+      msg.textContent = 'Analisi token…';
+      const invertIdx = {};
+      for (const p of tutti) {
+        const toks = [...new Set(_duplNorm(p.descrizione||'').split(' ').filter(w=>w.length>3).map(_duplStem))];
+        for (const t of toks) {
+          if (!invertIdx[t]) invertIdx[t] = [];
+          invertIdx[t].push(p);
+        }
+      }
+      for (const gruppo of Object.values(invertIdx)) {
+        if (gruppo.length < 2 || gruppo.length > 60) continue; // skip token troppo raro o troppo comune
+        checkGruppo(gruppo);
+      }
+
+      // 5. Stesso prezzo + stesso fornitore → potenziali varianti dello stesso prodotto
+      msg.textContent = 'Analisi prezzo+fornitore…';
+      const byPF = {};
+      for (const p of tutti) {
+        if (p.prezzo == null || !p.fornitore) continue;
+        const k = `${Math.round(Number(p.prezzo)*100)}_${(p.fornitore||'').toLowerCase().trim()}`;
+        if (!byPF[k]) byPF[k] = [];
+        byPF[k].push(p);
+      }
+      for (const gruppo of Object.values(byPF)) {
+        if (gruppo.length < 2 || gruppo.length > 30) continue;
+        for (let i=0; i<gruppo.length-1; i++) {
+          for (let j=i+1; j<gruppo.length; j++) {
+            const key = `${gruppo[i].id}-${gruppo[j].id}`;
+            if (viste.has(key)) continue;
+            const s = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
+            if (s >= 0.25) {
+              viste.add(key);
+              coppie.push({ a:gruppo[i], b:gruppo[j],
+                motivo:`Stesso prezzo (€${Number(gruppo[i].prezzo).toFixed(2)}) + fornitore${s>=0.5?' + descrizione simile ('+Math.round(s*100)+'%)':''}`,
+                score: 0.6 + s*0.4 });
+            }
+          }
+        }
+      }
+
       // Carica i "prodotti distinti" memorizzati e aggiungili allo skip
       try { JSON.parse(localStorage.getItem('dupl_distinti')||'[]').forEach(k => _duplSkip.add(k)); } catch(e) {}
 
