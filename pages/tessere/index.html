@@ -6496,25 +6496,17 @@ function aggiornaPreviewSpesa() {
     : `Servono almeno €${et} per guadagnare 1 timbro`;
 }
 
-async function salvaSpesa() {
+function salvaSpesa() {
   if (!_digSpesaTesseraId) return;
   const importo = parseFloat(document.getElementById('spesa-importo').value);
   if (!importo || importo <= 0) { alert('Inserisci un importo valido'); return; }
 
   const btn = document.getElementById('btn-salva-spesa');
+  if (btn.disabled) return; // anti-doppio-click
   btn.disabled = true;
   btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
 
-  // Safety timer: se dopo 15s il server non risponde, sblocca il bottone
-  const _safetyTimer = setTimeout(() => {
-    if (btn.disabled) {
-      btn.disabled = false;
-      btn.innerHTML = '<i class="fas fa-check"></i> Registra';
-      alert('Connessione lenta. Riprova.');
-    }
-  }, 15000);
-
-  // Tutti i dati sono in cache → calcola tutto sync, apri WA direttamente nel contesto click
+  // Calcolo sync da cache locale (nessuna attesa DB)
   const tMap = new Map(allTessere.map(x => [x.id, x]));
   const cMap = new Map(allClienti.map(x => [x.id, x]));
   const t = tMap.get(_digSpesaTesseraId);
@@ -6535,79 +6527,79 @@ async function salvaSpesa() {
     saldoSconto   += scontoGenerato;
   }
 
-  const cartaUrl = t.slug
-    ? `${location.origin}/tessera/${t.slug}`
-    : `${location.origin}/pages/tessere/carta.html?t=${t.token || ''}`;
+  const cartaUrl  = t.slug ? `${location.origin}/tessera/${t.slug}` : `${location.origin}/pages/tessere/carta.html?t=${t.token || ''}`;
   const _salvaUrl = `${location.origin}/salva-tessera`;
-  const _waMsg = _buildRegSpesaMsg({
-    nome: c?.nome || '',
-    importo: importo.toFixed(2),
-    timbriNuovi,
-    timbriAttuali,
-    scontoGenerato,
-    cartaUrl,
-    salvaUrl: _salvaUrl,
-  });
+  const _waMsg    = _buildRegSpesaMsg({ nome: c?.nome || '', importo: importo.toFixed(2), timbriNuovi, timbriAttuali, scontoGenerato, cartaUrl, salvaUrl: _salvaUrl });
+
+  // Apri WA nel contesto del click (sync, prima di qualsiasi await)
   const waWin = (tel && t?.token) ? window.open(_waUrl(tel, _waMsg), '_blank') : null;
 
-  try {
-    // movimenti_tessera: inserimento opzionale (non blocca se la tabella non è configurata)
-    const dataSpesa = document.getElementById('spesa-data')?.value;
-    const created_at = dataSpesa ? new Date(dataSpesa + 'T12:00:00').toISOString() : new Date().toISOString();
-    await _sb.from('movimenti_tessera').insert({
-      tessera_id:      _digSpesaTesseraId,
-      importo,
-      timbri_aggiunti: timbriNuovi,
-      sconto_generato: scontoGenerato,
-      operatore:       _user?.nome || '',
-      created_at,
-    }).then(({ error }) => { if (error) console.warn('[movimenti_tessera]', error.message); });
-
-    const { error: errUpd } = await _sb.from('tessere').update({
-      timbri_attuali: timbriAttuali,
-      totale_spesa:   (t.totale_spesa || 0) + importo,
-      saldo_sconto:   saldoSconto
-    }).eq('id', _digSpesaTesseraId);
-    if (errUpd) throw new Error('Errore tessera: ' + errUpd.message);
-
-    // Aggiorna cache locale
-    const idx = allTessere.findIndex(x => x.id === _digSpesaTesseraId);
-    if (idx >= 0) {
-      allTessere[idx] = { ...allTessere[idx], timbri_attuali: timbriAttuali, totale_spesa: (t.totale_spesa||0)+importo, saldo_sconto: saldoSconto };
-    }
-    _updateHomeStats();
-
-    const resultText = scontoGenerato > 0
-      ? `🎉 +${timbriNuovi} timbr${timbriNuovi>1?'i':'o'} · Tessera completa! €${scontoGenerato} di sconto disponibile`
-      : `✓ +${timbriNuovi} timbr${timbriNuovi>1?'i':'o'}`;
-    document.getElementById('wa-result-text').textContent = resultText;
-    const timbrDisplay = Math.min(timbriAttuali, DIG_TIMBRI_MAX);
-    document.getElementById('wa-result-sub').textContent =
-      `Timbri: ${timbrDisplay}/${DIG_TIMBRI_MAX}${waWin ? ' · WhatsApp aperto' : ''}${scontoGenerato > 0 ? ' · Avvia ciclo successivo dalla tessera' : ''}`;
-    document.getElementById('wa-link-btn').style.display = 'none';
-
-    clearTimeout(_safetyTimer);
-    document.getElementById('wa-success-box').classList.add('show');
-    btn.style.display = 'none';
-
-    // Se il ciclo è completato, chiedi subito se il cliente usa lo sconto ora
-    if (scontoGenerato > 0) {
-      const pagaOra = Math.max(0, importo - scontoGenerato);
-      _scontoSubitoData = { tesseraId: _digSpesaTesseraId, saldo: scontoGenerato, clienteId: t.cliente_id };
-      document.getElementById('sconto-subito-amount').textContent = scontoGenerato.toFixed(0);
-      document.getElementById('sconto-subito-paga').textContent    = `€${pagaOra.toFixed(2)}`;
-      document.getElementById('sconto-subito-paga-btn').textContent = pagaOra.toFixed(2);
-      document.getElementById('sconto-subito-box').style.display   = '';
-    }
-
-    renderDigitale();
-  } catch(e) {
-    clearTimeout(_safetyTimer);
-    if (waWin) waWin.close();
-    alert('Errore: ' + e.message);
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fas fa-check"></i> Registra';
+  // ── OPTIMISTIC UPDATE: aggiorna cache e UI immediatamente, senza aspettare DB ──
+  const idx  = allTessere.findIndex(x => x.id === _digSpesaTesseraId);
+  const snap = idx >= 0 ? { ...allTessere[idx] } : null; // snapshot per eventuale rollback
+  if (idx >= 0) {
+    allTessere[idx] = { ...allTessere[idx], timbri_attuali: timbriAttuali, totale_spesa: (t.totale_spesa||0)+importo, saldo_sconto: saldoSconto };
   }
+  _updateHomeStats();
+
+  // Mostra successo istantaneamente
+  const resultText = scontoGenerato > 0
+    ? `🎉 +${timbriNuovi} timbr${timbriNuovi>1?'i':'o'} · Tessera completa! €${scontoGenerato} di sconto disponibile`
+    : `✓ +${timbriNuovi} timbr${timbriNuovi>1?'i':'o'}`;
+  document.getElementById('wa-result-text').textContent = resultText;
+  document.getElementById('wa-result-sub').textContent =
+    `Timbri: ${Math.min(timbriAttuali, DIG_TIMBRI_MAX)}/${DIG_TIMBRI_MAX}${waWin ? ' · WhatsApp aperto' : ''}${scontoGenerato > 0 ? ' · Avvia ciclo successivo dalla tessera' : ''}`;
+  document.getElementById('wa-link-btn').style.display = 'none';
+  document.getElementById('wa-success-box').classList.add('show');
+  btn.style.display = 'none';
+
+  if (scontoGenerato > 0) {
+    const pagaOra = Math.max(0, importo - scontoGenerato);
+    _scontoSubitoData = { tesseraId: _digSpesaTesseraId, saldo: scontoGenerato, clienteId: t.cliente_id };
+    document.getElementById('sconto-subito-amount').textContent = scontoGenerato.toFixed(0);
+    document.getElementById('sconto-subito-paga').textContent    = `€${pagaOra.toFixed(2)}`;
+    document.getElementById('sconto-subito-paga-btn').textContent = pagaOra.toFixed(2);
+    document.getElementById('sconto-subito-box').style.display   = '';
+  }
+
+  renderDigitale();
+
+  // ── Salva DB in background — non blocca la UI ──
+  const dataSpesa  = document.getElementById('spesa-data')?.value;
+  const created_at = dataSpesa ? new Date(dataSpesa + 'T12:00:00').toISOString() : new Date().toISOString();
+
+  // movimenti_tessera: fire-and-forget (non critico)
+  _sb.from('movimenti_tessera').insert({
+    tessera_id: _digSpesaTesseraId, importo, timbri_aggiunti: timbriNuovi,
+    sconto_generato: scontoGenerato, operatore: _user?.nome || '', created_at,
+  }).then(({ error }) => { if (error) console.warn('[movimenti_tessera]', error.message); });
+
+  // tessere.update: critico — rollback + toast se fallisce
+  _sb.from('tessere').update({
+    timbri_attuali: timbriAttuali,
+    totale_spesa:   (t.totale_spesa || 0) + importo,
+    saldo_sconto:   saldoSconto,
+  }).eq('id', _digSpesaTesseraId).then(({ error }) => {
+    if (error) {
+      if (idx >= 0 && snap) allTessere[idx] = snap; // rollback cache
+      _updateHomeStats();
+      _spesaErrToast('Salvataggio non riuscito — riprova: ' + error.message);
+    }
+  });
+}
+
+function _spesaErrToast(msg) {
+  let el = document.getElementById('_spesa-err-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = '_spesa-err-toast';
+    el.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#B45050;color:#fff;padding:12px 24px;border-radius:12px;font-size:14px;font-weight:600;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,.25);max-width:90vw;text-align:center;display:none';
+    document.body.appendChild(el);
+  }
+  el.textContent = '⚠ ' + msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = 'none'; }, 6000);
 }
 </script>
 </body>
