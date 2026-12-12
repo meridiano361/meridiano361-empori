@@ -2467,32 +2467,48 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){_acHide();_acCloseN
 let _acTargetRow=null;
 function _acOpenNewProd(q,row){
   _acTargetRow=row;
-  document.getElementById('acnp-desc').value=q||'';
-  document.getElementById('acnp-codice').value='';
-  document.getElementById('acnp-prezzo').value='';
-  document.getElementById('acnp-fornitore').value='';
-  document.getElementById('acnp-err').textContent='';
-  document.getElementById('acnp-save').textContent='Salva prodotto';
-  document.getElementById('acnp-save').disabled=false;
+  const f=id=>document.getElementById(id);
+  f('acnp-desc').value=q||'';
+  ['acnp-codice','acnp-barcode','acnp-prezzo','acnp-iva','acnp-fornitore','acnp-marchio','acnp-linea','acnp-peso','acnp-unita','acnp-note','acnp-sito'].forEach(x=>{const el=f(x);if(el)el.value='';});
+  ['acnp-bio','acnp-sg','acnp-veg','acnp-cr','acnp-ca','acnp-vi','acnp-re','acnp-mn'].forEach(x=>{const el=f(x);if(el)el.checked=false;});
+  f('acnp-settore').value='';
+  f('acnp-cat').value='';
+  f('acnp-attivo').checked=true;
+  f('acnp-err').textContent='';
+  f('acnp-save').textContent='Salva prodotto';
+  f('acnp-save').disabled=false;
   document.getElementById('ac-new-prod-modal').style.display='flex';
-  setTimeout(()=>document.getElementById('acnp-desc').focus(),50);
+  setTimeout(()=>f('acnp-desc').focus(),50);
 }
 function _acCloseNewProd(){
   document.getElementById('ac-new-prod-modal').style.display='none';
   _acTargetRow=null;
 }
 async function _acSaveNewProd(){
-  const desc=document.getElementById('acnp-desc').value.trim();
-  const codice=document.getElementById('acnp-codice').value.trim()||null;
-  const prezzoRaw=document.getElementById('acnp-prezzo').value.trim();
-  const prezzo=prezzoRaw!==''?parseFloat(prezzoRaw.replace(',','.'))||null:null;
-  const fornitore=document.getElementById('acnp-fornitore').value.trim()||null;
+  const f=id=>(document.getElementById(id)||{});
+  const desc=(f('acnp-desc').value||'').trim();
   const errEl=document.getElementById('acnp-err');
   const btn=document.getElementById('acnp-save');
   if(!desc){errEl.textContent='La descrizione è obbligatoria.';return;}
   btn.disabled=true;btn.textContent='Salvataggio…';errEl.textContent='';
+  const num=s=>{const v=parseFloat((s||'').toString().replace(',','.'));return isNaN(v)?null:v;};
+  const str=id=>(f(id).value||'').trim()||null;
+  const bool=id=>!!(f(id).checked);
+  const payload={
+    descrizione:desc, codice:str('acnp-codice'), barcode:str('acnp-barcode'),
+    prezzo:num(f('acnp-prezzo').value), iva:num(f('acnp-iva').value),
+    fornitore:str('acnp-fornitore'), marchio:str('acnp-marchio'),
+    settore:str('acnp-settore'), category:str('acnp-cat'),
+    linea:str('acnp-linea'), peso:num(f('acnp-peso').value),
+    unita:str('acnp-unita'), bio:bool('acnp-bio'),
+    senza_glutine:bool('acnp-sg'), vegano:bool('acnp-veg'),
+    note:str('acnp-note'), sito_url:str('acnp-sito'),
+    assortment_cremona:bool('acnp-cr'), assortment_casalmaggiore:bool('acnp-ca'),
+    assortment_viadana:bool('acnp-vi'), assortment_reggioemilia:bool('acnp-re'),
+    assortment_mantova:bool('acnp-mn'),
+    active:bool('acnp-attivo'), source_sheet:''
+  };
   try{
-    const payload={descrizione:desc,codice,prezzo,fornitore,active:true,source_sheet:''};
     const {data,error}=await _supabase.from('prodotti_catalogo').insert(payload).select('codice,descrizione,prezzo').single();
     if(error)throw error;
     const prod={c:data.codice||'',n:data.descrizione,p:data.prezzo,src:'prodotti'};
@@ -2510,39 +2526,96 @@ async function _acSaveNewProd(){
     <script src="../../scripts/nav-script.js"></script>
 
 <!-- MODAL ANAGRAFICA NUOVO PRODOTTO -->
-<div id="ac-new-prod-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100000;align-items:center;justify-content:center">
-  <div style="background:#fff;border-radius:20px;padding:28px 24px;width:min(420px,92vw);box-shadow:0 16px 48px rgba(0,0,0,.18)">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
+<div id="ac-new-prod-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100000;overflow-y:auto;padding:20px 12px">
+  <div style="background:#fff;border-radius:20px;padding:24px 20px;width:min(620px,100%);margin:0 auto;box-shadow:0 16px 48px rgba(0,0,0,.18)">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
       <h3 style="font-weight:800;font-size:16px;color:#1e293b;margin:0">Nuovo prodotto al catalogo</h3>
       <button onclick="_acCloseNewProd()" style="background:none;border:none;font-size:20px;color:#94a3b8;cursor:pointer;line-height:1">✕</button>
     </div>
-    <div style="display:flex;flex-direction:column;gap:14px">
-      <div>
-        <label style="font-size:12px;font-weight:700;color:#475569;display:block;margin-bottom:4px">Descrizione *</label>
-        <input id="acnp-desc" type="text" style="width:100%;border:1.5px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:14px;box-sizing:border-box" placeholder="Nome prodotto" autocomplete="off"
-          onkeydown="if(event.key==='Enter')_acSaveNewProd()">
+    <div style="display:flex;flex-direction:column;gap:12px">
+
+      <!-- Riga 1: codice barcode iva prezzo -->
+      <div style="display:grid;grid-template-columns:1fr 1.4fr .6fr .7fr;gap:10px">
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Codice</label><input id="acnp-codice" class="acnp-inp" type="text" placeholder="es. 851"></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Barcode</label><input id="acnp-barcode" class="acnp-inp" type="text" placeholder="es. 8001234567890"></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">IVA (%)</label><input id="acnp-iva" class="acnp-inp" type="number" placeholder="22"></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">PVP (€)</label><input id="acnp-prezzo" class="acnp-inp" type="number" step="0.01" placeholder="0,00"></div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-        <div>
-          <label style="font-size:12px;font-weight:700;color:#475569;display:block;margin-bottom:4px">Codice</label>
-          <input id="acnp-codice" type="text" style="width:100%;border:1.5px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:14px;box-sizing:border-box" placeholder="es. 851" autocomplete="off">
+
+      <!-- Nome -->
+      <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Nome / Descrizione *</label>
+        <input id="acnp-desc" class="acnp-inp" type="text" placeholder="Nome prodotto" autocomplete="off"></div>
+
+      <!-- Fornitore marchio settore categoria -->
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px">
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Fornitore</label><input id="acnp-fornitore" class="acnp-inp" type="text" placeholder="es. Altromercato"></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Marchio</label><input id="acnp-marchio" class="acnp-inp" type="text" placeholder="es. Alce Nero"></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Settore</label>
+          <select id="acnp-settore" class="acnp-inp">
+            <option value="">— nessuno —</option>
+            <option>ALIMENTI E BEVANDE</option><option>BENESSERE PERSONA</option>
+            <option>CASA E REGALO</option><option>MODA</option>
+            <option>SERVIZI</option><option>SUPPORTI MARKETING E COMUNICAZIONE</option>
+            <option>ALTRO</option>
+          </select></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Categoria</label><input id="acnp-cat" class="acnp-inp" type="text" placeholder="es. RISO E ALTRI CEREALI"></div>
+      </div>
+
+      <!-- Linea peso unità -->
+      <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:10px">
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Linea</label><input id="acnp-linea" class="acnp-inp" type="text" placeholder="es. Bio"></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Peso</label><input id="acnp-peso" class="acnp-inp" type="number" step="0.01" placeholder="es. 500"></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Unità misura</label>
+          <input id="acnp-unita" class="acnp-inp" type="text" placeholder="es. g" list="acnp-dl-unita">
+          <datalist id="acnp-dl-unita"><option value="g"><option value="kg"><option value="mg"><option value="ml"><option value="l"><option value="cl"><option value="dl"><option value="pz"><option value="conf"><option value="bst"><option value="fz"><option value="sacch"></datalist>
         </div>
-        <div>
-          <label style="font-size:12px;font-weight:700;color:#475569;display:block;margin-bottom:4px">Prezzo (€)</label>
-          <input id="acnp-prezzo" type="number" step="0.01" min="0" style="width:100%;border:1.5px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:14px;box-sizing:border-box" placeholder="0,00">
+      </div>
+
+      <!-- Attributi -->
+      <div style="display:flex;gap:18px;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input id="acnp-bio" type="checkbox" style="accent-color:#15803d"> BIO</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input id="acnp-sg" type="checkbox" style="accent-color:#d97706"> Senza Glutine</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input id="acnp-veg" type="checkbox" style="accent-color:#16a34a"> Vegano</label>
+      </div>
+
+      <!-- Note sito -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Note</label><input id="acnp-note" class="acnp-inp" type="text" placeholder="Note aggiuntive…"></div>
+        <div><label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:3px">Link sito prodotto</label><input id="acnp-sito" class="acnp-inp" type="text" placeholder="https://…"></div>
+      </div>
+
+      <!-- Assortimento empori -->
+      <div>
+        <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:6px">Assortimento empori</label>
+        <div style="display:flex;gap:16px;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input id="acnp-cr" type="checkbox" style="accent-color:#B45050"> Cremona</label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input id="acnp-ca" type="checkbox" style="accent-color:#B45050"> Casalmaggiore</label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input id="acnp-vi" type="checkbox" style="accent-color:#B45050"> Viadana</label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input id="acnp-re" type="checkbox" style="accent-color:#B45050"> Reggio Emilia</label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input id="acnp-mn" type="checkbox" style="accent-color:#B45050"> Mantova</label>
         </div>
       </div>
-      <div>
-        <label style="font-size:12px;font-weight:700;color:#475569;display:block;margin-bottom:4px">Fornitore</label>
-        <input id="acnp-fornitore" type="text" style="width:100%;border:1.5px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:14px;box-sizing:border-box" placeholder="es. Altromercato" autocomplete="off">
+
+      <!-- Stato attivo -->
+      <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:#f8fafc;border-radius:10px">
+        <label style="font-size:12px;font-weight:700;color:#475569">Stato prodotto</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto">
+          <input id="acnp-attivo" type="checkbox" checked style="accent-color:#15803d;width:16px;height:16px">
+          <span style="font-size:13px;font-weight:700;color:#15803d">Attivo</span>
+        </label>
       </div>
+
       <div id="acnp-err" style="color:#ef4444;font-size:12px;min-height:16px"></div>
       <div style="display:flex;gap:10px;margin-top:4px">
         <button onclick="_acCloseNewProd()" style="flex:1;border:1.5px solid #e2e8f0;background:#fff;color:#475569;font-weight:700;padding:10px;border-radius:12px;cursor:pointer;font-size:13px">Annulla</button>
-        <button id="acnp-save" onclick="_acSaveNewProd()" style="flex:2;background:#d97706;color:#fff;font-weight:800;padding:10px;border-radius:12px;border:none;cursor:pointer;font-size:13px">Salva prodotto</button>
+        <button id="acnp-save" onclick="_acSaveNewProd()" style="flex:2;background:#B45050;color:#fff;font-weight:800;padding:10px;border-radius:12px;border:none;cursor:pointer;font-size:13px">Salva prodotto</button>
       </div>
     </div>
   </div>
 </div>
+<style>
+.acnp-inp{width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:7px 10px;font-size:13px;box-sizing:border-box;font-family:inherit;color:#1e293b}
+.acnp-inp:focus{outline:none;border-color:#B45050}
+</style>
 </body>
 </html>

@@ -5913,15 +5913,24 @@
         const tbody = document.getElementById('prod-all-tbody');
         if (tbody) tbody.innerHTML = `<tr><td colspan="13" class="prod-empty"><i class="fas fa-spinner fa-spin" style="margin-right:6px"></i>Caricamento…</td></tr>`;
         try {
-            const [resF, resPu] = await Promise.all([
-                db.from('frontalini_catalogo').select('*').order('descrizione').limit(5000),
-                db.from('prodotti_catalogo').select('*').order('descrizione').limit(5000),
-            ]);
+            // frontalini (una sola richiesta, tabella piccola)
+            const resF = await db.from('frontalini_catalogo').select('*').order('descrizione').limit(5000);
             if (resF.error) throw resF.error;
-            if (resPu.error) throw resPu.error;
             _prodFrontalini = resF.data || [];
+
+            // prodotti_catalogo: il server tronca a 1000 per request, carichiamo a blocchi
+            const allProdotti = [];
+            let offset = 0;
+            const BATCH = 1000;
+            while (true) {
+                const res = await db.from('prodotti_catalogo').select('*').order('descrizione').range(offset, offset + BATCH - 1);
+                if (res.error) throw res.error;
+                allProdotti.push(...(res.data || []));
+                if (!res.data || res.data.length < BATCH) break;
+                offset += BATCH;
+            }
             _prodFornitura  = [];
-            _prodUnificati  = resPu.data || [];
+            _prodUnificati  = allProdotti;
             try { _aggiornaFiltriProd(); } catch(e) { console.warn('_aggiornaFiltriProd:', e); }
             renderProdAll();
             // Apertura automatica da URL param ?section=prodotti&codice=...
