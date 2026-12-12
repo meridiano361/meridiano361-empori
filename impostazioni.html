@@ -1447,6 +1447,17 @@
                 </tr></thead>
                 <tbody id="prod-all-tbody"><tr><td colspan="13" class="prod-empty">Caricamento…</td></tr></tbody>
               </table>
+              <!-- Paginazione -->
+              <div id="prod-all-pag" style="display:flex;align-items:center;gap:10px;padding:12px 8px;border-top:1px solid #f1f5f9;flex-wrap:wrap">
+                <button id="pag-prev" onclick="goToProdPage(_prodPage-1)" style="border:1px solid #e2e8f0;background:#fff;border-radius:6px;padding:4px 12px;cursor:pointer;font-size:12px;font-weight:600;color:#334155">‹ Prec</button>
+                <span id="pag-info" style="font-size:12px;color:#64748b"></span>
+                <button id="pag-next" onclick="goToProdPage(_prodPage+1)" style="border:1px solid #e2e8f0;background:#fff;border-radius:6px;padding:4px 12px;cursor:pointer;font-size:12px;font-weight:600;color:#334155">Succ ›</button>
+                <select id="pag-size" onchange="_prodPageSize=+this.value;goToProdPage(0)" style="margin-left:12px;border:1px solid #e2e8f0;border-radius:6px;padding:3px 6px;font-size:12px;color:#334155">
+                  <option value="50">50 per pagina</option>
+                  <option value="100" selected>100 per pagina</option>
+                  <option value="200">200 per pagina</option>
+                </select>
+              </div>
             </div>
           </div>
           <!-- ── Tab Unifica ── -->
@@ -6082,7 +6093,10 @@
         }).join('');
     }
 
-    function renderProdAll() {
+    let _prodTotalFiltered = 0;
+
+    function renderProdAll(skipResetPage) {
+        if (!skipResetPage) _prodPage = 0;
         const q    = (document.getElementById('prod-all-search')?.value || '').toLowerCase();
         const forn = document.getElementById('prod-all-forn')?.value || '';
         const marc = document.getElementById('prod-all-marc')?.value || '';
@@ -6155,11 +6169,25 @@
         }
 
         const total = _prodFrontalini.length + _prodFornitura.length + _prodUnificati.length;
+        _prodTotalFiltered = items.length;
         const count = document.getElementById('prod-all-count');
         if (count) count.textContent = items.length + ' / ' + total + ' prodotti';
         const tbody = document.getElementById('prod-all-tbody');
         if (!tbody) return;
-        if (!items.length) { tbody.innerHTML = `<tr><td colspan="13" class="prod-empty">Nessun prodotto trovato</td></tr>`; _aggiornaSelBar(); return; }
+        if (!items.length) {
+            tbody.innerHTML = `<tr><td colspan="13" class="prod-empty">Nessun prodotto trovato</td></tr>`;
+            _aggiornaSelBar();
+            _aggiornaPaginazione(0, 0);
+            return;
+        }
+
+        // Paginazione
+        const pageSize = _prodPageSize;
+        const totalPages = Math.ceil(items.length / pageSize);
+        if (_prodPage >= totalPages) _prodPage = Math.max(0, totalPages - 1);
+        const start = _prodPage * pageSize;
+        const pageItems = items.slice(start, start + pageSize);
+        _aggiornaPaginazione(items.length, totalPages);
 
         const srcBadge = s => s === 'frontalini'
             ? `<span style="background:#eff6ff;color:#1d4ed8;font-size:9px;font-weight:800;padding:1px 6px;border-radius:4px;text-transform:uppercase">FRO</span>`
@@ -6169,7 +6197,7 @@
         const bool3 = v => v === true ? '<span style="color:#15803d;font-weight:700">✓</span>' : v === false ? '<span style="color:#ef4444;font-weight:700">✗</span>' : '<span style="color:#cbd5e1">—</span>';
         const fmtPeso = p => p.peso != null ? p.peso + (p.unita ? ' ' + p.unita : '') : '<span style="color:#cbd5e1">—</span>';
 
-        tbody.innerHTML = items.map(p => {
+        tbody.innerHTML = pageItems.map(p => {
             const selKey = `${p._src}:${p._id}`;
             const checked = _selProd.has(selKey) ? 'checked' : '';
             const attrBadges = [
@@ -6217,6 +6245,32 @@
             </tr>`;
         }).join('');
         _aggiornaSelBar();
+    }
+
+    // ── PAGINAZIONE ANAGRAFICA ────────────────────────────────────
+    let _prodPage     = 0;
+    let _prodPageSize = 100;
+
+    function goToProdPage(n) {
+      const totalPages = Math.ceil((_prodTotalFiltered || 0) / _prodPageSize);
+      _prodPage = Math.max(0, Math.min(n, totalPages - 1));
+      renderProdAll(true);
+    }
+
+    function _aggiornaPaginazione(filteredCount, totalPages) {
+      const prev = document.getElementById('pag-prev');
+      const next = document.getElementById('pag-next');
+      const info = document.getElementById('pag-info');
+      const pag  = document.getElementById('prod-all-pag');
+      if (!pag) return;
+      pag.style.display = filteredCount > _prodPageSize ? 'flex' : 'none';
+      if (prev) prev.disabled = _prodPage === 0;
+      if (next) next.disabled = _prodPage >= totalPages - 1;
+      if (info) {
+        const start = _prodPage * _prodPageSize + 1;
+        const end   = Math.min((_prodPage + 1) * _prodPageSize, filteredCount);
+        info.textContent = `Pagina ${_prodPage + 1} di ${totalPages} (${start}–${end} di ${filteredCount})`;
+      }
     }
 
     // ── ORDINAMENTO ANAGRAFICA ────────────────────────────────────
