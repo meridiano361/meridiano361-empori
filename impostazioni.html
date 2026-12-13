@@ -7293,23 +7293,14 @@
       return (w.length > 4 && 'AEIOU'.includes(w[w.length - 1])) ? w.slice(0, -1) : w;
     }
 
-    // Stopwords: articoli/preposizioni italiane + prefissi formato codice (non discriminanti)
+    // Stopwords italiane generiche (non discriminanti per prodotto)
     const _DUPL_STOP = new Set(['DI','DEL','DELLA','DELLO','DEI','DEGLI','DELLE','DA','IN',
-      'CON','SU','PER','AL','IL','LA','LE','LO','UN','UNA','UNO','ED',
-      'CTM','REF','EAN','COD','ART','SKU']);
+      'CON','SU','PER','AL','IL','LA','LE','LO','UN','UNA','UNO','ED']);
 
-    // Ritorna l'insieme dei token significativi (normalizzati + stemmed).
-    // Include le singole lettere maiuscole (A, B, T, S…) perché in un nome prodotto
-    // identificano quasi sempre una variante (es. "Bagno doccia A" ≠ "Bagno doccia T").
-    // Esclude token puramente numerici (codici prodotto o quantità senza unità inseriti
-    // nella descrizione) per evitare che "1234" vs "1235" venga trattato come variante.
+    // Ritorna l'insieme dei token significativi (normalizzati + stemmed)
     function _duplTokens(s) {
       return new Set(_duplNorm(s).split(' ')
-        .filter(w => {
-          if (!w || _DUPL_STOP.has(w)) return false;
-          if (/^\d+$/.test(w)) return false;              // numero puro → probabile codice/EAN nella descrizione
-          return w.length > 2 || (w.length === 1 && /^[A-Z]$/.test(w));  // token lungo O lettera-variante
-        })
+        .filter(w => w.length > 2 && !_DUPL_STOP.has(w))
         .map(_duplStem));
     }
 
@@ -7328,12 +7319,23 @@
     // Penalità "variante": quante parole discriminanti ci sono su ENTRAMBI i lati?
     // - Se solo A ha parole extra (B ⊆ A) → pena 0 (probabile duplicato più specifico)
     // - Se ENTRAMBI hanno parole esclusive diverse (nocciole/pistacchi) → penalità alta
+    // - Se le due descrizioni si distinguono per lettere-variante singole (A vs T, A vs B…)
+    //   → penalità aggiuntiva, anche se _duplTokens le esclude per lunghezza
     function _duplVariantPenalty(a, b) {
       const wa = _duplTokens(a), wb = _duplTokens(b);
       const diffA = [...wa].filter(w => !wb.has(w));
       const diffB = [...wb].filter(w => !wa.has(w));
-      if (diffA.length === 0 || diffB.length === 0) return 0; // uno ⊆ dell'altro → nessuna variante
-      return Math.min(1, (diffA.length + diffB.length) / 4);
+      // Rileva lettere-variante singole (A, B, T, S…) non incluse nei token principali
+      const _singleLetters = s => new Set(
+        _duplNorm(s).split(' ').filter(w => w.length === 1 && /^[A-Z]$/.test(w))
+      );
+      const slA = _singleLetters(a), slB = _singleLetters(b);
+      const slDiffA = [...slA].filter(l => !slB.has(l));
+      const slDiffB = [...slB].filter(l => !slA.has(l));
+      const hasShortVariant = slDiffA.length > 0 && slDiffB.length > 0;
+      if (!hasShortVariant && (diffA.length === 0 || diffB.length === 0)) return 0;
+      const totalDiff = diffA.length + diffB.length + (hasShortVariant ? 1 : 0);
+      return Math.min(1, totalDiff / 4);
     }
 
     // Estrae il nucleo numerico del codice:
@@ -7450,15 +7452,16 @@
         for (let i=0; i<gruppo.length-1; i++) for (let j=i+1; j<gruppo.length; j++)
           _checkCodCoppia(gruppo[i], gruppo[j]);
       }
-      // 2b: nucleo corto + "00" = nucleo lungo (formato non-CTM con padding fisso "00")
-      // Solo coppie dove lc = sc + "00" esattamente, per evitare falsi positivi su prefissi generici
+      // 2b: nucleo corto che è prefisso di nucleo lungo (es: "1234" ⊆ "123400")
       const _cores = Object.keys(byCodCore);
       const _shCores = _cores.filter(c => c.length >= 3 && c.length <= 7);
+      const _loCores = _cores.filter(c => c.length >  3);
       for (const sc of _shCores) {
-        const lc = sc + '00';
-        if (!byCodCore[lc]) continue;
-        for (const pa of byCodCore[sc]) for (const pb of byCodCore[lc])
-          _checkCodCoppia(pa, pb);
+        for (const lc of _loCores) {
+          if (sc === lc || !lc.startsWith(sc)) continue;
+          for (const pa of byCodCore[sc]) for (const pb of byCodCore[lc])
+            _checkCodCoppia(pa, pb);
+        }
       }
 
       // ── 3. Match per descrizione simile (con filtro varianti) ────
