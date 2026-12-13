@@ -1359,6 +1359,7 @@
           <div id="prod-tab-prodotti">
             <div class="prod-toolbar">
               <input id="prod-all-search" placeholder="🔍  Cerca descrizione / codice…" oninput="renderProdAll()" style="flex:1;min-width:160px">
+              <input id="prod-all-barcode" placeholder="🔍 Barcode…" oninput="renderProdAll()" style="width:120px;flex-shrink:0">
               <select id="prod-all-forn" onchange="renderProdAll()" style="max-width:150px"><option value="">Tutti i fornitori</option></select>
               <select id="prod-all-marc" onchange="renderProdAll()" style="max-width:140px"><option value="">Tutti i marchi</option></select>
               <select id="prod-all-sett" onchange="_aggiornaFiltroCateg();renderProdAll()" style="max-width:160px">
@@ -1381,6 +1382,7 @@
                   <option value="no-peso">Senza peso/unità</option>
                   <option value="no-codice">Senza codice</option>
                   <option value="no-barcode">Senza barcode</option>
+                <option value="bc-dupl">⚠ Barcode duplicato</option>
                   <option value="no-iva">Senza IVA</option>
                   <option value="qualcosa-manca">Qualcosa manca</option>
                 </optgroup>
@@ -6119,6 +6121,7 @@
     function renderProdAll(skipResetPage) {
         if (!skipResetPage) _prodPage = 0;
         const q    = (document.getElementById('prod-all-search')?.value || '').toLowerCase();
+        const bcQ  = (document.getElementById('prod-all-barcode')?.value || '').trim().toLowerCase();
         const forn = document.getElementById('prod-all-forn')?.value || '';
         const marc = document.getElementById('prod-all-marc')?.value || '';
         const cat  = document.getElementById('prod-all-cat')?.value  || '';
@@ -6146,12 +6149,19 @@
             cr:p.assortment_cremona, ca:p.assortment_casalmaggiore, vi:p.assortment_viadana, attivo:p.active!==false,
             peso:p.peso, unita:p.unita||'', bio:!!p.bio, sg:!!p.senza_glutine, veg:!!p.vegano, foto:p.foto_url||null, sito:p.sito_url||null,
         }));
+        // Calcola barcode duplicati su TUTTI i prodotti (prima di qualsiasi filtro)
+        const _allForBc = [...frItems, ...rfItems, ...puItems];
+        const _bcCount = {};
+        for (const p of _allForBc) { if ((p.barcode||'').trim()) _bcCount[p.barcode.trim()] = (_bcCount[p.barcode.trim()]||0)+1; }
+        const _dupBc = new Set(Object.keys(_bcCount).filter(bc => _bcCount[bc] > 1));
+
         let items = [...frItems, ...rfItems, ...puItems];
         if (forn) items = items.filter(p => p.fornitore === forn);
         if (marc) items = items.filter(p => p.marchio   === marc);
         if (sett) items = items.filter(p => p.settore   === sett);
         if (cat)  items = items.filter(p => p.categoria === cat);
         if (q)    items = items.filter(p => [p.codice,p.descrizione,p.fornitore,p.marchio,p.settore,p.categoria].some(s => s.toLowerCase().includes(q)));
+        if (bcQ)  items = items.filter(p => (p.barcode||'').toLowerCase().includes(bcQ));
         if (dati) {
             const hasC = p => !!(p.settore||p.categoria||'').trim();
             const hasP = p => p.pvp != null && p.pvp !== '';
@@ -6175,6 +6185,7 @@
             else if (dati === 'ha-barcode') items = items.filter(p => hasB(p));
             else if (dati === 'ha-iva')     items = items.filter(p => hasI(p));
             else if (dati === 'completo')   items = items.filter(p => full(p));
+            else if (dati === 'bc-dupl')    items = items.filter(p => (p.barcode||'').trim() && _dupBc.has(p.barcode.trim()));
         }
 
         if (_prodSortKey) {
@@ -6218,9 +6229,28 @@
         const bool3 = v => v === true ? '<span style="color:#15803d;font-weight:700">✓</span>' : v === false ? '<span style="color:#ef4444;font-weight:700">✗</span>' : '<span style="color:#cbd5e1">—</span>';
         const fmtPeso = p => p.peso != null ? p.peso + (p.unita ? ' ' + p.unita : '') : '<span style="color:#cbd5e1">—</span>';
 
+        // Banner barcode duplicati globale
+        let bcDuplBanner = document.getElementById('prod-bc-dupl-banner');
+        if (!bcDuplBanner) {
+            bcDuplBanner = document.createElement('div');
+            bcDuplBanner.id = 'prod-bc-dupl-banner';
+            tbody.parentElement.parentElement.insertBefore(bcDuplBanner, tbody.parentElement);
+        }
+        if (_dupBc.size > 0) {
+            bcDuplBanner.innerHTML = `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;padding:8px 14px;margin-bottom:8px;font-size:12px;color:#991b1b;display:flex;align-items:center;gap:8px">
+              <span style="font-size:14px">⚠️</span>
+              <span><b>${_dupBc.size} barcode</b> sono condivisi tra più prodotti.
+              <a href="#" onclick="document.getElementById('prod-all-dati').value='bc-dupl';renderProdAll();return false;" style="color:#991b1b;font-weight:700;text-decoration:underline">Mostra prodotti</a></span>
+            </div>`;
+        } else {
+            bcDuplBanner.innerHTML = '';
+        }
+
         tbody.innerHTML = pageItems.map(p => {
             const selKey = `${p._src}:${p._id}`;
             const checked = _selProd.has(selKey) ? 'checked' : '';
+            const bcDuplBadge = (p.barcode||'').trim() && _dupBc.has(p.barcode.trim())
+                ? `<span style="background:#fef2f2;color:#991b1b;font-size:9px;font-weight:800;padding:1px 5px;border-radius:4px;border:1px solid #fca5a5;cursor:pointer" title="Barcode condiviso con un altro prodotto!" onclick="document.getElementById('prod-all-barcode').value='${escHtml(p.barcode.trim())}';renderProdAll()">⚠ BC</span> ` : '';
             const attrBadges = [
                 p.bio ? '<span class="prod-attr bio">BIO</span>' : '',
                 p.sg  ? '<span class="prod-attr sg">S.G.</span>'  : '',
@@ -6245,7 +6275,7 @@
             return `<tr data-sel-key="${selKey}" style="${_selProd.has(selKey)?'background:#eff6ff':''}" >
               <td style="text-align:center"><input type="checkbox" ${checked} onchange="_toggleSelProd('${selKey}',this.checked)" style="accent-color:#3b82f6;cursor:pointer"></td>
               <td style="color:#94a3b8;font-size:10px;font-family:monospace;white-space:nowrap">${escHtml(p.codice||'—')}</td>
-              <td style="font-weight:700;color:#1e293b;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.descrizione)}">${escHtml(p.descrizione)}</td>
+              <td style="font-weight:700;color:#1e293b;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.descrizione)}">${bcDuplBadge}${escHtml(p.descrizione)}</td>
               <td style="font-weight:600;white-space:nowrap">${p.pvp != null ? _fmtP(p.pvp) : '<span style="color:#cbd5e1">—</span>'}</td>
               <td style="max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.fornitore||'')}">${escHtml(p.fornitore||'—')}</td>
               <td style="max-width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.marchio||'')}">${escHtml(p.marchio||'—')}</td>
