@@ -12,7 +12,7 @@
   <style>
     :root { --red:#B5453A; }
     *{box-sizing:border-box;margin:0;padding:0}
-    body{font-family:'CenturyGothic','Century Gothic',sans-serif;background:#f8fafc}
+    body{font-family:'CenturyGothic','Century Gothic',sans-serif;background:#f8fafc;overflow-x:hidden}
     a{color:inherit;text-decoration:none}
 
     .page-wrap{padding-top:0;padding-bottom:72px;min-height:100vh}
@@ -88,6 +88,16 @@
       /* Percorso Migliore: label sempre visibile su mobile per riconoscibilità */
       #btn-percorso{background:#1e293b;color:#fff;border-radius:10px;padding:7px 12px}
       #btn-percorso:hover,#btn-percorso:active{background:#334155}
+      /* Periodo label: compatta su mobile per ridurre la larghezza della nav */
+      #periodo-label{min-width:0;font-size:12px}
+      /* Header: gap ridotto per compattare su schermi stretti */
+      .hdr-r2{gap:4px;padding:6px 10px 6px}
+      /* Day list: padding laterale ridotto per più spazio ai contenuti */
+      .day-list{padding:12px 10px}
+      /* View container: non supera mai la larghezza dello schermo */
+      #view-container{max-width:100%;overflow-x:hidden}
+      /* Week scroll: si allarga fino allo schermo */
+      .week-scroll{max-width:100vw}
     }
     .btn-filtri{background:#f1f5f9;border:none;color:#334155;padding:5px 10px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700;font-family:inherit;display:flex;align-items:center;gap:5px}
     .btn-filtri.has-active{background:#fdf1f0;color:var(--red)}
@@ -2782,14 +2792,16 @@ async function showPercorso(){
       }
     }
 
-    // Inserimento ottimale delle consegne
-    const allCoordsOk=route.every(s=>s.coord!==null);
+    // Inserimento ottimale delle consegne — funziona anche con geocodifica parziale del backbone.
+    // La condizione allCoordsOk è stata rimossa: si tenta sempre di geocodificare gli indirizzi
+    // di consegna e si usa cheapest-insertion sulle tappe backbone che hanno coordinate.
     for(const d of deliveries){
       const dAddr=[d.destinatario_indirizzo,(d.destinatario_cap&&d.destinatario_citta)?d.destinatario_cap+' '+d.destinatario_citta:d.destinatario_citta].filter(Boolean).join(', ');
-      const dCoord=allCoordsOk?await _geocodeAddr(dAddr):null;
+      const dCoord=dAddr?await _geocodeAddr(dAddr):null;
       const node={kind:'delivery',item:d,coord:dCoord};
-      if(dCoord&&allCoordsOk){
-        // Cheapest insertion: trova la coppia (route[i], route[i+1]) con costo minimo
+      if(dCoord){
+        // Cheapest insertion: trova la coppia (route[i], route[i+1]) con costo minimo.
+        // Salta le coppie dove manca almeno una coordinata (tappa backbone non geocodificata).
         let bestPos=route.length-1, bestCost=Infinity;
         for(let i=0;i<route.length-1;i++){
           const A=route[i].coord, B=route[i+1].coord;
@@ -2799,7 +2811,8 @@ async function showPercorso(){
         }
         route.splice(bestPos,0,node);
       } else {
-        // Fallback senza coordinate: inserisci prima dell'ultima tappa
+        // Indirizzo non geocodificato: appendi prima dell'ultima tappa con flag di avviso
+        node.geocodeFailed=true;
         route.splice(route.length-1,0,node);
       }
     }
@@ -2882,6 +2895,7 @@ async function showPercorso(){
         <div style="flex:1;min-width:0;padding-top:1px">
           <div style="font-size:13px;font-weight:700;color:#1e293b">${esc(nome)}${pagLabel}</div>
           ${addr?`<div style="font-size:11px;color:#64748b;margin-top:1px">${esc(addr)}</div>`:''}
+          ${s.geocodeFailed?`<div style="font-size:10px;color:#ea580c;margin-top:3px"><i class="fas fa-triangle-exclamation"></i> Indirizzo non trovato — posizione stimata</div>`:''}
           ${d.colli?`<div style="font-size:10px;color:#94a3b8;margin-top:1px"><i class="fas fa-boxes-stacked"></i> ${d.colli} colli${d.merce?' — '+esc(d.merce):''}</div>`:''}
         </div>
       </div>`;
