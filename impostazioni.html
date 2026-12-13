@@ -7333,7 +7333,13 @@
       const slDiffA = [...slA].filter(l => !slB.has(l));
       const slDiffB = [...slB].filter(l => !slA.has(l));
       const hasShortVariant = slDiffA.length > 0 && slDiffB.length > 0;
-      if (!hasShortVariant && (diffA.length === 0 || diffB.length === 0)) return 0;
+      // Token identici (zero diff): match perfetto
+      if (!hasShortVariant && diffA.length === 0 && diffB.length === 0) return 0;
+      // Uno è sottoinsieme dell'altro: penalità proporzionale ai token extra
+      // (es: "Olio bio" ⊆ "Olio bio artigianale" con 1 token extra → vp=0.15)
+      if (!hasShortVariant && (diffA.length === 0 || diffB.length === 0)) {
+        return Math.min(0.6, Math.max(diffA.length, diffB.length) * 0.15);
+      }
       const totalDiff = diffA.length + diffB.length + (hasShortVariant ? 1 : 0);
       return Math.min(1, totalDiff / 4);
     }
@@ -7468,19 +7474,18 @@
       }
 
       // ── 3. Match per descrizione simile (con filtro varianti) ────
-      // La funzione di check ora applica la penalità variante:
-      // - descSim >= 0.65 (più selettivo del precedente 0.62)
-      // - variantPenalty < 0.40 (esclude coppie con token discriminanti su entrambi i lati)
+      // Soglie selettive per ridurre i falsi positivi:
+      // - descSim >= 0.85 (quasi identiche: stessi token, al massimo 1 diverso)
+      // - variantPenalty < 0.20 (esclude qualsiasi coppia con token divergenti significativi)
       const checkGruppoDupl = (gruppo) => {
         for (let i=0; i<gruppo.length-1; i++) {
           for (let j=i+1; j<gruppo.length; j++) {
             const key = _vKey(gruppo[i], gruppo[j]);
             if (viste.has(key)) continue;
             const ds = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
-            if (ds < 0.65) continue;
+            if (ds < 0.85) continue;
             const vp = _duplVariantPenalty(gruppo[i].descrizione, gruppo[j].descrizione);
-            // Variante rilevata: entrambe le descrizioni hanno token unici divergenti
-            if (vp >= 0.40) continue;
+            if (vp >= 0.20) continue;
             viste.add(key);
             const score = ds * (1 - vp * 0.5);
             const wa = _duplTokens(gruppo[i].descrizione), wb = _duplTokens(gruppo[j].descrizione);
@@ -7536,9 +7541,9 @@
             const key = _vKey(gruppo[i], gruppo[j]);
             if (viste.has(key)) continue;
             const ds = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
-            if (ds < 0.60) continue;
+            if (ds < 0.85) continue;
             const vp = _duplVariantPenalty(gruppo[i].descrizione, gruppo[j].descrizione);
-            if (vp >= 0.35) continue;
+            if (vp >= 0.20) continue;
             viste.add(key);
             const score = 0.50 + ds * 0.40 - vp * 0.40;
             coppie.push({ a:gruppo[i], b:gruppo[j],
