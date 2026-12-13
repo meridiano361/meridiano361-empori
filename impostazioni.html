@@ -7288,35 +7288,69 @@
         .replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
     }
 
-    // Stemming leggero: rimuove la vocale finale per token > 4 char
-    // es: CAFFE→CAFF, ETIOPIA→ETIOPI, NATURALE→NATURAL
+    // Stemming leggero: rimuove vocale finale per token > 4 char
     function _duplStem(w) {
       return (w.length > 4 && 'AEIOU'.includes(w[w.length - 1])) ? w.slice(0, -1) : w;
     }
 
-    function _duplSim(a, b) {
-      const na = _duplNorm(a), nb = _duplNorm(b);
-      if (!na || !nb) return 0;
-      if (na === nb) return 1;
-      const tok = s => new Set(s.split(' ').filter(w => w.length > 1).map(_duplStem));
-      const wa = tok(na), wb = tok(nb);
-      if (!wa.size || !wb.size) return 0;
-      const inter = [...wa].filter(w => wb.has(w)).length;
-      const jaccard   = inter / (wa.size + wb.size - inter);
-      const contain   = inter / Math.min(wa.size, wb.size);
-      return Math.max(jaccard, contain);
+    // Stopwords italiane generiche (non discriminanti per prodotto)
+    const _DUPL_STOP = new Set(['DI','DEL','DELLA','DELLO','DEI','DEGLI','DELLE','DA','IN',
+      'CON','SU','PER','AL','IL','LA','LE','LO','UN','UNA','UNO','ED']);
+
+    // Ritorna l'insieme dei token significativi (normalizzati + stemmed)
+    function _duplTokens(s) {
+      return new Set(_duplNorm(s).split(' ')
+        .filter(w => w.length > 2 && !_DUPL_STOP.has(w))
+        .map(_duplStem));
     }
 
+    // Similarità descrizioni: Jaccard / containment su token bag
+    function _duplSim(a, b) {
+      const wa = _duplTokens(a), wb = _duplTokens(b);
+      if (!wa.size || !wb.size) return 0;
+      const inter = [...wa].filter(w => wb.has(w)).length;
+      if (inter === 0) return 0;
+      const jaccard  = inter / (wa.size + wb.size - inter);
+      const contain  = inter / Math.min(wa.size, wb.size); // B ⊆ A
+      // Leggero sconto su containment puro (es: "Caffè" ⊆ "Caffè espresso arabica")
+      return Math.max(jaccard, contain * 0.92);
+    }
+
+    // Penalità "variante": quante parole discriminanti ci sono su ENTRAMBI i lati?
+    // - Se solo A ha parole extra (B ⊆ A) → pena 0 (probabile duplicato più specifico)
+    // - Se ENTRAMBI hanno parole esclusive diverse (nocciole/pistacchi) → penalità alta
+    function _duplVariantPenalty(a, b) {
+      const wa = _duplTokens(a), wb = _duplTokens(b);
+      const diffA = [...wa].filter(w => !wb.has(w));
+      const diffB = [...wb].filter(w => !wa.has(w));
+      if (diffA.length === 0 || diffB.length === 0) return 0; // uno ⊆ dell'altro → nessuna variante
+      return Math.min(1, (diffA.length + diffB.length) / 4);
+    }
+
+    // Estrae il nucleo numerico del codice: rimuove prefisso alpha (CTM, REF…) e zeri iniziali
+    // "CTM0000123400" → "123400", "1234" → "1234", "REF-001234" → "1234"
+    function _duplCodCore(c) {
+      if (!c) return '';
+      let s = (c + '').toUpperCase().replace(/[\s\-_.]/g, '');
+      s = s.replace(/^[A-Z]+/, '');       // rimuove prefisso alfabetico
+      s = s.replace(/^0+/, '') || '0';    // rimuove zeri iniziali
+      return s;
+    }
+
+    // Similarità codici con gestione codici zero-padded (CTM + padding)
+    // 1.0 = match esatto raw, 0.95 = stesso nucleo numerico, 0.90 = prefisso, 0.80 = contenuto
     function _duplCodSim(a, b) {
-      const na = (a||'').toUpperCase().replace(/[-_\s]/g,'');
-      const nb = (b||'').toUpperCase().replace(/[-_\s]/g,'');
+      const na = (a||'').toUpperCase().replace(/[\s\-_.]/g,'');
+      const nb = (b||'').toUpperCase().replace(/[\s\-_.]/g,'');
       if (!na || !nb) return 0;
-      if (na === nb) return 1;
-      const minLen = Math.min(na.length, nb.length);
-      let common = 0;
-      for (let i=0; i<minLen; i++) if (na[i]===nb[i]) common++; else break;
-      const prefixScore = common / Math.max(na.length, nb.length);
-      return Math.max(prefixScore, _duplSim(na, nb));
+      if (na === nb) return 1.0;
+      const ca = _duplCodCore(a), cb = _duplCodCore(b);
+      if (!ca || !cb || ca === '0' || cb === '0') return 0;
+      if (ca === cb) return 0.95;
+      const [sh, lo] = ca.length <= cb.length ? [ca, cb] : [cb, ca];
+      if (sh.length >= 3 && lo.startsWith(sh)) return 0.90; // 1234 ⊆ 123400
+      if (sh.length >= 4 && lo.includes(sh))   return 0.80; // 1234 in 0001234567
+      return 0;
     }
 
     async function cercaDuplicati() {
@@ -7345,110 +7379,144 @@
 
       const coppie = [];
       const viste  = new Set();
+      const _vKey  = (a, b) => [a.id, b.id].sort((x,y)=>x-y).join('-');
 
-      // 1. Match per barcode esatto
+      // ── 1. Match per barcode esatto ──────────────────────────────
       const byBarcode = {};
       for (const p of tutti) {
         if (!p.barcode) continue;
-        if (!byBarcode[p.barcode]) byBarcode[p.barcode] = [];
-        byBarcode[p.barcode].push(p);
+        (byBarcode[p.barcode] = byBarcode[p.barcode]||[]).push(p);
       }
       for (const [bc, gruppo] of Object.entries(byBarcode)) {
-        for (let i=0; i<gruppo.length-1; i++) {
-          for (let j=i+1; j<gruppo.length; j++) {
-            const key = `${gruppo[i].id}-${gruppo[j].id}`;
-            if (!viste.has(key)) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Stesso barcode (${bc})`, score:1 }); }
-          }
+        for (let i=0; i<gruppo.length-1; i++) for (let j=i+1; j<gruppo.length; j++) {
+          const key = _vKey(gruppo[i], gruppo[j]);
+          if (!viste.has(key)) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Stesso barcode (${bc})`, score:1 }); }
         }
       }
 
-      // 2. Match per descrizione simile
-      // Blocco su prima parola significativa (stemmed) O prime due parole (stemmed)
-      const _duplFw  = p => { const w = _duplNorm(p.descrizione||'').split(' ').find(w => w.length > 2); return w ? _duplStem(w) : ''; };
-      const _duplFw2 = p => { const t = _duplNorm(p.descrizione||'').split(' ').filter(w=>w.length>2).map(_duplStem); return t.slice(0,2).join(' '); };
-
-      const addGroup = (byMap, key, p) => { if (!byMap[key]) byMap[key]=[]; byMap[key].push(p); };
-      const byFirstWord = {}, byFirstTwo = {};
+      // ── 2. Match per codice (nucleo normalizzato + prefix matching) ──
+      // Raggruppa per nucleo esatto (gestisce CTM-padding, zeri iniziali, prefissi alpha)
+      msg.textContent = 'Analisi codici…';
+      const byCodCore = {};
       for (const p of tutti) {
-        const fw = _duplFw(p);
-        if (fw) addGroup(byFirstWord, fw, p);
-        const f2 = _duplFw2(p);
-        if (f2 && f2.includes(' ')) addGroup(byFirstTwo, f2, p);
+        const core = _duplCodCore(p.codice);
+        if (!core || core === '0' || core.length < 3) continue;
+        (byCodCore[core] = byCodCore[core]||[]).push(p);
       }
 
-      const checkGruppo = (gruppo) => {
+      const _checkCodCoppia = (pa, pb) => {
+        const key = _vKey(pa, pb);
+        if (viste.has(key)) return;
+        const cs = _duplCodSim(pa.codice, pb.codice);
+        if (cs < 0.80) return;
+        const ds = _duplSim(pa.descrizione, pb.descrizione);
+        const vp = _duplVariantPenalty(pa.descrizione, pb.descrizione);
+        // Se le descrizioni hanno token divergenti su entrambi i lati → variante, non duplicato
+        if (vp >= 0.45) return;
+        viste.add(key);
+        const score = cs * 0.65 + ds * 0.35 - vp * 0.3;
+        const codLbl = cs >= 0.95
+          ? `Codice uguale (normalizzato: ${_duplCodCore(pa.codice)})`
+          : `Codice corrispondente (${pa.codice} ≈ ${pb.codice})`;
+        const descLbl = ds >= 0.65 ? ` · descrizione simile (${Math.round(ds*100)}%)`
+                      : ds >= 0.35 ? ` · descrizione parzialmente simile` : '';
+        coppie.push({ a:pa, b:pb, motivo: codLbl + descLbl, score });
+      };
+
+      // 2a: stesse coppie con nucleo identico
+      for (const gruppo of Object.values(byCodCore)) {
+        for (let i=0; i<gruppo.length-1; i++) for (let j=i+1; j<gruppo.length; j++)
+          _checkCodCoppia(gruppo[i], gruppo[j]);
+      }
+      // 2b: nucleo corto che è prefisso di nucleo lungo (es: "1234" ⊆ "123400")
+      const _cores = Object.keys(byCodCore);
+      const _shCores = _cores.filter(c => c.length >= 3 && c.length <= 7);
+      const _loCores = _cores.filter(c => c.length >  3);
+      for (const sc of _shCores) {
+        for (const lc of _loCores) {
+          if (sc === lc || !lc.startsWith(sc)) continue;
+          for (const pa of byCodCore[sc]) for (const pb of byCodCore[lc])
+            _checkCodCoppia(pa, pb);
+        }
+      }
+
+      // ── 3. Match per descrizione simile (con filtro varianti) ────
+      // La funzione di check ora applica la penalità variante:
+      // - descSim >= 0.65 (più selettivo del precedente 0.62)
+      // - variantPenalty < 0.40 (esclude coppie con token discriminanti su entrambi i lati)
+      const checkGruppoDupl = (gruppo) => {
         for (let i=0; i<gruppo.length-1; i++) {
           for (let j=i+1; j<gruppo.length; j++) {
-            const key = `${gruppo[i].id}-${gruppo[j].id}`;
+            const key = _vKey(gruppo[i], gruppo[j]);
             if (viste.has(key)) continue;
-            const s = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
-            if (s >= 0.62) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Descrizione simile (${Math.round(s*100)}%)`, score:s }); }
+            const ds = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
+            if (ds < 0.65) continue;
+            const vp = _duplVariantPenalty(gruppo[i].descrizione, gruppo[j].descrizione);
+            // Variante rilevata: entrambe le descrizioni hanno token unici divergenti
+            if (vp >= 0.40) continue;
+            viste.add(key);
+            const score = ds * (1 - vp * 0.5);
+            const wa = _duplTokens(gruppo[i].descrizione), wb = _duplTokens(gruppo[j].descrizione);
+            const extraA = [...wa].filter(w=>!wb.has(w)), extraB = [...wb].filter(w=>!wa.has(w));
+            const motivo = extraB.length === 0
+              ? `Descrizione simile (${Math.round(ds*100)}%) · "${gruppo[j].descrizione}" sembra sottoinsieme di "${gruppo[i].descrizione}"`
+              : extraA.length === 0
+              ? `Descrizione simile (${Math.round(ds*100)}%) · "${gruppo[i].descrizione}" sembra sottoinsieme di "${gruppo[j].descrizione}"`
+              : `Descrizione simile (${Math.round(ds*100)}%)`;
+            coppie.push({ a:gruppo[i], b:gruppo[j], motivo, score });
           }
         }
       };
-      for (const gruppo of Object.values(byFirstWord)) checkGruppo(gruppo);
-      for (const gruppo of Object.values(byFirstTwo))  checkGruppo(gruppo);
 
-      // 3. Match per codice simile (prefisso 4+ chars uguale)
-      const byCodPfx = {};
+      const byFW = {}, byF2 = {};
       for (const p of tutti) {
-        const pfx = (p.codice||'').toUpperCase().replace(/[-_\s]/g,'').substring(0,6);
-        if (pfx.length < 4) continue;
-        if (!byCodPfx[pfx]) byCodPfx[pfx] = [];
-        byCodPfx[pfx].push(p);
+        const toks = [..._duplTokens(p.descrizione||'')];
+        const fw = toks[0]; if (fw) (byFW[fw] = byFW[fw]||[]).push(p);
+        const f2 = toks.slice(0,2).join(' '); if (f2.includes(' ')) (byF2[f2] = byF2[f2]||[]).push(p);
       }
-      for (const gruppo of Object.values(byCodPfx)) {
-        for (let i=0; i<gruppo.length-1; i++) {
-          for (let j=i+1; j<gruppo.length; j++) {
-            const key = `${gruppo[i].id}-${gruppo[j].id}`;
-            if (viste.has(key)) continue;
-            const s = _duplCodSim(gruppo[i].codice, gruppo[j].codice);
-            if (s >= 0.85) {
-              const ds = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
-              if (ds >= 0.5) { viste.add(key); coppie.push({ a:gruppo[i], b:gruppo[j], motivo:`Codice simile (${Math.round(s*100)}%) + descrizione simile (${Math.round(ds*100)}%)`, score:s*0.6+ds*0.4 }); }
-            }
-          }
-        }
-      }
+      for (const g of Object.values(byFW)) checkGruppoDupl(g);
+      for (const g of Object.values(byF2)) checkGruppoDupl(g);
 
-      // 4. Inverted index su ogni token significativo (cattura coppie con parola chiave condivisa
-      //    ovunque nella descrizione, non solo nella prima parola)
+      // Inverted index (cattura coppie con token condivisi non in prima posizione)
       msg.textContent = 'Analisi token…';
       const invertIdx = {};
       for (const p of tutti) {
-        const toks = [...new Set(_duplNorm(p.descrizione||'').split(' ').filter(w=>w.length>3).map(_duplStem))];
-        for (const t of toks) {
-          if (!invertIdx[t]) invertIdx[t] = [];
-          invertIdx[t].push(p);
+        for (const t of _duplTokens(p.descrizione||'')) {
+          if (t.length < 4) continue;
+          (invertIdx[t] = invertIdx[t]||[]).push(p);
         }
       }
-      for (const gruppo of Object.values(invertIdx)) {
-        if (gruppo.length < 2 || gruppo.length > 60) continue; // skip token troppo raro o troppo comune
-        checkGruppo(gruppo);
+      for (const g of Object.values(invertIdx)) {
+        if (g.length < 2 || g.length > 50) continue;
+        checkGruppoDupl(g);
       }
 
-      // 5. Stesso prezzo + stesso fornitore → potenziali varianti dello stesso prodotto
+      // ── 4. Stesso prezzo + fornitore (soglia descrizione alzata a 0.60) ──
+      // Rispetto alla versione precedente (0.25) riduce drasticamente i falsi positivi:
+      // "Crema nocciole" (€3.50, Altromercato) ≠ "Crema pistacchi" (€3.50, Altromercato)
+      // perché descSim=0.47 < 0.60 oppure variantPenalty=0.50 ≥ 0.35.
       msg.textContent = 'Analisi prezzo+fornitore…';
       const byPF = {};
       for (const p of tutti) {
         if (p.prezzo == null || !p.fornitore) continue;
         const k = `${Math.round(Number(p.prezzo)*100)}_${(p.fornitore||'').toLowerCase().trim()}`;
-        if (!byPF[k]) byPF[k] = [];
-        byPF[k].push(p);
+        (byPF[k] = byPF[k]||[]).push(p);
       }
       for (const gruppo of Object.values(byPF)) {
         if (gruppo.length < 2 || gruppo.length > 30) continue;
         for (let i=0; i<gruppo.length-1; i++) {
           for (let j=i+1; j<gruppo.length; j++) {
-            const key = `${gruppo[i].id}-${gruppo[j].id}`;
+            const key = _vKey(gruppo[i], gruppo[j]);
             if (viste.has(key)) continue;
-            const s = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
-            if (s >= 0.25) {
-              viste.add(key);
-              coppie.push({ a:gruppo[i], b:gruppo[j],
-                motivo:`Stesso prezzo (€${Number(gruppo[i].prezzo).toFixed(2)}) + fornitore${s>=0.5?' + descrizione simile ('+Math.round(s*100)+'%)':''}`,
-                score: 0.6 + s*0.4 });
-            }
+            const ds = _duplSim(gruppo[i].descrizione, gruppo[j].descrizione);
+            if (ds < 0.60) continue;
+            const vp = _duplVariantPenalty(gruppo[i].descrizione, gruppo[j].descrizione);
+            if (vp >= 0.35) continue;
+            viste.add(key);
+            const score = 0.50 + ds * 0.40 - vp * 0.40;
+            coppie.push({ a:gruppo[i], b:gruppo[j],
+              motivo:`Stesso prezzo (€${Number(gruppo[i].prezzo).toFixed(2)}) e fornitore (${gruppo[i].fornitore}) · descrizione simile (${Math.round(ds*100)}%)`,
+              score });
           }
         }
       }
