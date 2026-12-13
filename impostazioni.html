@@ -7552,12 +7552,24 @@
       try { JSON.parse(localStorage.getItem('dupl_distinti')||'[]').forEach(k => _duplSkip.add(k)); } catch(e) {}
 
       // Rimuovi coppie già saltate e ordina per score desc
+      const coppieTotali = coppie.length;
       _duplCoppieAll = coppie.filter(c => !_duplSkip.has(`${c.a.id}-${c.b.id}`))
                              .sort((a,b) => b.score - a.score);
       _duplCoppie = [..._duplCoppieAll];
       _duplIdx = 0;
       btn.disabled = false;
-      msg.textContent = `${_duplCoppie.length} coppie potenzialmente duplicate trovate.`;
+      const filtrate = coppieTotali - _duplCoppie.length;
+      msg.textContent = `${_duplCoppie.length} coppie potenzialmente duplicate trovate.`
+        + (filtrate > 0 ? ` (${filtrate} nascoste perché già revisionate — ` : '');
+      if (filtrate > 0) {
+        // Aggiungi link reset inline
+        const span = document.createElement('span');
+        span.innerHTML = `${_duplCoppie.length} coppie potenzialmente duplicate trovate. <span style="color:#94a3b8">(${filtrate} nascoste: già revisionate — <a href="#" onclick="duplResetDistinti();return false;" style="color:#B45050;text-decoration:underline">reimposta</a>)</span>`;
+        msg.innerHTML = '';
+        msg.appendChild(span);
+      } else {
+        msg.textContent = `${_duplCoppie.length} coppie potenzialmente duplicate trovate.`;
+      }
 
       // Popola dropdowns filtro
       const settoriSet = new Set(), catSet = new Set();
@@ -7754,6 +7766,13 @@
       document.getElementById(`dupl-same-view-${campo}`)?.style.setProperty('display','none');
       const editDiv = document.getElementById(`dupl-same-edit-${campo}`);
       if (editDiv) { editDiv.style.display=''; const inp = editDiv.querySelector('input'); if (inp) { inp.value = valAttuale; inp.focus(); } }
+    }
+
+    function duplResetDistinti() {
+      if (!confirm('Reimposta le revisioni? Tutte le coppie marcate come "Distinti" verranno ripresentate.')) return;
+      try { localStorage.removeItem('dupl_distinti'); } catch(e) {}
+      _duplSkip.clear();
+      cercaDuplicati();
     }
 
     function duplSalta() {
