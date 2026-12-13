@@ -2703,40 +2703,69 @@ function showPercorso(){
     (c.data_consegna&&c.data_consegna_fine&&c.data_consegna<=dk&&c.data_consegna_fine>=dk));
   if(!dayItems.length){M361.toast('Nessuna consegna o trasferimento per questo giorno','warn');return;}
 
-  // Ordina tutto per orario stimato
-  const _sortKey=c=>{
-    if(c.tipo_destinazione==='emporio') return c.fascia_trasferimento==='pomeriggio'?'14:00':'08:30';
-    return c.ora_prevista||c.fasce_orarie?.[0]?.da||'99:00';
-  };
-  const sorted=[...dayItems].sort((a,b)=>_sortKey(a).localeCompare(_sortKey(b)));
+  const transfers=dayItems.filter(c=>c.tipo_destinazione==='emporio');
+  const deliveries=dayItems.filter(c=>c.tipo_destinazione!=='emporio');
+  const nCns=deliveries.length, nTrasf=transfers.length;
 
-  const nCns=sorted.filter(c=>c.tipo_destinazione!=='emporio').length;
-  const nTrasf=sorted.filter(c=>c.tipo_destinazione==='emporio').length;
+  // Converte un orario "HH:MM" in minuti dall'inizio giornata
+  const _toMin=t=>{if(!t)return 99*60;const[h,m]=t.split(':').map(Number);return h*60+m;};
+  const _deliveryTime=d=>d.ora_prevista||d.fasce_orarie?.[0]?.da||null;
 
-  // Costruisci tutti gli indirizzi per Maps
-  const _mapsAddr=[];
-  sorted.forEach(c=>{
-    if(c.tipo_destinazione==='emporio'){
-      const stops=[c.emporio_partenza,...(Array.isArray(c.tappe)&&c.tappe.length?c.tappe:[]),...(c.emporio_destinazione?[c.emporio_destinazione]:[])].filter(Boolean);
-      stops.forEach(nome=>{
-        const sd=_sediPartenza.find(x=>x.nome===nome);
-        _mapsAddr.push(sd?.indirizzo?[sd.indirizzo,sd.cap&&sd.comune?sd.cap+' '+sd.comune:sd.comune].filter(Boolean).join(', '):nome);
-      });
-    } else {
-      const parts=[c.destinatario_indirizzo,(c.destinatario_cap&&c.destinatario_citta)?c.destinatario_cap+' '+c.destinatario_citta:c.destinatario_citta].filter(Boolean);
-      if(parts.length) _mapsAddr.push(parts.join(', '));
+  // ── ROTTA UNIFICATA ──────────────────────────────────────────────
+  // Colonna vertebrale = tappe del trasferimento principale (origine fissa, destinazione fissa).
+  // Le consegne vengono inserite nell'ordine stimato tra le tappe intermedie.
+  // Questo garantisce che la URL Maps abbia l'origine e la destinazione corrette e le
+  // consegne interleaved invece di appendere tutto in fondo.
+  let unified=[];
+
+  if(transfers.length>0){
+    const tf=transfers[0];
+    const backbone=[tf.emporio_partenza,...(Array.isArray(tf.tappe)&&tf.tappe.length?tf.tappe:[]),...(tf.emporio_destinazione?[tf.emporio_destinazione]:[])].filter(Boolean);
+    // Stima minutaggio per ogni tappa backbone (distribuzione uniforme)
+    const baseMin=tf.fascia_trasferimento==='pomeriggio'?14*60:8*60+30;
+    const endMin =tf.fascia_trasferimento==='pomeriggio'?20*60:17*60;
+    backbone.forEach((nome,i)=>{
+      const t=backbone.length>1?baseMin+Math.round((endMin-baseMin)*i/(backbone.length-1)):baseMin;
+      unified.push({kind:'sede',nome,timeMin:t,isFirst:i===0,isLast:i===backbone.length-1,transfer:tf});
+    });
+    // Eventuali trasferimenti aggiuntivi: aggiungi le loro tappe come nodi intermedi
+    for(const tf2 of transfers.slice(1)){
+      const bb2=[tf2.emporio_partenza,...(tf2.tappe||[]),...(tf2.emporio_destinazione?[tf2.emporio_destinazione]:[])].filter(Boolean);
+      const b2=tf2.fascia_trasferimento==='pomeriggio'?14*60:8*60+30;
+      bb2.forEach((nome,i)=>unified.push({kind:'sede',nome,timeMin:b2+i*30,isFirst:false,isLast:false,transfer:tf2}));
     }
-  });
-  // Deduplicazione mantenendo ordine
-  const _mapsUniq=[..._mapsAddr.reduce((m,a)=>{if(!m.has(a))m.set(a,a);return m;},new Map()).values()];
-
-  if(_mapsUniq.length>1){
-    const mapsUrl='https://www.google.com/maps/dir/'+_mapsUniq.map(a=>encodeURIComponent(a)).join('/');
-    const btn=document.getElementById('percorso-maps-btn');
-    btn.href=mapsUrl; btn.style.display='';
+    // Consegne: inserisci con il loro orario tra origine e destinazione
+    deliveries.forEach(d=>unified.push({kind:'delivery',item:d,timeMin:_toMin(_deliveryTime(d))}));
+    // Ordina: origine fissa → (tappe intermedie + consegne) per tempo → destinazione fissa
+    const first=unified.find(s=>s.isFirst), last=unified.find(s=>s.isLast);
+    const middle=unified.filter(s=>!s.isFirst&&!s.isLast);
+    middle.sort((a,b)=>a.timeMin-b.timeMin);
+    unified=[first,...middle,last].filter(Boolean);
+  } else {
+    // Solo consegne: ordina per orario
+    deliveries.sort((a,b)=>_toMin(_deliveryTime(a))-_toMin(_deliveryTime(b)));
+    deliveries.forEach(d=>unified.push({kind:'delivery',item:d,timeMin:_toMin(_deliveryTime(d))}));
   }
 
-  // Render timeline
+  // ── URL MAPS (rotta unificata) ───────────────────────────────────
+  const _stopAddr=s=>{
+    if(s.kind==='sede'){
+      const sd=_sediPartenza.find(x=>x.nome===s.nome);
+      return sd?.indirizzo?[sd.indirizzo,[sd.cap,sd.comune].filter(Boolean).join(' ')].filter(Boolean).join(', '):s.nome;
+    }
+    const d=s.item;
+    return [d.destinatario_indirizzo,(d.destinatario_cap&&d.destinatario_citta)?d.destinatario_cap+' '+d.destinatario_citta:d.destinatario_citta].filter(Boolean).join(', ');
+  };
+  const mapsAddrs=unified.map(_stopAddr).filter(Boolean);
+  const mapsUniq=[...mapsAddrs.reduce((m,a)=>{if(!m.has(a))m.set(a,a);return m;},new Map()).values()];
+  if(mapsUniq.length>1){
+    document.getElementById('percorso-maps-btn').href='https://www.google.com/maps/dir/'+mapsUniq.map(a=>encodeURIComponent(a)).join('/');
+    document.getElementById('percorso-maps-btn').style.display='';
+  } else {
+    document.getElementById('percorso-maps-btn').style.display='none';
+  }
+
+  // ── TIMELINE VISUALE ─────────────────────────────────────────────
   const STATI_COLOR={programmato:'#22c55e',consegnato:'#22c55e',non_consegnato:'#ef4444',da_programmare:'#f59e0b',annullato:'#94a3b8'};
   let html=`<div style="padding:12px 16px 6px;display:flex;gap:12px;font-size:12px;color:#64748b">
     <span><i class="fas fa-box" style="color:#B45050"></i> ${nCns} consegn${nCns===1?'a':'e'}</span>
@@ -2745,44 +2774,51 @@ function showPercorso(){
   <div id="percorso-km-row" style="display:none;padding:4px 16px 8px;font-size:13px;color:#1e293b;font-weight:600;border-bottom:1px solid #f1f5f9"></div>
   <div style="padding:8px 16px 16px">`;
 
-  sorted.forEach((c,idx)=>{
-    const isTrasf=c.tipo_destinazione==='emporio';
-    if(isTrasf){
-      const stops=[c.emporio_partenza,...(Array.isArray(c.tappe)&&c.tappe.length?c.tappe:[]),...(c.emporio_destinazione?[c.emporio_destinazione]:[])].filter(Boolean);
-      const fasciaLabel={mattino:'🌤 Mattino',pomeriggio:'🌥 Pomeriggio',entrambi:'🌤🌥 Mattino e pomeriggio'}[c.fascia_trasferimento]||'';
-      const statoCl=STATI_COLOR[c.stato]||'#94a3b8';
-      html+=`<div style="display:flex;gap:10px;margin-bottom:10px;align-items:flex-start">
-        <div style="flex-shrink:0;width:38px;text-align:center">
-          ${fasciaLabel?`<span style="font-size:10px;color:#64748b;font-weight:600;line-height:1.3;display:block;margin-top:2px">${fasciaLabel.replace(/[🌤🌥]/g,'').trim()}</span>`:''}
+  unified.forEach((s,idx)=>{
+    const isLast=idx===unified.length-1;
+    const connector=!isLast?`<div style="width:2px;height:16px;background:#e2e8f0;margin:1px auto 0;width:2px"></div>`:'';
+    if(s.kind==='sede'){
+      const tf=s.transfer;
+      const fasciaLabel=tf?({mattino:'Mattino',pomeriggio:'Pomeriggio',entrambi:'M+P'}[tf.fascia_trasferimento]||''):'';
+      const dotColor=s.isFirst?'#166534':s.isLast?'#991b1b':'#6366f1';
+      const lbl=s.isFirst?'PARTENZA':s.isLast?'ARRIVO':'';
+      const fattorino=s.isFirst&&tf?.fattorino?`<span style="font-size:10px;color:#94a3b8;margin-left:5px"><i class="fas fa-person"></i> ${esc(tf.fattorino)}</span>`:'';
+      html+=`<div style="display:flex;gap:10px;margin-bottom:4px;align-items:flex-start">
+        <div style="flex-shrink:0;width:38px;text-align:right;padding-top:2px">
+          ${fasciaLabel&&s.isFirst?`<span style="font-size:9px;color:#6366f1;font-weight:700">${fasciaLabel}</span>`:''}
         </div>
-        <div style="flex:1;background:#f0f0ff;border-radius:10px;padding:9px 11px;border-left:3px solid #6366f1">
-          <div style="font-size:11px;font-weight:700;color:#6366f1;margin-bottom:5px;display:flex;align-items:center;gap:5px">
-            <i class="fas fa-right-left"></i> TRASFERIMENTO
-            <span style="margin-left:auto;font-size:10px;color:#94a3b8">${(c.fattorino||'')}</span>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:3px;align-items:center">
-            ${stops.map((s,si)=>`
-              ${si>0?`<i class="fas fa-chevron-right" style="font-size:9px;color:#94a3b8"></i>`:''}
-              <span style="font-size:12px;font-weight:${si===0||si===stops.length-1?700:500};color:${si===0?'#166534':si===stops.length-1?'#991b1b':'#374151'}">${esc(s)}</span>
-            `).join('')}
+        <div style="display:flex;flex-direction:column;align-items:center;flex-shrink:0">
+          <div style="width:14px;height:14px;border-radius:50%;background:${dotColor};flex-shrink:0"></div>
+          ${connector}
+        </div>
+        <div style="flex:1;min-width:0;padding-top:1px">
+          <div style="font-size:${s.isFirst||s.isLast?13:12}px;font-weight:${s.isFirst||s.isLast?700:600};color:${s.isFirst?'#166534':s.isLast?'#991b1b':'#374151'}">
+            ${esc(s.nome)}${fattorino}
+            ${lbl?`<span style="font-size:10px;font-weight:600;color:#6366f1;background:#f0f0ff;padding:1px 6px;border-radius:4px;margin-left:5px">${lbl}</span>`:'<span style="font-size:10px;color:#94a3b8;margin-left:4px">tappa</span>'}
           </div>
         </div>
       </div>`;
     } else {
-      const ora=c.fasce_orarie?.length>1?c.fasce_orarie.map(f=>fmtOra(f.da)).join('/'):c.ora_prevista?fmtOra(c.ora_prevista):'';
-      const nome=c.tipo_destinazione==='azienda'?c.destinatario_azienda||c.destinatario_nome:c.destinatario_nome||'';
-      const addr=[c.destinatario_indirizzo,(c.destinatario_cap&&c.destinatario_citta)?c.destinatario_cap+' '+c.destinatario_citta:c.destinatario_citta].filter(Boolean).join(', ');
-      const statoCl=STATI_COLOR[c.stato]||'#f59e0b';
-      const pagLabel=c.tipo_pagamento==='da_pagare'?`<span style="font-size:10px;color:#dc2626;margin-left:6px"><i class="fas fa-coins"></i> Da pagare${c.tempo_pagamento==='dopo'?' dopo':''}</span>`:'';
-      html+=`<div style="display:flex;gap:10px;margin-bottom:10px;align-items:flex-start">
+      const d=s.item;
+      const ora=d.fasce_orarie?.length>1?d.fasce_orarie.map(f=>fmtOra(f.da)).join('/'):d.ora_prevista?fmtOra(d.ora_prevista):'';
+      const nome=d.tipo_destinazione==='azienda'?d.destinatario_azienda||d.destinatario_nome:d.destinatario_nome||'';
+      const addr=[d.destinatario_indirizzo,(d.destinatario_cap&&d.destinatario_citta)?d.destinatario_cap+' '+d.destinatario_citta:d.destinatario_citta].filter(Boolean).join(', ');
+      const statoCl=STATI_COLOR[d.stato]||'#f59e0b';
+      const pagLabel=d.tipo_pagamento==='da_pagare'?`<span style="font-size:10px;color:#dc2626;margin-left:6px"><i class="fas fa-coins"></i> Da pagare${d.tempo_pagamento==='dopo'?' dopo':''}</span>`:'';
+      html+=`<div style="display:flex;gap:10px;margin-bottom:4px;align-items:flex-start">
         <div style="flex-shrink:0;width:38px;text-align:right;padding-top:2px">
           ${ora?`<span style="font-size:11px;font-weight:700;color:#374151;white-space:nowrap">${ora}</span>`:'<span style="font-size:10px;color:#cbd5e1">—</span>'}
         </div>
-        <div style="width:3px;background:${statoCl};border-radius:2px;flex-shrink:0;margin-top:2px;min-height:36px"></div>
-        <div style="flex:1;min-width:0">
+        <div style="display:flex;flex-direction:column;align-items:center;flex-shrink:0">
+          <div style="width:14px;height:14px;border-radius:3px;background:${statoCl};display:flex;align-items:center;justify-content:center">
+            <i class="fas fa-box" style="font-size:7px;color:#fff"></i>
+          </div>
+          ${connector}
+        </div>
+        <div style="flex:1;min-width:0;padding-top:1px">
           <div style="font-size:13px;font-weight:700;color:#1e293b">${esc(nome)}${pagLabel}</div>
           ${addr?`<div style="font-size:11px;color:#64748b;margin-top:1px">${esc(addr)}</div>`:''}
-          ${c.colli?`<div style="font-size:10px;color:#94a3b8;margin-top:1px"><i class="fas fa-boxes-stacked"></i> ${c.colli} colli${c.merce?' — '+esc(c.merce):''}</div>`:''}
+          ${d.colli?`<div style="font-size:10px;color:#94a3b8;margin-top:1px"><i class="fas fa-boxes-stacked"></i> ${d.colli} colli${d.merce?' — '+esc(d.merce):''}</div>`:''}
         </div>
       </div>`;
     }
@@ -2794,8 +2830,8 @@ function showPercorso(){
   document.getElementById('percorso-calc-btn').style.display='';
   document.getElementById('percorso-km-row').style.display='none';
   document.getElementById('modal-percorso').style.display='';
-  // Salvo per calcolo OSRM
-  window._percorsoGiornoItems=sorted;
+  // Salvo la rotta unificata per il calcolo OSRM
+  window._percorsoGiornoUnified=unified;
 }
 
 async function calcolaPercorsoGiorno(){
@@ -2804,15 +2840,14 @@ async function calcolaPercorsoGiorno(){
   btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> Calcolo…';
   row.style.display=''; row.innerHTML='<i class="fas fa-spinner fa-spin" style="color:#94a3b8"></i> Calcolo percorso…';
   try{
-    const stops=[];
-    (window._percorsoGiornoItems||[]).forEach(c=>{
-      if(c.tipo_destinazione==='emporio'){
-        [c.emporio_partenza,...(Array.isArray(c.tappe)&&c.tappe.length?c.tappe:[]),...(c.emporio_destinazione?[c.emporio_destinazione]:[])].filter(Boolean).forEach(n=>stops.push({type:'sede',nome:n}));
-      } else {
-        const addr=[c.destinatario_indirizzo,(c.destinatario_cap&&c.destinatario_citta)?c.destinatario_cap+' '+c.destinatario_citta:c.destinatario_citta].filter(Boolean).join(', ');
-        if(addr) stops.push({type:'addr',addr});
-      }
-    });
+    // Usa la rotta unificata costruita da showPercorso (trasferimenti + consegne interleaved)
+    const raw=window._percorsoGiornoUnified||[];
+    const stops=raw.map(s=>{
+      if(s.kind==='sede') return {type:'sede',nome:s.nome};
+      const d=s.item;
+      const addr=[d.destinatario_indirizzo,(d.destinatario_cap&&d.destinatario_citta)?d.destinatario_cap+' '+d.destinatario_citta:d.destinatario_citta].filter(Boolean).join(', ');
+      return addr?{type:'addr',addr}:null;
+    }).filter(Boolean);
     // Deduplicazione consecutiva
     const uniq=stops.filter((s,i)=>i===0||JSON.stringify(s)!==JSON.stringify(stops[i-1]));
     if(uniq.length<2){row.innerHTML='<i class="fas fa-info-circle" style="color:#94a3b8"></i> Servono almeno 2 fermate per calcolare il percorso';return;}
