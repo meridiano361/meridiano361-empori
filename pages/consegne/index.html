@@ -2697,7 +2697,7 @@ async function _ricaricaSedi(){
 
 /* ── Percorso del giorno ─────────────────────────────────── */
 
-function showPercorso(){
+async function showPercorso(){
   const dk=dateKey(_curDate);
   const dayItems=_consegne.filter(c=>c.data_consegna===dk||
     (c.data_consegna&&c.data_consegna_fine&&c.data_consegna<=dk&&c.data_consegna_fine>=dk));
@@ -2707,47 +2707,106 @@ function showPercorso(){
   const deliveries=dayItems.filter(c=>c.tipo_destinazione!=='emporio');
   const nCns=deliveries.length, nTrasf=transfers.length;
 
-  // Converte un orario "HH:MM" in minuti dall'inizio giornata
-  const _toMin=t=>{if(!t)return 99*60;const[h,m]=t.split(':').map(Number);return h*60+m;};
-  const _deliveryTime=d=>d.ora_prevista||d.fasce_orarie?.[0]?.da||null;
+  // Mostra subito il modal con spinner mentre geocodifichiamo
+  document.getElementById('percorso-title').textContent='Percorso — '+fmtDataIta(dk);
+  document.getElementById('percorso-calc-btn').style.display='none';
+  document.getElementById('percorso-maps-btn').style.display='none';
+  document.getElementById('percorso-km-row').style.display='none';
+  document.getElementById('percorso-body').innerHTML=
+    `<div style="padding:28px 16px;text-align:center;color:#6366f1">
+      <i class="fas fa-route" style="font-size:28px;margin-bottom:10px;display:block;animation:spin 1.2s linear infinite"></i>
+      <div style="font-size:13px;font-weight:600;color:#374151">Ottimizzazione percorso geografico…</div>
+      <div style="font-size:11px;color:#94a3b8;margin-top:4px">Calcolo posizione delle consegne lungo il tragitto</div>
+    </div>
+    <style>@keyframes spin{to{transform:rotate(360deg)}}</style>`;
+  document.getElementById('modal-percorso').style.display='';
 
-  // ── ROTTA UNIFICATA ──────────────────────────────────────────────
-  // Colonna vertebrale = tappe del trasferimento principale (origine fissa, destinazione fissa).
-  // Le consegne vengono inserite nell'ordine stimato tra le tappe intermedie.
-  // Questo garantisce che la URL Maps abbia l'origine e la destinazione corrette e le
-  // consegne interleaved invece di appendere tutto in fondo.
+  // ── HELPER: distanza 2D approssimata (lon/lat, sufficiente per confronto relativo) ──
+  const _d2=(a,b)=>Math.hypot((a[0]-b[0])*0.72,(a[1]-b[1])); // 0.72≈cos(45°)
+
+  // ── HELPER: geocodifica un indirizzo di consegna con cache ──
+  async function _geocodeAddr(addr){
+    if(!addr) return null;
+    if(_percorsoCoords[addr]) return _percorsoCoords[addr];
+    const wait=400-(Date.now()-_lastGeocode); if(wait>0) await new Promise(r=>setTimeout(r,wait));
+    _lastGeocode=Date.now();
+    try{
+      const res=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(addr+', Italia')}&format=json&limit=1&countrycodes=it`);
+      const data=await res.json();
+      if(!data.length) return null;
+      const c=[parseFloat(data[0].lon),parseFloat(data[0].lat)];
+      _percorsoCoords[addr]=c; return c;
+    }catch(e){return null;}
+  }
+
+  // ── COSTRUZIONE ROTTA ──────────────────────────────────────────────
+  // Algoritmo: "cheapest insertion" geografico.
+  // Per ogni consegna, trova la coppia di tappe backbone (Bi→Bi+1) dove
+  // inserirla minimizza il detour aggiuntivo: dist(Bi,D)+dist(D,Bi+1)-dist(Bi,Bi+1).
+  // Questo è il criterio usato dai navigatori per ottimizzare tappe multiple.
+
   let unified=[];
 
   if(transfers.length>0){
     const tf=transfers[0];
     const backbone=[tf.emporio_partenza,...(Array.isArray(tf.tappe)&&tf.tappe.length?tf.tappe:[]),...(tf.emporio_destinazione?[tf.emporio_destinazione]:[])].filter(Boolean);
-    // Stima minutaggio per ogni tappa backbone (distribuzione uniforme)
-    const baseMin=tf.fascia_trasferimento==='pomeriggio'?14*60:8*60+30;
-    const endMin =tf.fascia_trasferimento==='pomeriggio'?20*60:17*60;
-    backbone.forEach((nome,i)=>{
-      const t=backbone.length>1?baseMin+Math.round((endMin-baseMin)*i/(backbone.length-1)):baseMin;
-      unified.push({kind:'sede',nome,timeMin:t,isFirst:i===0,isLast:i===backbone.length-1,transfer:tf});
-    });
-    // Eventuali trasferimenti aggiuntivi: aggiungi le loro tappe come nodi intermedi
+
+    // Costruisci route iniziale con solo le tappe backbone
+    let route=backbone.map((nome,i)=>({
+      kind:'sede', nome,
+      isFirst:i===0, isLast:i===backbone.length-1,
+      transfer:tf, coord:null
+    }));
+
+    // Geocodifica tutte le tappe backbone
+    for(let i=0;i<route.length;i++){
+      try{ route[i].coord=await _geocodeStop(route[i].nome); }
+      catch(e){ route[i].coord=null; }
+    }
+
+    // Aggiungi trasferimenti secondari (rari: 2 trasf nello stesso giorno)
     for(const tf2 of transfers.slice(1)){
       const bb2=[tf2.emporio_partenza,...(tf2.tappe||[]),...(tf2.emporio_destinazione?[tf2.emporio_destinazione]:[])].filter(Boolean);
-      const b2=tf2.fascia_trasferimento==='pomeriggio'?14*60:8*60+30;
-      bb2.forEach((nome,i)=>unified.push({kind:'sede',nome,timeMin:b2+i*30,isFirst:false,isLast:false,transfer:tf2}));
+      // Inseriscile prima dell'ultima tappa del percorso principale
+      const insertAt=Math.max(0,route.length-1);
+      for(const nome of bb2.slice(1,-1)){ // skip partenza/arrivo già presenti
+        let c=null; try{c=await _geocodeStop(nome);}catch(e){}
+        route.splice(insertAt,0,{kind:'sede',nome,isFirst:false,isLast:false,transfer:tf2,coord:c});
+      }
     }
-    // Consegne: inserisci con il loro orario tra origine e destinazione
-    deliveries.forEach(d=>unified.push({kind:'delivery',item:d,timeMin:_toMin(_deliveryTime(d))}));
-    // Ordina: origine fissa → (tappe intermedie + consegne) per tempo → destinazione fissa
-    const first=unified.find(s=>s.isFirst), last=unified.find(s=>s.isLast);
-    const middle=unified.filter(s=>!s.isFirst&&!s.isLast);
-    middle.sort((a,b)=>a.timeMin-b.timeMin);
-    unified=[first,...middle,last].filter(Boolean);
+
+    // Inserimento ottimale delle consegne
+    const allCoordsOk=route.every(s=>s.coord!==null);
+    for(const d of deliveries){
+      const dAddr=[d.destinatario_indirizzo,(d.destinatario_cap&&d.destinatario_citta)?d.destinatario_cap+' '+d.destinatario_citta:d.destinatario_citta].filter(Boolean).join(', ');
+      const dCoord=allCoordsOk?await _geocodeAddr(dAddr):null;
+      const node={kind:'delivery',item:d,coord:dCoord};
+      if(dCoord&&allCoordsOk){
+        // Cheapest insertion: trova la coppia (route[i], route[i+1]) con costo minimo
+        let bestPos=route.length-1, bestCost=Infinity;
+        for(let i=0;i<route.length-1;i++){
+          const A=route[i].coord, B=route[i+1].coord;
+          if(!A||!B) continue;
+          const cost=_d2(A,dCoord)+_d2(dCoord,B)-_d2(A,B);
+          if(cost<bestCost){bestCost=cost;bestPos=i+1;}
+        }
+        route.splice(bestPos,0,node);
+      } else {
+        // Fallback senza coordinate: inserisci prima dell'ultima tappa
+        route.splice(route.length-1,0,node);
+      }
+    }
+    unified=route;
+
   } else {
-    // Solo consegne: ordina per orario
-    deliveries.sort((a,b)=>_toMin(_deliveryTime(a))-_toMin(_deliveryTime(b)));
-    deliveries.forEach(d=>unified.push({kind:'delivery',item:d,timeMin:_toMin(_deliveryTime(d))}));
+    // Solo consegne (nessun trasferimento): ordina per orario
+    const _toMin=t=>{if(!t)return 99*60;const[h,m]=t.split(':').map(Number);return h*60+m;};
+    const _dt=d=>d.ora_prevista||d.fasce_orarie?.[0]?.da||null;
+    deliveries.sort((a,b)=>_toMin(_dt(a))-_toMin(_dt(b)));
+    deliveries.forEach(d=>unified.push({kind:'delivery',item:d,coord:null}));
   }
 
-  // ── URL MAPS (rotta unificata) ───────────────────────────────────
+  // ── URL MAPS ─────────────────────────────────────────────────────
   const _stopAddr=s=>{
     if(s.kind==='sede'){
       const sd=_sediPartenza.find(x=>x.nome===s.nome);
@@ -2761,8 +2820,6 @@ function showPercorso(){
   if(mapsUniq.length>1){
     document.getElementById('percorso-maps-btn').href='https://www.google.com/maps/dir/'+mapsUniq.map(a=>encodeURIComponent(a)).join('/');
     document.getElementById('percorso-maps-btn').style.display='';
-  } else {
-    document.getElementById('percorso-maps-btn').style.display='none';
   }
 
   // ── TIMELINE VISUALE ─────────────────────────────────────────────
@@ -2776,7 +2833,7 @@ function showPercorso(){
 
   unified.forEach((s,idx)=>{
     const isLast=idx===unified.length-1;
-    const connector=!isLast?`<div style="width:2px;height:16px;background:#e2e8f0;margin:1px auto 0;width:2px"></div>`:'';
+    const connector=!isLast?`<div style="width:2px;height:16px;background:#e2e8f0;margin:1px auto 0"></div>`:'';
     if(s.kind==='sede'){
       const tf=s.transfer;
       const fasciaLabel=tf?({mattino:'Mattino',pomeriggio:'Pomeriggio',entrambi:'M+P'}[tf.fascia_trasferimento]||''):'';
@@ -2826,11 +2883,7 @@ function showPercorso(){
   html+='</div>';
 
   document.getElementById('percorso-body').innerHTML=html;
-  document.getElementById('percorso-title').textContent='Percorso — '+fmtDataIta(dateKey(_curDate));
   document.getElementById('percorso-calc-btn').style.display='';
-  document.getElementById('percorso-km-row').style.display='none';
-  document.getElementById('modal-percorso').style.display='';
-  // Salvo la rotta unificata per il calcolo OSRM
   window._percorsoGiornoUnified=unified;
 }
 
