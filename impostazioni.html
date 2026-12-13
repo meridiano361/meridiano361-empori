@@ -7293,14 +7293,23 @@
       return (w.length > 4 && 'AEIOU'.includes(w[w.length - 1])) ? w.slice(0, -1) : w;
     }
 
-    // Stopwords italiane generiche (non discriminanti per prodotto)
+    // Stopwords: articoli/preposizioni italiane + prefissi formato codice (non discriminanti)
     const _DUPL_STOP = new Set(['DI','DEL','DELLA','DELLO','DEI','DEGLI','DELLE','DA','IN',
-      'CON','SU','PER','AL','IL','LA','LE','LO','UN','UNA','UNO','ED']);
+      'CON','SU','PER','AL','IL','LA','LE','LO','UN','UNA','UNO','ED',
+      'CTM','REF','EAN','COD','ART','SKU']);
 
-    // Ritorna l'insieme dei token significativi (normalizzati + stemmed)
+    // Ritorna l'insieme dei token significativi (normalizzati + stemmed).
+    // Include le singole lettere maiuscole (A, B, T, S…) perché in un nome prodotto
+    // identificano quasi sempre una variante (es. "Bagno doccia A" ≠ "Bagno doccia T").
+    // Esclude token puramente numerici (codici prodotto o quantità senza unità inseriti
+    // nella descrizione) per evitare che "1234" vs "1235" venga trattato come variante.
     function _duplTokens(s) {
       return new Set(_duplNorm(s).split(' ')
-        .filter(w => w.length > 2 && !_DUPL_STOP.has(w))
+        .filter(w => {
+          if (!w || _DUPL_STOP.has(w)) return false;
+          if (/^\d+$/.test(w)) return false;              // numero puro → probabile codice/EAN nella descrizione
+          return w.length > 2 || (w.length === 1 && /^[A-Z]$/.test(w));  // token lungo O lettera-variante
+        })
         .map(_duplStem));
     }
 
@@ -7327,13 +7336,22 @@
       return Math.min(1, (diffA.length + diffB.length) / 4);
     }
 
-    // Estrae il nucleo numerico del codice: rimuove prefisso alpha (CTM, REF…) e zeri iniziali
-    // "CTM0000123400" → "123400", "1234" → "1234", "REF-001234" → "1234"
+    // Estrae il nucleo numerico del codice:
+    // 1. Rimuove prefisso alfabetico (CTM, REF, EAN…) e caratteri separatori
+    // 2. Rimuove zeri iniziali
+    // 3. Per il formato CTM (CTM + zeros + numero + "00"): strip del suffisso "00" di padding
+    //    "CTM0000123400" → "1234", "1234" → "1234", "REF-001234" → "1234"
     function _duplCodCore(c) {
       if (!c) return '';
-      let s = (c + '').toUpperCase().replace(/[\s\-_.]/g, '');
-      s = s.replace(/^[A-Z]+/, '');       // rimuove prefisso alfabetico
-      s = s.replace(/^0+/, '') || '0';    // rimuove zeri iniziali
+      const raw = (c + '').toUpperCase().replace(/[\s\-_.]/g, '');
+      const isCTM = raw.startsWith('CTM');
+      let s = raw.replace(/^[A-Z]+/, '');     // rimuove prefisso alfabetico
+      s = s.replace(/^0+/, '') || '0';        // rimuove zeri iniziali
+      // Formato CTM: il suffisso "00" è padding fisso, strip solo se il risultato rimane >= 2 cifre
+      if (isCTM && s.length >= 4 && s.endsWith('00')) {
+        const stripped = s.slice(0, -2).replace(/^0+/, '');
+        if (stripped.length >= 2) s = stripped;
+      }
       return s;
     }
 
@@ -7415,8 +7433,12 @@
         if (vp >= 0.45) return;
         viste.add(key);
         const score = cs * 0.65 + ds * 0.35 - vp * 0.3;
+        const rawA = (pa.codice||'').toUpperCase().replace(/[\s\-_.]/g,'');
+        const rawB = (pb.codice||'').toUpperCase().replace(/[\s\-_.]/g,'');
         const codLbl = cs >= 0.95
-          ? `Codice uguale (normalizzato: ${_duplCodCore(pa.codice)})`
+          ? (rawA === rawB
+              ? `Codice identico (${pa.codice})`
+              : `Codici equivalenti dopo normalizzazione (${pa.codice} → ${_duplCodCore(pa.codice)})`)
           : `Codice corrispondente (${pa.codice} ≈ ${pb.codice})`;
         const descLbl = ds >= 0.65 ? ` · descrizione simile (${Math.round(ds*100)}%)`
                       : ds >= 0.35 ? ` · descrizione parzialmente simile` : '';
@@ -7428,16 +7450,15 @@
         for (let i=0; i<gruppo.length-1; i++) for (let j=i+1; j<gruppo.length; j++)
           _checkCodCoppia(gruppo[i], gruppo[j]);
       }
-      // 2b: nucleo corto che è prefisso di nucleo lungo (es: "1234" ⊆ "123400")
+      // 2b: nucleo corto + "00" = nucleo lungo (formato non-CTM con padding fisso "00")
+      // Solo coppie dove lc = sc + "00" esattamente, per evitare falsi positivi su prefissi generici
       const _cores = Object.keys(byCodCore);
       const _shCores = _cores.filter(c => c.length >= 3 && c.length <= 7);
-      const _loCores = _cores.filter(c => c.length >  3);
       for (const sc of _shCores) {
-        for (const lc of _loCores) {
-          if (sc === lc || !lc.startsWith(sc)) continue;
-          for (const pa of byCodCore[sc]) for (const pb of byCodCore[lc])
-            _checkCodCoppia(pa, pb);
-        }
+        const lc = sc + '00';
+        if (!byCodCore[lc]) continue;
+        for (const pa of byCodCore[sc]) for (const pb of byCodCore[lc])
+          _checkCodCoppia(pa, pb);
       }
 
       // ── 3. Match per descrizione simile (con filtro varianti) ────
