@@ -324,7 +324,7 @@
 <div id="wa-sheet" style="display:none" onclick="if(event.target===this)chiudiWASheet()">
   <div class="wa-box">
     <div class="wa-title"><i class="fab fa-whatsapp" style="color:#25D366;font-size:20px"></i> Invia al gruppo Consegne</div>
-    <div class="wa-subtitle">Il testo viene copiato — nel gruppo premi ⌘V per incollare</div>
+    <div class="wa-subtitle">Clicca per copiare il testo — poi vai al gruppo e premi ⌘V</div>
     <div class="wa-msg" id="wa-msg-preview"></div>
     <div class="wa-actions">
       <button class="wa-btn-send" onclick="inviaWA()"><i class="fab fa-whatsapp"></i> Copia &amp; Apri gruppo</button>
@@ -2478,44 +2478,41 @@ function chiudiWASheet(){
 }
 
 function inviaWA(){
-  // 1. Copia negli appunti (execCommand sincrono nel click handler)
-  const ta = document.createElement('textarea');
-  ta.value = _waMsg;
-  ta.style.cssText = 'position:fixed;top:0;left:0;width:2em;height:2em;opacity:0.01;z-index:-1';
-  document.body.appendChild(ta);
-  ta.focus(); ta.select();
-  const copiato = document.execCommand('copy');
-  document.body.removeChild(ta);
+  const btn = document.querySelector('.wa-btn-send');
+  const sub = document.querySelector('.wa-subtitle');
 
-  // 2. Prova ad aprire il gruppo (window.open restituisce null se bloccato)
-  const waWin = window.open('https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81', '_blank');
-  chiudiWASheet();
+  function afterCopy(ok){
+    if(ok){
+      // Bottone diventa "Vai al gruppo" — click diretto = mai bloccato da popup blocker
+      if(btn){
+        btn.innerHTML = '<i class="fab fa-whatsapp"></i> ✓ Copiato — ora vai al gruppo';
+        btn.style.background = '#128C7E';
+        btn.onclick = function(){
+          window.open('https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81','_blank');
+          chiudiWASheet();
+        };
+      }
+      if(sub) sub.innerHTML = '<strong>Testo copiato!</strong> Clicca sopra per aprire il gruppo, poi incolla con ⌘V';
+    } else {
+      if(btn){ btn.textContent = 'Errore copia — riprova'; btn.style.background='#dc2626'; }
+    }
+  }
 
-  if(!waWin){
-    // Popup bloccato: mostra dialog con link manuale
-    const ov = document.createElement('div');
-    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center';
-    ov.innerHTML = `<div style="background:#fff;border-radius:18px;padding:28px 24px;max-width:300px;width:90%;text-align:center;font-family:inherit">
-      <div style="font-size:28px;margin-bottom:10px">📋</div>
-      <div style="font-size:15px;font-weight:800;color:#1e293b;margin-bottom:6px">${copiato?'✓ Testo copiato!':'Testo pronto'}</div>
-      <div style="font-size:13px;color:#64748b;margin-bottom:20px">Chrome ha bloccato l'apertura automatica.<br>Clicca qui sotto per aprire il gruppo:</div>
-      <a href="https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81" target="_blank" rel="noopener"
-         style="display:block;background:#25D366;color:#fff;padding:13px;border-radius:12px;font-weight:800;text-decoration:none;font-size:14px;margin-bottom:10px"
-         onclick="this.closest('[style*=inset]').remove()">
-        <i class="fab fa-whatsapp"></i> Apri gruppo Consegne
-      </a>
-      <div style="font-size:12px;color:#64748b">Poi incolla con <strong>⌘V</strong></div>
-      <button onclick="this.closest('[style*=inset]').remove()" style="margin-top:14px;background:none;border:none;color:#94a3b8;cursor:pointer;font-size:12px;font-family:inherit">Chiudi</button>
-    </div>`;
-    ov.onclick = e=>{ if(e.target===ov) ov.remove(); };
-    document.body.appendChild(ov);
-  } else {
-    // Gruppo aperto correttamente: toast con istruzione
-    const t = document.createElement('div');
-    t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#128C7E;color:#fff;padding:16px 26px;border-radius:14px;font-size:15px;font-weight:800;z-index:99999;box-shadow:0 4px 24px rgba(0,0,0,.35);text-align:center;line-height:1.7;white-space:nowrap';
-    t.innerHTML = '✓ Testo copiato<br><span style="font-size:13px;font-weight:500">Nel gruppo premi <strong>⌘V</strong> per incollare</span>';
-    document.body.appendChild(t);
-    setTimeout(()=>t.remove(), 8000);
+  // Clipboard moderno (HTTPS, nessun permesso richiesto su Chrome)
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(_waMsg).then(()=>afterCopy(true)).catch(()=>execFallback());
+  } else { execFallback(); }
+
+  function execFallback(){
+    const ta = document.createElement('textarea');
+    ta.value = _waMsg;
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:2em;height:2em;opacity:0.01;z-index:-1';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    afterCopy(ok);
   }
 }
 
