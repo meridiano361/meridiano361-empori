@@ -1,19 +1,11 @@
 import webpush from "npm:web-push@3";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import {
-  italyNow,
-  loadRules,
-  resolveAndSend,
-  type VapidConfig,
-} from "../_shared/notifiche_lib.ts";
+import { italyNow, getPushSubs, sendPushBatch, type VapidConfig } from "../_shared/notifiche_lib.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-
-// Fallback hardcoded destinatari (usato se nessuna regola attiva)
-const DESTINATARI_FALLBACK = ["Emilio Mazzolari", "Chiara Monteverdi"];
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -21,18 +13,18 @@ Deno.serve(async (req) => {
   const VAPID_PUB  = Deno.env.get("VAPID_PUBLIC_KEY")  ?? "";
   const VAPID_PRIV = Deno.env.get("VAPID_PRIVATE_KEY") ?? "";
   const VAPID_SUB  = Deno.env.get("VAPID_SUBJECT")     ?? "mailto:info@meridiano361.it";
-
   const vapid: VapidConfig = { pub: VAPID_PUB, priv: VAPID_PRIV, subject: VAPID_SUB };
 
-  const urlObj  = new URL(req.url);
-  const dryrun  = urlObj.searchParams.get("dryrun") === "1";
-  const force   = dryrun || urlObj.searchParams.get("force") === "1";
+  const urlObj = new URL(req.url);
+  const dryrun = urlObj.searchParams.get("dryrun") === "1";
+  const force  = dryrun || urlObj.searchParams.get("force") === "1";
 
-  const { hour, day, month } = italyNow();
+  const { hour, day, month, year } = italyNow();
 
-  if (!force && hour !== 9) {
+  // Esegui solo alle 8:30 italiane (cron fires a :30 UTC 6,7 → 8:30 CEST/CET)
+  if (!force && hour !== 8) {
     return new Response(
-      JSON.stringify({ skipped: true, reason: `ora italiana: ${hour}h (non le 9:00)` }),
+      JSON.stringify({ skipped: true, reason: `ora ${hour}h, non sono le 8:30` }),
       { headers: { "Content-Type": "application/json", ...CORS } },
     );
   }
@@ -44,17 +36,19 @@ Deno.serve(async (req) => {
 
   const log: string[] = [];
 
-  // Clienti che compiono gli anni oggi
-  const { data: clientiBirthday, error: bdErr } = await db
+  // 1. Clienti che compiono gli anni oggi
+  const { data: tuttiClienti, error: bdErr } = await db
     .from("clienti")
     .select("id, nome, cognome, data_nascita")
     .not("data_nascita", "is", null);
 
   if (bdErr) {
-    return new Response(JSON.stringify({ error: bdErr.message }), { status: 500, headers: { "Content-Type": "application/json", ...CORS } });
+    return new Response(JSON.stringify({ error: bdErr.message }), {
+      status: 500, headers: { "Content-Type": "application/json", ...CORS },
+    });
   }
 
-  const oggiCompleanni = (clientiBirthday ?? []).filter((c: { data_nascita: string }) => {
+  const oggiCompleanni = (tuttiClienti ?? []).filter((c: { data_nascita: string }) => {
     const d = new Date(c.data_nascita);
     return d.getDate() === day && (d.getMonth() + 1) === month;
   });
@@ -66,138 +60,109 @@ Deno.serve(async (req) => {
     );
   }
 
-  // Recupera tipo tessera per ogni cliente
-  const clienteIds = oggiCompleanni.map((c: { id: unknown }) => c.id);
-  const { data: tessereRows } = await db
-    .from("tessere")
-    .select("cliente_id, tipo")
-    .in("cliente_id", clienteIds);
-
-  const tipoMap = new Map<number, string>(
-    (tessereRows ?? []).map((t: { cliente_id: number; tipo: string }) => [t.cliente_id as number, t.tipo as string])
-  );
-
-  const nCompleanni = oggiCompleanni.length;
-  const nomi = oggiCompleanni.map((c: { cognome?: string; nome: string }) =>
-    `${c.cognome ?? ""} ${c.nome}`.trim()
+  const nomi = oggiCompleanni.map((c: { nome: string; cognome?: string }) =>
+    `${c.nome}${c.cognome ? " " + c.cognome : ""}`.trim()
   ).join(", ");
 
-  const results = {
-    sent: 0, failed: 0, emails: 0,
-    compleanni: oggiCompleanni.map((c: { cognome?: string; nome: string }) => `${c.cognome ?? ""} ${c.nome}`.trim()),
-    dryrun,
-    date: `${day}/${month}`,
-    log,
-  };
+  log.push(`Compleanni oggi (${day}/${month}): ${nomi}`);
 
-  // Carica regole
-  const rules = await loadRules(db, "compleanni");
-  log.push(`Regole trovate: ${rules.length}`);
+  // 2. Operatori in turno oggi
+  const [
+    { data: rawTurni },
+    { data: tuttiOp },
+    { data: prefsDisab },
+  ] = await Promise.all([
+    db.from("turni")
+      .select("emporio, turno, operatori, assenze")
+      .eq("anno", year).eq("mese", month).eq("giorno", day).eq("aperto", true),
+    db.from("operatori").select("id, nome").eq("attivo", true),
+    db.from("operatore_notif_prefs")
+      .select("operatore_id").eq("tipo", "generali").eq("abilitato", false),
+  ]);
 
-  const activeRules = rules.filter(r => r.quando_tipo === "giorno_stesso" || r.quando_tipo == null);
+  if (!rawTurni?.length) {
+    return new Response(
+      JSON.stringify({ skipped: true, reason: "nessun turno aperto oggi, nessuna notifica inviata", compleanni: nomi }),
+      { headers: { "Content-Type": "application/json", ...CORS } },
+    );
+  }
 
-  if (activeRules.length > 0) {
-    // Usa le regole configurate: un invio per cliente (titolo/corpo con sostituzioni)
-    for (const rule of activeRules) {
-      for (const c of oggiCompleanni) {
-        const tipo = tipoMap.get(c.id) ?? "standard";
-        const nomeCompleto = `${c.cognome ?? ""} ${c.nome}`.trim();
-        let corpo = (rule.descrizione ?? "Compleanno di {nomi} oggi!")
-          .replace(/\{n\}/g, String(nCompleanni))
-          .replace(/\{nomi\}/g, nomeCompleto);
-
-        if (tipo === "ambassador") {
-          corpo += " ★ Ambassador — ricorda il 10% di sconto nel mese del compleanno.";
-        }
-
-        const titolo = (rule.nome ?? "M361 — Compleanno cliente")
-          .replace(/\{n\}/g, String(nCompleanni))
-          .replace(/\{nomi\}/g, nomeCompleto);
-
-        if (!dryrun) {
-          const r = await resolveAndSend(db, rule, vapid, log, {
-            title: titolo,
-            body: corpo,
-            url: "/pages/tessere/index.html",
-            tag: `m361-bday-${c.id}-${day}-${month}`,
-          });
-          results.sent    += r.sent;
-          results.failed  += r.failed;
-          results.emails  += r.emails;
-        } else {
-          results.sent++;
-        }
-      }
-    }
-  } else {
-    // FALLBACK: comportamento hardcoded originale
-    log.push("Nessuna regola attiva — uso fallback hardcoded");
-
-    if (!VAPID_PUB || !VAPID_PRIV) {
-      return new Response(JSON.stringify({ error: "VAPID keys mancanti" }), { status: 500, headers: { "Content-Type": "application/json", ...CORS } });
-    }
-
-    const { data: subsRaw } = await db
-      .from("push_subscriptions")
-      .select("operatore_nome, endpoint, subscription")
-      .in("operatore_nome", DESTINATARI_FALLBACK);
-
-    const subs = subsRaw ?? [];
-
-    if (!subs.length) {
-      return new Response(
-        JSON.stringify({ skipped: true, reason: "nessuna subscription per i destinatari fallback" }),
-        { headers: { "Content-Type": "application/json", ...CORS } },
-      );
-    }
-
-    webpush.setVapidDetails(VAPID_SUB, VAPID_PUB, VAPID_PRIV);
-
-    for (const c of oggiCompleanni) {
-      const tipo = tipoMap.get(c.id) ?? "standard";
-      const nomeCompleto = `${c.cognome ?? ""} ${c.nome}`.trim();
-
-      let body = `Compleanno di ${nomeCompleto} oggi!`;
-      if (tipo === "ambassador") body += " ★ Ambassador — ricorda il 10% di sconto nel mese del compleanno.";
-
-      const payload = JSON.stringify({
-        title: "M361 — Compleanno cliente",
-        body,
-        url: "/pages/tessere/index.html",
-        tag: `m361-bday-${c.id}-${day}-${month}`,
-      });
-
-      if (!dryrun) {
-        const sends = await Promise.allSettled(
-          subs.map((sub: { subscription: unknown }) =>
-            webpush.sendNotification(sub.subscription as webpush.PushSubscription, payload, { urgency: "normal", TTL: 86400 })
-          )
-        );
-        sends.forEach((r, i) => {
-          if (r.status === "fulfilled") {
-            results.sent++;
-          } else {
-            const e = r.reason as { statusCode?: number; message?: string };
-            if (e?.statusCode === 404 || e?.statusCode === 410) {
-              db.from("push_subscriptions").delete().eq("endpoint", (subs[i] as { endpoint: string }).endpoint);
-            } else {
-              results.failed++;
-              log.push(`${(subs[i] as { operatore_nome: string }).operatore_nome}: ${e?.message?.slice(0, 80)}`);
-            }
-          }
-        });
-      } else {
-        results.sent += subs.length;
-      }
+  // Nomi degli operatori assenti oggi
+  const assentiOggi = new Set<string>();
+  for (const t of rawTurni) {
+    for (const key of Object.keys(t.assenze ?? {})) {
+      const nome = key.split("|").slice(4).join("|");
+      if (nome) assentiOggi.add(nome.toLowerCase().trim());
     }
   }
 
-  // Riepilogo: invia un unico push riassuntivo con tutti i nomi (solo se > 1 compleanno e si sono usate le regole)
-  if (activeRules.length > 0 && nCompleanni > 1 && !dryrun) {
-    log.push(`Riepilogo: ${nCompleanni} compleanni oggi — ${nomi}`);
+  // Nomi unici in turno oggi (non rimossi, non assenti)
+  const nomiInTurno = new Set<string>();
+  for (const t of rawTurni) {
+    for (const op of (t.operatori ?? []) as Array<{ nome?: string; rimosso?: boolean }>) {
+      if (!op.nome || op.rimosso) continue;
+      if (assentiOggi.has(op.nome.toLowerCase().trim())) continue;
+      nomiInTurno.add(op.nome.toLowerCase().trim());
+    }
   }
 
-  return new Response(JSON.stringify({ ...results }, null, 2), {
-    headers: { "Content-Type": "application/json", ...CORS },
+  log.push(`Operatori in turno oggi: ${[...nomiInTurno].join(", ") || "nessuno"}`);
+
+  if (!nomiInTurno.size) {
+    return new Response(
+      JSON.stringify({ skipped: true, reason: "nessun operatore in turno oggi", compleanni: nomi }),
+      { headers: { "Content-Type": "application/json", ...CORS } },
+    );
+  }
+
+  // Mappa nome → id operatore
+  const nomeToId = new Map<string, string>();
+  for (const op of tuttiOp ?? []) {
+    if (op.nome) nomeToId.set(op.nome.toLowerCase().trim(), op.id);
+  }
+
+  const disabledIds = new Set((prefsDisab ?? []).map(p => p.operatore_id as string));
+
+  // UUID degli operatori in turno, esclusi chi ha disabilitato le notifiche generali
+  const opIds: string[] = [];
+  for (const nome of nomiInTurno) {
+    const id = nomeToId.get(nome);
+    if (id && !disabledIds.has(id)) opIds.push(id);
+  }
+
+  log.push(`Destinatari notifica: ${opIds.length} operatori`);
+
+  if (!opIds.length) {
+    return new Response(
+      JSON.stringify({ skipped: true, reason: "nessun destinatario abilitato", compleanni: nomi }),
+      { headers: { "Content-Type": "application/json", ...CORS } },
+    );
+  }
+
+  // 3. Push subscriptions dei destinatari
+  webpush.setVapidDetails(vapid.subject, vapid.pub, vapid.priv);
+  const subs = await getPushSubs(db, opIds);
+  log.push(`Subscriptions trovate: ${subs.length}`);
+
+  // 4. Una sola notifica con tutti i compleanni del giorno
+  const nCompleanni = oggiCompleanni.length;
+  const corpo = nCompleanni === 1
+    ? `Oggi e il compleanno di ${nomi}. Ricorda di fare gli auguri!`
+    : `Compleanni di oggi: ${nomi}. Ricorda di fare gli auguri!`;
+
+  const payload = JSON.stringify({
+    title: "Meridiano 361",
+    body: corpo,
+    url: "/pages/rubrica/index.html",
+    tag: `m361-bday-${day}-${month}-${year}`,
   });
+
+  if (!dryrun) {
+    await sendPushBatch(subs, payload, vapid);
+  }
+
+  return new Response(
+    JSON.stringify({ ok: true, dryrun, compleanni: nomi, destinatari: opIds.length, subscriptions: subs.length, log }),
+    { headers: { "Content-Type": "application/json", ...CORS } },
+  );
 });
