@@ -603,9 +603,11 @@ function clearDraft() {
 }
 
 // ── CATALOG ────────────────────────────────────────────────────────────────
+// Supabase restituisce max 1000 righe per richiesta: legge a blocchi finché finisce
+async function _fetchAllRows(mk){const out=[];for(let o=0;;o+=1000){const{data,error}=await mk().range(o,o+999);if(error)return{data:out,error};out.push(...(data||[]));if(!data||data.length<1000)break;}return{data:out,error:null};}
 async function loadCatalogo() {
   try {
-    const { data, error } = await db.from('prodotti_catalogo').select('*').order('descrizione');
+    const { data, error } = await _fetchAllRows(()=>db.from('prodotti_catalogo').select('*').order('descrizione').order('id'));
     if (error) throw error;
     _catalogo = data || [];
   } catch(e) {

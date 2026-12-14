@@ -287,13 +287,15 @@ let pendingSave = {};    // { codice: true } prodotti da salvare
 let sortState  = { field: null, dir: 'asc' };  // field: null | 'code' | 'desc' | 'pvp'
 
 // ── INIT ──────────────────────────────────────────────────────────
+// Supabase restituisce max 1000 righe per richiesta: legge a blocchi finché finisce
+async function _fetchAllRows(mk){const out=[];for(let o=0;;o+=1000){const{data,error}=await mk().range(o,o+999);if(error)return{data:out,error};out.push(...(data||[]));if(!data||data.length<1000)break;}return{data:out,error:null};}
 async function init() {
   if (!propId) { showErr('ID proposta mancante.'); return; }
 
   const [{ data: prop, error: e1 }, { data: cat, error: e2 }, { data: rig, error: e3 }] =
     await Promise.all([
       db.from('rifornimento_proposte').select('*').eq('id', propId).single(),
-      db.from('prodotti_catalogo').select('*').eq('active', true).order('sort_order'),
+      _fetchAllRows(()=>db.from('prodotti_catalogo').select('*').eq('active', true).order('sort_order').order('id')),
       db.from('rifornimento_proposte_righe').select('*').eq('proposal_id', propId),
     ]);
 

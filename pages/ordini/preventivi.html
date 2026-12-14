@@ -3292,12 +3292,14 @@ let _sprodFotoUrl = null;
     s.textContent=`.ac-prod-drop{background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.13);overflow:hidden;overflow-y:auto;max-height:260px}.ac-prod-item{padding:8px 12px;cursor:pointer;transition:background .1s;border-bottom:1px solid #f1f5f9}.ac-prod-item:last-child{border-bottom:none}.ac-prod-item:hover{background:#f8fafc}.ac-prod-top{display:flex;align-items:center;gap:6px;margin-bottom:2px}.ac-prod-code{font-family:monospace;font-size:10px;color:#94a3b8}.ac-prod-src{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:1px 5px;border-radius:3px;background:#f1f5f9;color:#64748b}.ac-prod-name{font-size:13px;font-weight:700;color:#1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ac-prod-price{font-size:11px;font-weight:600;color:#B5453A;margin-top:2px}`;
     document.head.appendChild(s);
 })();
+// Supabase restituisce max 1000 righe per richiesta: legge a blocchi finché finisce
+async function _fetchAllRows(mk){const out=[];for(let o=0;;o+=1000){const{data,error}=await mk().range(o,o+999);if(error)return{data:out,error};out.push(...(data||[]));if(!data||data.length<1000)break;}return{data:out,error:null};}
 async function _loadAcProd(){
     try {
         _catalogTable = 'prodotti_catalogo';
-        const { data:pu } = await _supabase.from('prodotti_catalogo')
+        const { data:pu } = await _fetchAllRows(()=>_supabase.from('prodotti_catalogo')
             .select('id,codice,descrizione,prezzo,iva,bio,senza_glutine,vegano,fornitore,marchio,peso,unita,foto_url,note,sito_url')
-            .neq('active', false).limit(5000);
+            .neq('active', false).order('id'));
         _acProd = (pu||[]).map(p=>({id:p.id,c:p.codice||'',n:p.descrizione,p:p.prezzo,src:'prodotti',iva:p.iva??null,bio:!!p.bio,sg:!!p.senza_glutine,veg:!!p.vegano,forn:p.fornitore||'',marc:p.marchio||'',peso:p.peso??null,unita:p.unita||'',foto:p.foto_url||null,note:p.note||'',sito:p.sito_url||null}));
     } catch(e){}
 }

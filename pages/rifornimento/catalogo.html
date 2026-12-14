@@ -526,11 +526,13 @@ function sortProds(arr) {
 }
 
 // ── LOAD ──────────────────────────────────────────────────────────
+// Supabase restituisce max 1000 righe per richiesta: legge a blocchi finché finisce
+async function _fetchAllRows(mk){const out=[];for(let o=0;;o+=1000){const{data,error}=await mk().range(o,o+999);if(error)return{data:out,error};out.push(...(data||[]));if(!data||data.length<1000)break;}return{data:out,error:null};}
 async function load() {
-  const { data, error } = await db
+  const { data, error } = await _fetchAllRows(() => db
     .from('prodotti_catalogo')
     .select('*')
-    .order('fornitore').order('category').order('sort_order');
+    .order('fornitore').order('category').order('sort_order').order('id'));
   if (error) {
     document.getElementById('main').innerHTML =
       `<div class="text-center py-12 text-red-500 text-sm">Errore: ${error.message}</div>`;

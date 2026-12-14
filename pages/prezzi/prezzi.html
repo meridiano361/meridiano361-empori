@@ -188,9 +188,11 @@ let items=[], V={page:'home',emp:null,tipo:'frontalino',filt:'tutti'};
 let editState={};
 let _catalogo=[], _catalogoLoaded=false;
 
+// Supabase restituisce max 1000 righe per richiesta: legge a blocchi finché finisce
+async function _fetchAllRows(mk){const out=[];for(let o=0;;o+=1000){const{data,error}=await mk().range(o,o+999);if(error)return{data:out,error};out.push(...(data||[]));if(!data||data.length<1000)break;}return{data:out,error:null};}
 async function ensureCatalogo(){
     if(_catalogoLoaded)return;
-    const{data}=await db.from('prodotti_catalogo').select('codice,descrizione,prezzo,marchio,fornitore').order('descrizione');
+    const{data}=await _fetchAllRows(()=>db.from('prodotti_catalogo').select('codice,descrizione,prezzo,marchio,fornitore').order('descrizione').order('id'));
     _catalogo=data||[];
     _catalogoLoaded=true;
 }
