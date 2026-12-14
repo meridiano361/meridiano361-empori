@@ -1172,7 +1172,46 @@ function stampaPDF(){
   document.getElementById('modal-stampa-bg').style.display = 'flex';
 }
 
-function _eseguiStampa(){
+// Crop in-memory di una firma URL per il PDF (elimina spazio bianco attorno)
+async function _cropFirmaForPDF(url) {
+  if (!url) return null;
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, W, H).data;
+      let minX = W, minY = H, maxX = 0, maxY = 0, found = false;
+      for (let i = 0; i < d.length; i += 4) {
+        if ((d[i] + d[i+1] + d[i+2]) / 3 < 180) {
+          const px = (i/4) % W, py = Math.floor((i/4) / W);
+          if (px < minX) minX = px; if (px > maxX) maxX = px;
+          if (py < minY) minY = py; if (py > maxY) maxY = py;
+          found = true;
+        }
+      }
+      if (!found || maxX <= minX || maxY <= minY) { resolve(url); return; }
+      const pad = 2;
+      const cx = Math.max(0, minX - pad), cy = Math.max(0, minY - pad);
+      const cw = Math.min(W, maxX + pad + 1) - cx;
+      const ch = Math.min(H, maxY + pad + 1) - cy;
+      const out = document.createElement('canvas');
+      out.width = cw; out.height = ch;
+      out.getContext('2d').drawImage(cv, cx, cy, cw, ch, 0, 0, cw, ch);
+      resolve(out.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve(url);
+    img.src = url + (url.includes('?') ? '&' : '?') + '_c=' + Date.now();
+  });
+}
+
+async function _eseguiStampa(){
   document.getElementById('modal-stampa-bg').style.display = 'none';
   const dataVal = document.getElementById('st-data').value || today();
   const loc     = document.getElementById('st-luogo').value || '';
@@ -1192,27 +1231,26 @@ function _eseguiStampa(){
   const logoFile = LOGO_MAP[(emp||'').toLowerCase()] || null;
   const logoSrc  = logoFile ? `${origin}/assets/images/${logoFile}.png` : '';
 
-  // Firma incaricato
-  const firmaCanvas  = _firmaDataURL();
-  const firmaProfile = _currentUser?.firma_url || null;
-  const firmaIncUrl  = firmaCanvas || (firmaProfile && !firmaProfile.match(/\.pdf(\?|$)/i) ? firmaProfile : null);
+  // Firma incaricato (con crop in-memory)
+  const firmaProfileRaw = _currentUser?.firma_url || null;
+  const firmaIncRaw  = firmaProfileRaw && !firmaProfileRaw.match(/\.pdf(\?|$)/i) ? firmaProfileRaw : null;
+  const firmaIncUrl  = await _cropFirmaForPDF(firmaIncRaw);
 
-  // Firma delegato
+  // Firma delegato (con crop in-memory)
   const delSel  = document.getElementById('nv-delegato');
   const delVal  = delSel?.value||'';
   const delNome = delVal ? (delSel.selectedOptions[0]?.text?.replace(/ ✓$/,'').trim()||'') : '';
   const delOp   = delVal ? _operatoriConFirma.find(o=>String(o.id)===String(delVal)) : null;
-  const delFirmaUrl = delOp?.firma_url && !delOp.firma_url.match(/\.pdf(\?|$)/i) ? delOp.firma_url : null;
-  const firmaDelCanvas = document.getElementById('firma-canvas-del');
-  const firmaDelUrl = firmaDelCanvas && !_firmaVuota2(firmaDelCanvas) ? firmaDelCanvas.toDataURL('image/png') : delFirmaUrl;
+  const delFirmaRaw = delOp?.firma_url && !delOp.firma_url.match(/\.pdf(\?|$)/i) ? delOp.firma_url : null;
+  const firmaDelUrl = await _cropFirmaForPDF(delFirmaRaw);
 
-  // Helper: firma HTML box
+  // Helper: firma HTML box — firma larga quanto la linea sottostante
   const firmaBox = (url, nome, label) => {
     const linea = `<div style="border-top:1.5px solid #334155;padding-top:4px;font-size:9px;color:#475569;white-space:nowrap">${label} — ${nome}</div>`;
     if (url) {
-      return `<div style="display:inline-flex;flex-direction:column;align-items:stretch;min-width:220px"><img src="${url}" style="width:100%;max-height:90px;object-fit:contain;object-position:center bottom;display:block;margin-bottom:4px">${linea}</div>`;
+      return `<div style="display:inline-flex;flex-direction:column;align-items:stretch;min-width:260px"><img src="${url}" style="width:100%;height:70px;object-fit:contain;object-position:left bottom;display:block;margin-bottom:4px">${linea}</div>`;
     }
-    return `<div style="display:inline-flex;flex-direction:column;align-items:stretch;min-width:220px;padding-top:70px">${linea}</div>`;
+    return `<div style="display:inline-flex;flex-direction:column;align-items:stretch;min-width:260px;padding-top:70px">${linea}</div>`;
   };
 
   // Data in formato GG.MM.AAAA per il PDF
@@ -1294,13 +1332,13 @@ function _eseguiStampa(){
   </style></head><body>
   <div class="pg">
     ${headerHtml}
-    <div class="pg-title">🩺 Materiali obbligatori — D.M. 388/03</div>
+    <div class="pg-title">Materiali obbligatori — D.M. 388/03</div>
     ${tableHtml(true)}
     ${footerHtml(loc, dataFmt)}
   </div>
   <div>
     ${headerHtml}
-    <div class="pg-title">⭐ Materiali consigliati</div>
+    <div class="pg-title">Materiali consigliati</div>
     ${tableHtml(false)}
     ${footerHtml(loc, dataFmt)}
   </div>
