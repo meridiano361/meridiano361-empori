@@ -571,10 +571,11 @@ async function init() {
   user = JSON.parse(localStorage.getItem('m361_user') || 'null');
   if (!user) return;
 
-  // Header — iniziali subito, foto se già in localStorage
+  // Header — iniziali subito, foto/firma da localStorage come fallback immediato
   const ini = (user.nome || '?').split(' ').map(p => p[0]).join('').slice(0,2).toUpperCase();
   document.getElementById('avatar').textContent = ini;
-  if (user.foto_url) _mostraFotoProfilo(user.foto_url);
+  if (user.foto_url)  _mostraFotoProfilo(user.foto_url);
+  if (user.firma_url) _mostraFirmaPreview(user.firma_url);
   document.getElementById('profilo-nome').textContent = user.nome || '—';
   document.getElementById('profilo-ruolo').textContent =
     [user.ruolo, user.emporio].filter(Boolean).map(s => s.charAt(0).toUpperCase()+s.slice(1)).join(' · ') || 'Operatore';
@@ -902,13 +903,15 @@ async function caricaDatiOperatore() {
   _aggiornaResPreview();
   _mostraFirmaPreview(data.firma_url || null);
   _mostraFotoProfilo(data.foto_url || null);
-  // Sincronizza foto_url nel localStorage per il reload immediato
-  if (data.foto_url !== undefined) {
-    try {
-      const stored = JSON.parse(localStorage.getItem('m361_user')||'null');
-      if (stored) { stored.foto_url = data.foto_url || null; localStorage.setItem('m361_user', JSON.stringify(stored)); }
-    } catch(_){}
-  }
+  // Sincronizza foto_url e firma_url nel localStorage per il reload immediato
+  try {
+    const stored = JSON.parse(localStorage.getItem('m361_user')||'null');
+    if (stored) {
+      if (data.foto_url  !== undefined) stored.foto_url  = data.foto_url  || null;
+      if (data.firma_url !== undefined) stored.firma_url = data.firma_url || null;
+      localStorage.setItem('m361_user', JSON.stringify(stored));
+    }
+  } catch(_){}
 
   // Dati lavorativi
   document.getElementById('lav-nome').textContent  = data.nome || '—';
@@ -1249,6 +1252,7 @@ async function uploadFirma(input) {
   _showMsg(msg,'ok','Firma salvata ✓');
   label.style.borderColor='#e2e8f0';
   input.value='';
+  try { const s=JSON.parse(localStorage.getItem('m361_user')||'null'); if(s){s.firma_url=urlFirma;localStorage.setItem('m361_user',JSON.stringify(s));} } catch(_){}
   setTimeout(()=>{ msg.style.display='none'; }, 2500);
 }
 
@@ -1256,6 +1260,7 @@ async function eliminaFirma() {
   if (!confirm('Rimuovere la firma dal profilo?')) return;
   await db.rpc('set_operatore_media', { p_firma_url: '' });
   _mostraFirmaPreview(null);
+  try { const s=JSON.parse(localStorage.getItem('m361_user')||'null'); if(s){s.firma_url=null;localStorage.setItem('m361_user',JSON.stringify(s));} } catch(_){}
 }
 
 /* ─── Utility ─── */
