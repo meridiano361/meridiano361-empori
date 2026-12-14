@@ -1232,6 +1232,26 @@ async function _cropFirmaForPDF(url) {
   });
 }
 
+function _confirmCustom(msg, siLabel='Sì', noLabel='No'){
+  return new Promise(resolve=>{
+    const ov = document.createElement('div');
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center';
+    const box = document.createElement('div');
+    box.style.cssText='background:#fff;border-radius:14px;padding:28px 24px 20px;max-width:380px;width:90%;box-shadow:0 8px 40px rgba(0,0,0,.18);font-family:inherit';
+    box.innerHTML=`<div style="font-size:14px;color:#1e293b;line-height:1.6;margin-bottom:20px;white-space:pre-wrap">${msg}</div>
+      <div style="display:flex;justify-content:flex-end;gap:10px">
+        <button id="_cc_no" style="padding:9px 20px;border:1px solid #cbd5e1;border-radius:8px;background:#f1f5f9;color:#334155;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">${noLabel}</button>
+        <button id="_cc_si" style="padding:9px 20px;border:none;border-radius:8px;background:#B5453A;color:#fff;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">${siLabel}</button>
+      </div>`;
+    ov.appendChild(box);
+    document.body.appendChild(ov);
+    const cleanup=(v)=>{document.body.removeChild(ov);resolve(v);};
+    box.querySelector('#_cc_si').onclick=()=>cleanup(true);
+    box.querySelector('#_cc_no').onclick=()=>cleanup(false);
+    ov.onclick=(e)=>{if(e.target===ov)cleanup(false);};
+  });
+}
+
 async function _eseguiStampa(){
   document.getElementById('modal-stampa-bg').style.display = 'none';
   const dataVal = document.getElementById('st-data').value || today();
@@ -1342,10 +1362,9 @@ async function _eseguiStampa(){
       <tbody>${buildRows(obbl)}</tbody>
     </table>`;
 
-  const conConsigliati = confirm(
-    'Vuoi includere nella stampa anche i materiali consigliati?\n\n'+
-    'OK = Stampa obbligatori + consigliati\n'+
-    'Annulla = Solo obbligatori'
+  const conConsigliati = await _confirmCustom(
+    'Vuoi includere nella stampa anche i materiali consigliati?',
+    'Sì, includi', 'No, solo obbligatori'
   );
 
   const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">
@@ -1415,11 +1434,9 @@ async function salvaVerifica(){
   let isBozza = false;
   if(mancantiScad.length>0){
     const nomi = mancantiScad.map(d=>'• '+d.nome).join('\n');
-    const ok = confirm(
-      'Scadenza mancante per:\n\n'+nomi+'\n\n'+
-      'Vuoi salvare come BOZZA?\n'+
-      '(La bozza non può essere firmata né esportata. Potrai completarla in seguito.)\n\n'+
-      'OK = Salva bozza   Annulla = Torna a compilare'
+    const ok = await _confirmCustom(
+      'Scadenza mancante per:\n\n'+nomi+'\n\nVuoi salvare come BOZZA?\n(Potrai completare le scadenze in seguito.)',
+      'Sì, salva bozza', 'No, torna a compilare'
     );
     if(!ok) return;
     isBozza = true;
@@ -1432,7 +1449,9 @@ async function salvaVerifica(){
       qty: Math.max(1, parseInt(r.querySelector('.scad-qty-inp')?.value,10)||1),
       scadenza: _parseScadenza(r.querySelector('.scad-date-inp')?.value||'')?.display || null
     })).filter(l=>l.qty>0);
-    if(qty>0 && lotti.length===0) lotti.push({qty, scadenza:null});
+    // Se l'utente ha cambiato la qty principale ma ha un solo lotto, sincronizza
+    if(lotti.length === 1) lotti[0].qty = qty;
+    else if(lotti.length === 0 && qty > 0) lotti.push({qty, scadenza:null});
     return { id:def.id, nome:def.nome, obbl:def.obbl, qty_richiesta:def.qty||1, lotti, da_integrare: qty < (def.qty||1) };
   });
 
