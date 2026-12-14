@@ -2399,42 +2399,67 @@ function _fmtDataItaliana(dk){
 }
 
 function mostraWASheet(p){
-  const dest = p.tipo_destinazione==='emporio'
-    ? (p.emporio_destinazione||'—')
-    : (p.destinatario_nome||'—');
-
   const isTrsfWA = p.tipo_destinazione === 'emporio';
+  const isAzienda = p.tipo_destinazione === 'azienda';
   let righe = [];
-  righe.push(isTrsfWA ? '🔄 *Trasferimento interno merce*' : '📦 *Consegna programmata*');
+  righe.push(isTrsfWA ? '*Trasferimento interno merce*' : '*Consegna programmata*');
+
+  // Data
   if(p.da_concordare){
-    righe.push('📅 Data: giorno da concordare');
+    righe.push('Data: da concordare');
   } else if(p.data_consegna){
-    let dataRiga = '📅 ' + _fmtDataItaliana(p.data_consegna);
-    if(!isTrsfWA && p.orario_da_concordare) dataRiga += ' — fascia oraria da concordare';
-    righe.push(dataRiga);
+    righe.push('Data: ' + _fmtDataItaliana(p.data_consegna));
   }
-  if(isTrsfWA && p.fascia_trasferimento){
-    const fasciaLabel = {mattino:'🌤 Mattino',pomeriggio:'🌥 Pomeriggio',entrambi:'🌤🌥 Mattino e pomeriggio'}[p.fascia_trasferimento]||'';
-    if(fasciaLabel) righe.push(fasciaLabel);
+
+  // Orario
+  if(!p.da_concordare && !p.orario_da_concordare){
+    const fasceOra = Array.isArray(p.fasce_orarie) && p.fasce_orarie.length
+      ? p.fasce_orarie
+      : (p.ora_prevista ? [{da: p.ora_prevista, a: p.ora_fine}] : []);
+    if(fasceOra.length){
+      const oraTxt = fasceOra.map(f => fmtOra(f.da) + (f.a ? ' - ' + fmtOra(f.a) : '')).join(' / ');
+      righe.push('Orario: ' + oraTxt);
+    }
+  } else if(p.orario_da_concordare){
+    righe.push('Orario: da concordare');
   }
-  if(isTrsfWA && p.emporio_partenza) righe.push('📍 Partenza: ' + p.emporio_partenza);
-  if(isTrsfWA && p.tappe?.length) righe.push('🛣 Tappe: ' + p.tappe.join(' → '));
-  if(!isTrsfWA) righe.push('👤 ' + dest);
+
+  // Partenza e tappe (solo trasferimento)
+  if(isTrsfWA && p.emporio_partenza) righe.push('Partenza: ' + p.emporio_partenza);
+  if(isTrsfWA && p.tappe?.length) righe.push('Tappe: ' + p.tappe.join(' → '));
+
+  // Destinatario
+  if(!isTrsfWA){
+    if(isAzienda && p.destinatario_azienda){
+      righe.push('Azienda: ' + p.destinatario_azienda);
+      if(p.destinatario_nome) righe.push('Referente: ' + p.destinatario_nome);
+    } else {
+      righe.push('Destinatario: ' + (p.destinatario_nome || '—'));
+    }
+  }
+
+  // Indirizzo
   if(p.destinatario_indirizzo){
     let ind = p.destinatario_indirizzo;
     if(p.destinatario_citta) ind += ', ' + p.destinatario_citta;
-    righe.push('📍 ' + ind);
+    righe.push('Indirizzo: ' + ind);
   }
-  if(p.destinatario_telefono) righe.push('📞 ' + p.destinatario_telefono);
-  if(p.merce) righe.push('📦 ' + p.merce);
-  if(p.colli) righe.push('🔢 ' + p.colli + ' colli');
+  if(p.destinatario_telefono) righe.push('Telefono: ' + p.destinatario_telefono);
+
+  // Merce e colli
+  if(p.merce) righe.push('Merce: ' + p.merce);
+  if(p.colli) righe.push('Colli: ' + p.colli);
+
+  // Documento e pagamento
   const docLabel = {scontrinato:'Scontrinato',regalo:'Regalo',scontrinato_regalo:'Scontrinato · Regalo',fatturato:'Fatturato',fatturato_regalo:'Fatturato · Regalo'}[p.tipo_documento];
   const pagLabel = {pagato:'Pagato',da_pagare:'Da pagare'}[p.tipo_pagamento];
   const pagExtra = p.tipo_pagamento==='da_pagare'&&p.importo ? ` € ${Number(p.importo).toFixed(2)}` : '';
-  if(docLabel||pagLabel) righe.push('💳 ' + [docLabel,pagLabel?pagLabel+pagExtra:null].filter(Boolean).join(' · '));
-  if(p.fragile) righe.push('⚠️ MERCE FRAGILE');
-  if(p.note) righe.push('📝 ' + p.note);
-  if(p.destinatario_note_indirizzo) righe.push('🔔 ' + p.destinatario_note_indirizzo);
+  if(docLabel) righe.push('Documento: ' + docLabel);
+  if(pagLabel) righe.push('Pagamento: ' + pagLabel + pagExtra);
+
+  if(p.fragile) righe.push('MERCE FRAGILE');
+  if(p.note) righe.push('Note: ' + p.note);
+  if(p.destinatario_note_indirizzo) righe.push('Note indirizzo: ' + p.destinatario_note_indirizzo);
 
   _waMsg = righe.join('\n');
   document.getElementById('wa-msg-preview').textContent = _waMsg;
