@@ -470,16 +470,16 @@ const ITEMS = [
   { id:'forbici',         nome:'Forbici',                                                     obbl:true,  qty:1,  unit:'paio' },
   { id:'lacci',           nome:'Lacci emostatici',                                            obbl:true,  qty:3  },
   { id:'ghiaccio',        nome:'Ghiaccio pronto uso',                                         obbl:true,  qty:2,  unit:'confezioni' },
-  { id:'sacchetti',       nome:'Sacchetti monouso per rifiuti sanitari',                      obbl:true,  qty:2  },
-  { id:'termometro',      nome:'Termometro',                                                  obbl:true,  qty:1  },
-  { id:'sfigmomanometro', nome:'Apparecchio per la misurazione della pressione arteriosa',    obbl:true,  qty:1  },
-  { id:'sapone',          nome:'Sapone liquido',                                              obbl:false, qty:1 },
-  { id:'coperta',         nome:'Coperta isotermica monouso',                                  obbl:false, qty:1 },
-  { id:'forbici_arrot',   nome:'Forbici con punta arrotondata',                               obbl:false, qty:1 },
-  { id:'benda',           nome:'Rotolo di benda orlata alta 10 cm',                           obbl:false, qty:1 },
-  { id:'amochina',        nome:'Amochina al 5%',                                             obbl:false, qty:1 },
-  { id:'acqua_oss',       nome:'Acqua ossigenata 10% vol. F.U.',                              obbl:false, qty:1 },
-  { id:'guanti_vinile',   nome:'Guanti monouso in vinile o lattice',                          obbl:false, qty:1, unit:'box' },
+  { id:'sacchetti',       nome:'Sacchetti monouso per rifiuti sanitari',                      obbl:true,  qty:2,  no_scad:true },
+  { id:'termometro',      nome:'Termometro',                                                  obbl:true,  qty:1,  no_scad:true },
+  { id:'sfigmomanometro', nome:'Apparecchio per la misurazione della pressione arteriosa',    obbl:true,  qty:1,  no_scad:true },
+  { id:'sapone',          nome:'Sapone liquido',                                              obbl:false, qty:1,  no_scad:true },
+  { id:'coperta',         nome:'Coperta isotermica monouso',                                  obbl:false, qty:1,  no_scad:true },
+  { id:'forbici_arrot',   nome:'Forbici con punta arrotondata',                               obbl:false, qty:1,  no_scad:true },
+  { id:'benda',           nome:'Rotolo di benda orlata alta 10 cm',                           obbl:false, qty:1,  no_scad:true },
+  { id:'amochina',        nome:'Amochina al 5%',                                             obbl:false, qty:1,  no_scad:true },
+  { id:'acqua_oss',       nome:'Acqua ossigenata 10% vol. F.U.',                              obbl:false, qty:1,  no_scad:true },
+  { id:'guanti_vinile',   nome:'Guanti monouso in vinile o lattice',                          obbl:false, qty:1,  unit:'box', no_scad:true },
 ];
 
 /* Lista specifica per AUTOMEZZO — D.M. 388/03 pacchetto medicazione */
@@ -497,8 +497,8 @@ const ITEMS_AUTOMEZZO = [
   { id:'forbici',         nome:'Forbici',                                                     obbl:true, qty:1,  unit:'paio' },
   { id:'lacci',           nome:'Laccio emostatico',                                           obbl:true, qty:1  },
   { id:'ghiaccio',        nome:'Ghiaccio pronto uso',                                         obbl:true, qty:1,  unit:'confezione' },
-  { id:'sacchetti',       nome:'Sacchetti monouso per rifiuti sanitari',                      obbl:true, qty:1  },
-  { id:'istruzioni_ps',   nome:'Istruzioni per il primo soccorso',                            obbl:true, qty:1  },
+  { id:'sacchetti',       nome:'Sacchetti monouso per rifiuti sanitari',                      obbl:true, qty:1,  no_scad:true },
+  { id:'istruzioni_ps',   nome:'Istruzioni per il primo soccorso',                            obbl:true, qty:1,  no_scad:true },
 ];
 
 function getActiveItems(){
@@ -932,7 +932,7 @@ function renderTabellaForm(){
       <div class="fi-scad-col">
         <div class="fi-scad-list" id="scadlist-${def.id}"></div>
         <div class="fi-scad-actions">
-          <button type="button" class="fi-add-scad-btn" onclick="aggiungiScadenza('${def.id}')"><i class="fas fa-plus" style="font-size:9px"></i> scadenza</button>
+          ${!def.no_scad ? `<button type="button" class="fi-add-scad-btn" onclick="aggiungiScadenza('${def.id}')"><i class="fas fa-plus" style="font-size:9px"></i> scadenza</button>` : '<span style="font-size:11px;color:#94a3b8">—</span>'}
           <span class="fi-miss-badge" id="miss-${def.id}"></span>
         </div>
       </div>
@@ -987,7 +987,7 @@ function aggiungiScadenza(itemId){
   row.className = 'fi-scad-row';
   row.innerHTML = `<input type="number" class="scad-qty-inp" value="1" min="0" oninput="onQtyChange('${itemId}')">
     <span class="scad-pz-lbl">pz</span>
-    <input type="text" class="scad-date-inp" placeholder="MM/AAAA" maxlength="10" oninput="_formatScadInput(this)">
+    <input type="text" class="scad-date-inp" placeholder="GG/MM/AAAA" maxlength="10" oninput="_formatScadInput(this)">
     <button type="button" class="fi-scad-del-btn" onclick="rimuoviScadenza(this,'${itemId}')"><i class="fas fa-xmark"></i></button>`;
   list.appendChild(row);
 }
@@ -1376,25 +1376,20 @@ async function salvaVerifica(){
   if(!document.getElementById('nv-loc-tipo').value){ alert('Seleziona il tipo di luogo'); return; }
   if(!location)  { alert('Inserisci i dettagli del luogo cassetta'); return; }
 
-  // Prodotti verificati senza scadenza → proponi bozza
-  const senzaScad = getActiveItems().filter(def=>{
+  // Validazione scadenza: obbligatoria per prodotti obbl:true senza no_scad con qty > 0
+  const mancantiScad = getActiveItems().filter(def=>{
+    if(def.no_scad) return false;           // scadenza non prevista
     const qty = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
-    if(qty===0) return false;
+    if(qty===0) return false;               // non presente, skip
     const rows = document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`);
     return !Array.from(rows).some(r=>_parseScadenza(r.querySelector('.scad-date-inp')?.value||''));
   });
-  let isBozza = false;
-  if(senzaScad.length>0){
-    const nomi = senzaScad.map(d=>'• '+d.nome).join('\n');
-    const sceltaBozza = confirm(
-      'Prodotti verificati senza scadenza:\n\n'+nomi+'\n\n'+
-      'Vuoi salvare come BOZZA?\n'+
-      '(La bozza non può essere firmata né esportata. Potrai completarla in seguito.)\n\n'+
-      'OK = Salva bozza   Annulla = Torna a compilare'
-    );
-    if(!sceltaBozza) return;
-    isBozza = true;
+  if(mancantiScad.length>0){
+    const nomi = mancantiScad.map(d=>'• '+d.nome).join('\n');
+    alert('Scadenza obbligatoria per:\n\n'+nomi+'\n\nInserisci la scadenza prima di salvare.');
+    return;
   }
+  const isBozza = false;
 
   const items = getActiveItems().map(def=>{
     const qty = Math.max(0, parseInt(document.getElementById('qty-'+def.id)?.value,10)||0);
