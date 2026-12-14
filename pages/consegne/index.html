@@ -324,7 +324,7 @@
 <div id="wa-sheet" style="display:none" onclick="if(event.target===this)chiudiWASheet()">
   <div class="wa-box">
     <div class="wa-title"><i class="fab fa-whatsapp" style="color:#25D366;font-size:20px"></i> Invia al gruppo Consegne</div>
-    <div class="wa-subtitle">Il testo viene copiato — poi incolla nel gruppo con <strong>⌘V</strong></div>
+    <div class="wa-subtitle">Copia il testo — poi apri WhatsApp e incolla con ⌘V</div>
     <div class="wa-msg" id="wa-msg-preview"></div>
     <div class="wa-actions">
       <button class="wa-btn-send" onclick="inviaWA()"><i class="fab fa-whatsapp"></i> Copia &amp; Apri gruppo</button>
@@ -2478,25 +2478,34 @@ function chiudiWASheet(){
 }
 
 function inviaWA(){
-  // Copia sincrona (execCommand funziona nel click handler senza permessi)
-  const ta = document.createElement('textarea');
-  ta.value = _waMsg;
-  ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0';
-  document.body.appendChild(ta);
-  ta.select();
-  document.execCommand('copy');
-  document.body.removeChild(ta);
-
-  // Apri gruppo sincrono (nel click handler → non bloccato da popup blocker)
-  window.open('https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81', '_blank');
   chiudiWASheet();
+  const gruppoUrl = 'https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81';
 
-  // Toast con istruzione (visibile quando si torna sulla tab)
-  const t = document.createElement('div');
-  t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#128C7E;color:#fff;padding:12px 22px;border-radius:12px;font-size:14px;font-weight:700;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,.3);white-space:nowrap';
-  t.textContent = '✓ Testo copiato — incolla nel gruppo con ⌘V';
-  document.body.appendChild(t);
-  setTimeout(()=>t.remove(), 4000);
+  function mostraToast(ok){
+    const t = document.createElement('div');
+    t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#128C7E;color:#fff;padding:14px 22px;border-radius:14px;font-size:14px;font-weight:700;z-index:99999;box-shadow:0 4px 20px rgba(0,0,0,.35);text-align:center;line-height:1.8;cursor:default';
+    t.innerHTML = ok
+      ? '✓ Testo copiato negli appunti<br><a href="'+gruppoUrl+'" target="_blank" rel="noopener" style="color:#fff;font-size:12px;font-weight:500">Apri gruppo Consegne — poi incolla con ⌘V ↗</a>'
+      : 'Copia manuale richiesta<br><a href="'+gruppoUrl+'" target="_blank" rel="noopener" style="color:#fff;font-size:12px;font-weight:500">Apri gruppo Consegne ↗</a>';
+    document.body.appendChild(t);
+    setTimeout(()=>t.remove(), 7000);
+  }
+
+  // navigator.clipboard (moderno, sicuro) → fallback execCommand
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(_waMsg).then(()=>mostraToast(true)).catch(()=>_execCopy());
+  } else { _execCopy(); }
+
+  function _execCopy(){
+    const ta = document.createElement('textarea');
+    ta.value = _waMsg;
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:2em;height:2em;opacity:0.01;z-index:-1';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    mostraToast(ok);
+  }
 }
 
 /* ── Stampa etichetta ───────────────────────────────────── */
