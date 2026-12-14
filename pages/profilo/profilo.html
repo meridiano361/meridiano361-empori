@@ -109,7 +109,8 @@
     }
 
     /* ── Sezioni profilo ── */
-    .pr-sec { padding: 14px 18px 0; }
+    .pr-sec { padding: 14px 18px 0; margin-top: 10px; border-top: 1px solid #f1f5f9; }
+    .pr-sec:first-of-type { margin-top: 0; border-top: none; }
     .pr-sec-title { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; color: #94a3b8; margin-bottom: 8px; padding: 0 2px; }
     .pr-card { background: #fff; border: 1.5px solid #e2e8f0; border-radius: 14px; overflow: hidden; }
     .pr-field { padding: 12px 16px; border-bottom: 1.5px solid #f1f5f9; display: flex; align-items: center; gap: 12px; }
@@ -1196,7 +1197,7 @@ async function uploadFoto(input) {
   const { data: { publicUrl } } = db.storage.from('foto-operatori').getPublicUrl(path);
   const urlSenza = publicUrl.split('?')[0];
   const urlConCacheBust = urlSenza + '?t=' + Date.now();
-  const { error: dbErr } = await db.from('operatori').update({ foto_url: urlSenza }).eq('id', user.id);
+  const { error: dbErr } = await db.rpc('set_operatore_media', { p_foto_url: urlSenza });
   if (dbErr) { alert('Foto caricata ma non salvata: '+dbErr.message); input.value=''; return; }
   _mostraFotoProfilo(urlConCacheBust);
   input.value='';
@@ -1230,9 +1231,10 @@ async function uploadFirma(input) {
   if (upErr) { _showMsg(msg,'err','Errore upload: '+upErr.message); label.style.borderColor='#e2e8f0'; input.value=''; return; }
   const { data: { publicUrl } } = db.storage.from('firme-operatori').getPublicUrl(path);
   const urlConCacheBust = publicUrl + '?t=' + Date.now();
-  const { error: dbErr } = await db.from('operatori').update({ firma_url: urlConCacheBust }).eq('id', user.id);
+  const urlFirma = publicUrl.split('?')[0];
+  const { error: dbErr } = await db.rpc('set_operatore_media', { p_firma_url: urlFirma });
   if (dbErr) { _showMsg(msg,'err','Errore salvataggio: '+dbErr.message); label.style.borderColor='#e2e8f0'; input.value=''; return; }
-  _mostraFirmaPreview(urlConCacheBust);
+  _mostraFirmaPreview(urlFirma + '?t=' + Date.now());
   _showMsg(msg,'ok','Firma salvata ✓');
   label.style.borderColor='#e2e8f0';
   input.value='';
@@ -1241,7 +1243,7 @@ async function uploadFirma(input) {
 
 async function eliminaFirma() {
   if (!confirm('Rimuovere la firma dal profilo?')) return;
-  await db.from('operatori').update({ firma_url: null }).eq('id', user.id);
+  await db.rpc('set_operatore_media', { p_firma_url: '' });
   _mostraFirmaPreview(null);
 }
 
