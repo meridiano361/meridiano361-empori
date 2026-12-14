@@ -702,8 +702,10 @@ function renderVerifiche(list){
     let mancanti=0, parziali=0, daInt=0;
     itemDefs.forEach(def=>{
       const st = _itemStatus(getIt(def.id), def);
-      if(st.qtyPresente === 0) mancanti++;
-      else if(st.qtyPresente < st.qtyRich) parziali++;
+      if(def.obbl){
+        if(st.qtyPresente === 0) mancanti++;
+        else if(st.qtyPresente < st.qtyRich) parziali++;
+      }
       if(st.daInt) daInt++;
     });
     const stato = mancanti>0 ? `<span class="badge-scad">${mancanti} mancanti</span>`
@@ -1291,6 +1293,7 @@ async function _eseguiStampa(){
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:12px;border-bottom:2px solid #B5453A">
       <div>
         <img src="${LOGO_M361}" alt="Meridiano 361" style="height:50px;width:auto;display:block">
+        <div style="font-size:7px;color:#64748b;margin-top:3px;letter-spacing:.02em">MERIDIANO 361 IMPRESA SOCIALE S.R.L. – SOCIO UNICO</div>
       </div>
       <div style="text-align:right">
         <div style="font-size:13px;font-weight:900;color:#1e293b;letter-spacing:.04em;text-transform:uppercase">VERIFICA CASSETTA PRONTO SOCCORSO</div>
@@ -1339,6 +1342,12 @@ async function _eseguiStampa(){
       <tbody>${buildRows(obbl)}</tbody>
     </table>`;
 
+  const conConsigliati = confirm(
+    'Vuoi includere nella stampa anche i materiali consigliati?\n\n'+
+    'OK = Stampa obbligatori + consigliati\n'+
+    'Annulla = Solo obbligatori'
+  );
+
   const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">
   <title>Cassetta P.S. — ${emp} — ${dataFmt}</title>
   <style>
@@ -1349,18 +1358,18 @@ async function _eseguiStampa(){
     .pg-title{font-size:13px;font-weight:700;color:#1e293b;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
     @media print{body{padding:0}@page{margin:12mm;size:A4 portrait}}
   </style></head><body>
-  <div class="pg">
+  <div${conConsigliati?' class="pg"':''}>
     ${headerHtml}
     <div class="pg-title">Materiali obbligatori — D.M. 388/03</div>
     ${tableHtml(true)}
     ${footerHtml(loc, dataFmt)}
   </div>
-  <div>
+  ${conConsigliati?`<div>
     ${headerHtml}
     <div class="pg-title">Materiali consigliati</div>
     ${tableHtml(false)}
     ${footerHtml(loc, dataFmt)}
-  </div>
+  </div>`:''}
   <script>window.onload=()=>{window.print();}<\/script>
   </body></html>`;
 
