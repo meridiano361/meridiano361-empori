@@ -82,7 +82,10 @@
       background:#f8fafc; color:#64748b;
       padding:7px 16px; border-top:1px solid #f1f5f9;
       font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.05em;
+      cursor:pointer; display:flex; align-items:center; justify-content:space-between; user-select:none;
     }
+    .check-group-hdr:hover { background:#f1f5f9; }
+    .check-group-body.collapsed { display:none; }
     .check-item {
       display:grid; grid-template-columns:1fr 68px 1.3fr 68px;
       grid-template-areas:'nome qty lotti int';
@@ -187,12 +190,16 @@
       .ci-lotti-row { font-size:12px; }
 
       /* Form item stepper mobile */
-      .form-item { padding:10px 12px; gap:8px; flex-wrap:wrap; }
-      .fi-nome { flex-basis:100%; }
-      .fi-row { flex-wrap:nowrap; }
-      .step-btn { width:36px; height:36px; font-size:20px; }
-      .qty-found { width:50px; font-size:17px; padding:6px 4px; }
-      .fi-scad { width:120px; font-size:15px; padding:8px 8px; }
+      .form-item { padding:9px 12px; gap:6px; flex-wrap:nowrap; }
+      .fi-nome { flex:1; min-width:0; font-size:12px; }
+      .fi-row { flex-shrink:0; flex-wrap:nowrap; overflow-x:auto; gap:5px; }
+      .step-btn { width:34px; height:34px; font-size:19px; flex-shrink:0; }
+      .qty-found { width:44px; font-size:15px; padding:5px 2px; flex-shrink:0; }
+      .fi-req { display:none; }
+      .fi-scad { width:110px; flex-shrink:0; font-size:13px; padding:7px 6px; }
+      /* Sezioni collassabili */
+      .check-group-hdr { cursor:pointer; display:flex; align-items:center; justify-content:space-between; user-select:none; }
+      .check-group-body.collapsed { display:none; }
       input[type=checkbox].big,
       input[type=checkbox].big-warn { width:26px; height:26px; }
 
@@ -316,12 +323,33 @@
         <textarea id="nv-note" rows="2" placeholder="Eventuali note aggiuntive…" style="resize:none"></textarea>
       </div>
 
-      <!-- Firma -->
-      <div>
-        <label class="lbl">Firma incaricato</label>
-        <div id="firma-wrap">
-          <canvas id="firma-canvas" width="600" height="90"></canvas>
-          <button onclick="clearFirma()" class="firma-clear">✕ cancella</button>
+      <!-- Firme -->
+      <div class="nv-grid">
+        <div>
+          <label class="lbl">Firma incaricato</label>
+          <div id="firma-wrap">
+            <canvas id="firma-canvas" width="600" height="90"></canvas>
+            <button onclick="clearFirma()" class="firma-clear">✕ cancella</button>
+          </div>
+        </div>
+        <div>
+          <label class="lbl">Delegato (firma)</label>
+          <select id="nv-delegato" onchange="caricaFirmaDelegato()" style="margin-bottom:8px">
+            <option value="">— nessuno —</option>
+          </select>
+          <!-- Firma da profilo -->
+          <div id="firma-delegato-img-wrap" style="display:none;border:1.5px solid #e2e8f0;border-radius:10px;padding:8px;background:#fafafa;position:relative">
+            <img id="firma-delegato-img" src="" alt="Firma delegato" style="max-height:60px;max-width:100%;object-fit:contain;display:block;margin:0 auto">
+            <span id="firma-delegato-pdf" style="display:none;font-size:12px;color:#334155;text-align:center;display:block"><i class="fas fa-file-pdf" style="color:#ef4444"></i> Firma PDF</span>
+          </div>
+          <!-- Canvas firma manuale delegato -->
+          <div id="firma-delegato-canvas-wrap" style="display:none">
+            <div id="firma-wrap-del" style="border:1.5px solid #e2e8f0;border-radius:10px;overflow:hidden;position:relative;height:90px;background:#fafafa">
+              <canvas id="firma-canvas-del" width="600" height="90" style="display:block;width:100%;height:100%;cursor:crosshair;touch-action:none"></canvas>
+              <button onclick="clearFirmaDel()" style="position:absolute;top:4px;right:8px;font-size:11px;color:#94a3b8;padding:3px 7px;border-radius:4px;background:none;border:none;cursor:pointer">✕ cancella</button>
+            </div>
+          </div>
+          <div id="firma-delegato-nessuna" style="font-size:12px;color:#94a3b8;margin-top:4px;display:none">Nessuna firma nel profilo — <a href="../../pages/profilo/profilo.html" style="color:#B5453A">vai al profilo</a> per caricarla</div>
         </div>
       </div>
     </div>
@@ -621,6 +649,49 @@ function toggleVerifica(id){
   if(icon) icon.style.transform=open?'rotate(90deg)':'';
 }
 
+let _operatoriConFirma = [];
+
+async function _caricaOperatoriDelegati() {
+  const { data } = await db.from('operatori')
+    .select('id,nome,firma_url')
+    .eq('attivo', true)
+    .order('nome');
+  _operatoriConFirma = data || [];
+  const sel = document.getElementById('nv-delegato');
+  sel.innerHTML = '<option value="">— nessuno —</option>';
+  _operatoriConFirma.forEach(op => {
+    const opt = document.createElement('option');
+    opt.value = op.id;
+    opt.textContent = op.nome + (op.firma_url ? ' ✓' : '');
+    sel.appendChild(opt);
+  });
+}
+
+function caricaFirmaDelegato() {
+  const selVal = document.getElementById('nv-delegato').value;
+  const imgWrap  = document.getElementById('firma-delegato-img-wrap');
+  const img      = document.getElementById('firma-delegato-img');
+  const pdfSpan  = document.getElementById('firma-delegato-pdf');
+  const canvWrap = document.getElementById('firma-delegato-canvas-wrap');
+  const nessuna  = document.getElementById('firma-delegato-nessuna');
+  if (!selVal) {
+    imgWrap.style.display='none'; canvWrap.style.display='none'; nessuna.style.display='none'; return;
+  }
+  const op = _operatoriConFirma.find(o => String(o.id) === String(selVal));
+  if (!op) return;
+  if (op.firma_url) {
+    if (op.firma_url.match(/\.pdf(\?|$)/i)) {
+      img.style.display='none'; pdfSpan.style.display='block';
+    } else {
+      img.src=op.firma_url; img.style.display='block'; pdfSpan.style.display='none';
+    }
+    imgWrap.style.display='block'; canvWrap.style.display='none'; nessuna.style.display='none';
+  } else {
+    imgWrap.style.display='none'; canvWrap.style.display='block'; nessuna.style.display='block';
+    setTimeout(_firmaDelegatoInit, 50);
+  }
+}
+
 function apriNuovaVerifica(){
   document.getElementById('nv-data').value=today();
   if(_currentUser){
@@ -632,7 +703,12 @@ function apriNuovaVerifica(){
   document.getElementById('nv-loc-detail').value='';
   document.getElementById('nv-loc-detail-wrap').style.display='none';
   document.getElementById('nv-location').value='';
+  document.getElementById('nv-delegato').value='';
+  document.getElementById('firma-delegato-img-wrap').style.display='none';
+  document.getElementById('firma-delegato-canvas-wrap').style.display='none';
+  document.getElementById('firma-delegato-nessuna').style.display='none';
   renderTabellaForm();
+  _caricaOperatoriDelegati();
   document.getElementById('modal-verifica').classList.add('open');
   setTimeout(_firmaInit, 50);
 }
@@ -660,6 +736,14 @@ function onQtyChange(itemId){
   if(intEl) intEl.checked = qty < qReq;
 }
 
+function _toggleGruppo(id){
+  const body = document.getElementById('grp-'+id);
+  if(!body) return;
+  const ico  = document.getElementById('grp-ico-'+id);
+  const open = body.classList.toggle('collapsed');
+  if(ico) ico.style.transform = open ? 'rotate(-90deg)' : 'rotate(0deg)';
+}
+
 function renderTabellaForm(){
   const activeItems = getActiveItems()
     .sort((a,b) => {
@@ -670,7 +754,15 @@ function renderTabellaForm(){
   let wasObbl = null;
   activeItems.forEach(def=>{
     if(wasObbl !== def.obbl){
-      html+=`<div class="check-group-hdr">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</div>`;
+      if(wasObbl !== null) html += '</div>'; // chiude check-group-body precedente
+      const gid = def.obbl ? 'obbl' : 'cons';
+      const label = def.obbl ? 'Obbligatori — D.M. 388/03' : 'Consigliati';
+      const count = activeItems.filter(x=>x.obbl===def.obbl).length;
+      html+=`<div class="check-group-hdr" onclick="_toggleGruppo('${gid}')">
+        <span>${label} <span style="font-weight:400;opacity:.6">(${count})</span></span>
+        <i class="fas fa-chevron-down" id="grp-ico-${gid}" style="font-size:12px;transition:transform .2s"></i>
+      </div>
+      <div class="check-group-body" id="grp-${gid}">`;
       wasObbl=def.obbl;
     }
     const qReq=def.qty||1;
@@ -687,6 +779,7 @@ function renderTabellaForm(){
       </div>
     </div>`;
   });
+  if(wasObbl !== null) html += '</div>'; // chiude l'ultimo check-group-body
   document.getElementById('check-nuova').innerHTML=html;
   activeItems.forEach(def=>onQtyChange(def.id));
 }
@@ -714,6 +807,20 @@ function clearFirma(){
   const c = document.getElementById('firma-canvas'); if(!c) return;
   c.getContext('2d').clearRect(0,0,c.width,c.height);
   _firmaInit();
+}
+let _firmaDelDrawing = false;
+function _firmaDelegatoInit(){
+  const c = document.getElementById('firma-canvas-del'); if(!c) return;
+  const ctx = c.getContext('2d');
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  c.onpointerdown = e => { _firmaDelDrawing=true; c.setPointerCapture(e.pointerId); const p=_firmaPos(c,e); ctx.beginPath(); ctx.moveTo(p.x,p.y); };
+  c.onpointermove = e => { if(!_firmaDelDrawing) return; const p=_firmaPos(c,e); ctx.lineTo(p.x,p.y); ctx.stroke(); };
+  c.onpointerup = c.onpointercancel = () => { _firmaDelDrawing=false; };
+}
+function clearFirmaDel(){
+  const c = document.getElementById('firma-canvas-del'); if(!c) return;
+  c.getContext('2d').clearRect(0,0,c.width,c.height);
+  _firmaDelegatoInit();
 }
 function _firmaVuota(){
   const c = document.getElementById('firma-canvas'); if(!c) return true;

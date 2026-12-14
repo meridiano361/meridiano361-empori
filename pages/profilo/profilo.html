@@ -146,7 +146,13 @@
 <script src="../../scripts/nav-script.js"></script>
 
 <div class="profilo-header" id="profilo-header">
-  <div class="avatar" id="avatar">?</div>
+  <div style="position:relative;flex-shrink:0" onclick="document.getElementById('foto-upload-quick').click()" title="Clicca per cambiare foto">
+    <div class="avatar" id="avatar" style="cursor:pointer;overflow:hidden">?</div>
+    <div style="position:absolute;bottom:0;right:0;width:18px;height:18px;background:#B5453A;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;pointer-events:none">
+      <i class="fas fa-camera" style="color:#fff;font-size:7px"></i>
+    </div>
+    <input type="file" id="foto-upload-quick" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="uploadFoto(this)">
+  </div>
   <div>
     <p class="profilo-nome" id="profilo-nome">…</p>
     <p class="profilo-ruolo" id="profilo-ruolo">…</p>
@@ -261,6 +267,39 @@
       <textarea class="form-input" id="lav-rich-testo" rows="3" placeholder="es. Il mio nome è scritto male, vorrei aggiungere l'emporio Mantova…" style="resize:none;margin-bottom:10px"></textarea>
       <div id="lav-rich-msg" class="pr-msg" style="display:none"></div>
       <button class="btn-primary" onclick="inviaRichiestaLavorativa()" data-tip="Invia la richiesta di modifica ai dati lavorativi"><i class="fas fa-check"></i> Invia richiesta</button>
+    </div>
+  </div>
+  </div>
+</div>
+
+<!-- ── FIRMA ── -->
+<div class="pr-sec">
+  <div class="pr-sec-header" onclick="toggleSec('firma')">
+    <div class="pr-sec-title">Firma</div>
+    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-firma" style="transform:rotate(180deg)"></i>
+  </div>
+  <div id="sec-firma">
+  <div class="pr-card">
+    <div style="padding:16px;display:flex;flex-direction:column;gap:14px">
+      <p style="font-size:13px;color:#64748b;margin:0;line-height:1.5">Carica la tua firma (JPG, PNG o PDF). Verrà usata automaticamente nei documenti ufficiali come la verifica della Cassetta P.S.</p>
+      <!-- Preview firma esistente -->
+      <div id="firma-preview-wrap" style="display:none">
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#64748b;margin-bottom:6px">Firma attuale</div>
+        <div style="border:1.5px solid #e2e8f0;border-radius:10px;padding:12px;background:#fafafa;display:flex;align-items:center;gap:12px">
+          <img id="firma-preview-img" src="" alt="Firma" style="max-height:60px;max-width:200px;object-fit:contain;display:none">
+          <span id="firma-preview-pdf" style="display:none;font-size:13px;font-weight:600;color:#334155"><i class="fas fa-file-pdf" style="color:#ef4444;margin-right:6px"></i>Firma PDF caricata</span>
+          <button onclick="eliminaFirma()" style="margin-left:auto;border:none;background:none;color:#ef4444;font-size:12px;font-weight:700;cursor:pointer;padding:4px 8px;border-radius:6px" title="Rimuovi firma"><i class="fas fa-trash"></i></button>
+        </div>
+      </div>
+      <!-- Upload -->
+      <div>
+        <label for="firma-upload" style="display:flex;align-items:center;gap:8px;border:2px dashed #e2e8f0;border-radius:12px;padding:14px 16px;cursor:pointer;transition:border-color .15s" id="firma-upload-label">
+          <i class="fas fa-upload" style="color:#94a3b8;font-size:18px"></i>
+          <span style="font-size:13px;color:#64748b">Clicca per caricare JPG, PNG o PDF (max 5MB)</span>
+        </label>
+        <input type="file" id="firma-upload" accept="image/jpeg,image/png,image/webp,application/pdf" style="display:none" onchange="uploadFirma(this)">
+      </div>
+      <div id="firma-msg" class="pr-msg" style="display:none"></div>
     </div>
   </div>
   </div>
@@ -539,7 +578,7 @@ async function init() {
   syncToggleGrande();
 
   // Apri tutte le sezioni all'avvio (eccetto cambia-password)
-  ['calendario', 'dati-lavorativi', 'dati-personali', 'notifiche', 'segnalazioni', 'testo-grande'].forEach(id => setSec(id, true));
+  ['calendario', 'dati-lavorativi', 'dati-personali', 'notifiche', 'segnalazioni', 'testo-grande', 'firma'].forEach(id => setSec(id, true));
   setSec('cambia-password', false);
 
   // Tipo grid nel form
@@ -844,7 +883,7 @@ function setSec(id, open) {
 async function caricaDatiOperatore() {
   if (!user?.id) return;
   const { data } = await db.from('operatori')
-    .select('nome,email,telefono,emporio,empori_aggiuntivi,ruolo,is_resp_personale,is_resp_acquisti,is_resp_emporio,is_resp_comunicazione,data_nascita,luogo_nascita,codice_fiscale,residenza_indirizzo,residenza_citta,residenza_cap,residenza_provincia')
+    .select('nome,email,telefono,emporio,empori_aggiuntivi,ruolo,is_resp_personale,is_resp_acquisti,is_resp_emporio,is_resp_comunicazione,data_nascita,luogo_nascita,codice_fiscale,residenza_indirizzo,residenza_citta,residenza_cap,residenza_provincia,firma_url,foto_url')
     .eq('id', user.id).maybeSingle();
   if (!data) return;
 
@@ -858,6 +897,8 @@ async function caricaDatiOperatore() {
   document.getElementById('dp-cap').value           = data.residenza_cap || '';
   document.getElementById('dp-prov').value          = data.residenza_provincia || '';
   _aggiornaResPreview();
+  _mostraFirmaPreview(data.firma_url || null);
+  _mostraFotoProfilo(data.foto_url || null);
 
   // Dati lavorativi
   document.getElementById('lav-nome').textContent  = data.nome || '—';
@@ -1128,6 +1169,79 @@ async function salvaPassword() {
     btn.disabled = false;
     btn.innerHTML = '<i class="fas fa-check"></i> Salva password';
   }
+}
+
+/* ─── Foto profilo ─── */
+function _mostraFotoProfilo(url) {
+  const av = document.getElementById('avatar');
+  if (!av) return;
+  if (url) {
+    av.style.background = 'transparent';
+    av.innerHTML = `<img src="${url}" alt="Foto" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`;
+  } else {
+    av.style.background = '';
+    const user = JSON.parse(localStorage.getItem('m361_user')||'null');
+    const ini = (user?.nome||'?').split(' ').map(p=>p[0]).join('').toUpperCase().slice(0,2);
+    av.innerHTML = ini;
+  }
+}
+
+async function uploadFoto(input) {
+  if (!input.files?.length) return;
+  const file = input.files[0];
+  if (file.size > 5*1024*1024) { alert('File troppo grande (max 5MB)'); input.value=''; return; }
+  const ext = file.name.split('.').pop().toLowerCase();
+  const path = `operatori/${user.id}/foto.${ext}`;
+  const { error: upErr } = await db.storage.from('foto-operatori').upload(path, file, { upsert:true, contentType:file.type });
+  if (upErr) { alert('Errore upload foto: '+upErr.message); input.value=''; return; }
+  const { data: { publicUrl } } = db.storage.from('foto-operatori').getPublicUrl(path);
+  const urlConCacheBust = publicUrl + '?t=' + Date.now();
+  await db.from('operatori').update({ foto_url: urlConCacheBust }).eq('id', user.id);
+  _mostraFotoProfilo(urlConCacheBust);
+  input.value='';
+}
+
+/* ─── Firma ─── */
+function _mostraFirmaPreview(url) {
+  const wrap = document.getElementById('firma-preview-wrap');
+  const img  = document.getElementById('firma-preview-img');
+  const pdf  = document.getElementById('firma-preview-pdf');
+  if (!url) { wrap.style.display='none'; img.style.display='none'; pdf.style.display='none'; return; }
+  wrap.style.display = 'block';
+  if (url.match(/\.pdf(\?|$)/i)) {
+    img.style.display='none'; pdf.style.display='block';
+  } else {
+    img.src=url; img.style.display='block'; pdf.style.display='none';
+  }
+}
+
+async function uploadFirma(input) {
+  if (!input.files?.length) return;
+  const file = input.files[0];
+  if (file.size > 5*1024*1024) { alert('File troppo grande (max 5MB)'); input.value=''; return; }
+  const msg = document.getElementById('firma-msg');
+  const label = document.getElementById('firma-upload-label');
+  msg.style.display='none';
+  label.style.borderColor='#B5453A';
+  const ext = file.name.split('.').pop().toLowerCase();
+  const path = `operatori/${user.id}/firma.${ext}`;
+  const { error: upErr } = await db.storage.from('firme-operatori').upload(path, file, { upsert:true, contentType:file.type });
+  if (upErr) { _showMsg(msg,'err','Errore upload: '+upErr.message); label.style.borderColor='#e2e8f0'; input.value=''; return; }
+  const { data: { publicUrl } } = db.storage.from('firme-operatori').getPublicUrl(path);
+  const urlConCacheBust = publicUrl + '?t=' + Date.now();
+  const { error: dbErr } = await db.from('operatori').update({ firma_url: urlConCacheBust }).eq('id', user.id);
+  if (dbErr) { _showMsg(msg,'err','Errore salvataggio: '+dbErr.message); label.style.borderColor='#e2e8f0'; input.value=''; return; }
+  _mostraFirmaPreview(urlConCacheBust);
+  _showMsg(msg,'ok','Firma salvata ✓');
+  label.style.borderColor='#e2e8f0';
+  input.value='';
+  setTimeout(()=>{ msg.style.display='none'; }, 2500);
+}
+
+async function eliminaFirma() {
+  if (!confirm('Rimuovere la firma dal profilo?')) return;
+  await db.from('operatori').update({ firma_url: null }).eq('id', user.id);
+  _mostraFirmaPreview(null);
 }
 
 /* ─── Utility ─── */
