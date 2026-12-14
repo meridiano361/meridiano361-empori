@@ -324,7 +324,7 @@
 <div id="wa-sheet" style="display:none" onclick="if(event.target===this)chiudiWASheet()">
   <div class="wa-box">
     <div class="wa-title"><i class="fab fa-whatsapp" style="color:#25D366;font-size:20px"></i> Invia al gruppo Consegne</div>
-    <div class="wa-subtitle">Clicca per copiare il testo — poi vai al gruppo e premi ⌘V</div>
+    <div class="wa-subtitle">Testo copiato — nel gruppo premi ⌘V per incollare</div>
     <div class="wa-msg" id="wa-msg-preview"></div>
     <div class="wa-actions">
       <button class="wa-btn-send" onclick="inviaWA()"><i class="fab fa-whatsapp"></i> Copia &amp; Apri gruppo</button>
@@ -2478,42 +2478,25 @@ function chiudiWASheet(){
 }
 
 function inviaWA(){
-  const btn = document.querySelector('.wa-btn-send');
-  const sub = document.querySelector('.wa-subtitle');
+  // Copia sincrona (execCommand nel click handler)
+  const ta = document.createElement('textarea');
+  ta.value = _waMsg;
+  ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
 
-  function afterCopy(ok){
-    if(ok){
-      // Bottone diventa "Vai al gruppo" — click diretto = mai bloccato da popup blocker
-      if(btn){
-        btn.innerHTML = '<i class="fab fa-whatsapp"></i> ✓ Copiato — ora vai al gruppo';
-        btn.style.background = '#128C7E';
-        btn.onclick = function(){
-          window.open('https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81','_blank');
-          chiudiWASheet();
-        };
-      }
-      if(sub) sub.innerHTML = '<strong>Testo copiato!</strong> Clicca sopra per aprire il gruppo, poi incolla con ⌘V';
-    } else {
-      if(btn){ btn.textContent = 'Errore copia — riprova'; btn.style.background='#dc2626'; }
-    }
-  }
+  // Apri gruppo sincrono (nel click handler → non bloccato)
+  window.open('https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81','_blank');
+  chiudiWASheet();
 
-  // Clipboard moderno (HTTPS, nessun permesso richiesto su Chrome)
-  if(navigator.clipboard && window.isSecureContext){
-    navigator.clipboard.writeText(_waMsg).then(()=>afterCopy(true)).catch(()=>execFallback());
-  } else { execFallback(); }
-
-  function execFallback(){
-    const ta = document.createElement('textarea');
-    ta.value = _waMsg;
-    ta.style.cssText = 'position:fixed;top:0;left:0;width:2em;height:2em;opacity:0.01;z-index:-1';
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.setSelectionRange(0, ta.value.length);
-    const ok = document.execCommand('copy');
-    document.body.removeChild(ta);
-    afterCopy(ok);
-  }
+  // Toast
+  const t = document.createElement('div');
+  t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#128C7E;color:#fff;padding:12px 22px;border-radius:12px;font-size:14px;font-weight:700;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,.3);white-space:nowrap';
+  t.textContent = '✓ Testo copiato — incolla nel gruppo con ⌘V';
+  document.body.appendChild(t);
+  setTimeout(()=>t.remove(), 4000);
 }
 
 /* ── Stampa etichetta ───────────────────────────────────── */
