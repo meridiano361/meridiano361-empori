@@ -106,7 +106,7 @@
     .ci-int-txt   { display:none; font-size:11px; color:#64748b; }
 
     /* ── Badge quantità ── */
-    .qty-badge { font-size:12px; font-weight:800; padding:3px 8px; border-radius:10px; white-space:nowrap; }
+    .qty-badge { font-size:12px; font-weight:800; padding:3px 6px; border-radius:10px; white-space:nowrap; min-width:52px; text-align:center; font-variant-numeric:tabular-nums; display:inline-block; flex-shrink:0; }
     .qty-ok    { background:#dcfce7; color:#15803d; }
     .qty-parz  { background:#fef9c3; color:#a16207; }
     .qty-miss  { background:#fee2e2; color:#B5453A; }
@@ -117,8 +117,8 @@
     .fi-nome { flex:1; min-width:0; font-size:13px; font-weight:700; line-height:1.3; padding-top:7px; }
     .fi-nome:not(.obbl) { color:#9ca3af; font-weight:400; }
     .fi-unit { font-size:10px; color:#94a3b8; font-weight:400; margin-left:3px; }
-    /* stepper fisso: allineamento colonne garantito da larghezze fisse */
-    .fi-stepper { display:flex; align-items:center; gap:7px; flex-shrink:0; padding-top:3px; }
+    /* stepper fisso: larghezza totale = 30+7+46+7+30+7+52 = 179px → fissa per allineamento colonne */
+    .fi-stepper { display:flex; align-items:center; gap:7px; flex-shrink:0; padding-top:3px; width:179px; }
     .step-btn { width:30px; height:30px; flex-shrink:0; border-radius:8px; border:1.5px solid #e2e8f0; font-size:18px; color:#334155; display:flex; align-items:center; justify-content:center; line-height:1; padding-bottom:1px; background:white; }
     .step-btn:active { background:#f1f5f9; border-color:#B5453A; }
     .qty-found { width:46px; flex-shrink:0; text-align:center; font-size:15px; font-weight:800; border:1.5px solid #e2e8f0; border-radius:8px; padding:5px 4px; color:#1e293b; }
@@ -209,10 +209,11 @@
 
       /* Form item stepper mobile */
       .form-item { padding:9px 12px; gap:8px; flex-wrap:wrap; align-items:flex-start; }
-      .fi-nome { flex:1; min-width:160px; font-size:12px; padding-top:6px; }
-      .fi-stepper { gap:5px; }
+      .fi-nome { flex:1; min-width:140px; font-size:12px; padding-top:6px; }
+      .fi-stepper { gap:5px; width:auto; }
       .step-btn { width:32px; height:32px; font-size:19px; }
       .qty-found { width:42px; font-size:14px; padding:5px 2px; }
+      .qty-badge { min-width:46px; }
       .scad-date-inp { width:116px; }
       .fi-req { display:none; }
       /* Sezioni collassabili */
@@ -409,6 +410,20 @@
     <div style="display:flex;gap:8px;margin-top:20px;justify-content:flex-end">
       <button onclick="document.getElementById('modal-stampa-bg').style.display='none'" style="padding:9px 20px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-weight:700;color:#334155;background:white;cursor:pointer">Annulla</button>
       <button onclick="_eseguiStampa()" style="padding:9px 20px;background:#1e293b;color:white;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer"><i class="fas fa-print" style="margin-right:6px"></i>Stampa</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modale post-salvataggio: vuoi stampare? -->
+<div id="modal-post-save" style="display:none;position:fixed;inset:0;z-index:9700;background:rgba(0,0,0,.5);align-items:center;justify-content:center;padding:16px">
+  <div style="background:white;border-radius:16px;padding:28px 24px;width:100%;max-width:340px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.2)">
+    <div style="font-size:38px;margin-bottom:10px">✅</div>
+    <div style="font-size:16px;font-weight:800;color:#1e293b;margin-bottom:6px">Verifica salvata!</div>
+    <div style="font-size:13px;color:#64748b;margin-bottom:12px">Vuoi stampare il riepilogo in PDF?</div>
+    <div id="post-save-note" style="display:none;background:#fef9c3;border:1px solid #fde68a;border-radius:8px;padding:9px 12px;font-size:12px;color:#92400e;text-align:left;margin-bottom:12px"><i class="fas fa-circle-info" style="margin-right:6px"></i>Attenzione: solo l'incaricato potrà modificare questa verifica in futuro.</div>
+    <div style="display:flex;gap:8px">
+      <button onclick="_postSaveChiudi()" style="flex:1;padding:11px;border:1.5px solid #e2e8f0;border-radius:9px;font-size:13px;font-weight:700;color:#334155;background:white;cursor:pointer;font-family:inherit">No, chiudi</button>
+      <button onclick="_postSaveStampa()" style="flex:1;padding:11px;background:#B5453A;color:white;border:none;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit"><i class="fas fa-print" style="margin-right:6px"></i>Sì, stampa</button>
     </div>
   </div>
 </div>
@@ -1113,6 +1128,15 @@ function _firmaVuota2(canvas){
   return !d.some(v=>v!==0);
 }
 
+function _postSaveChiudi(){
+  document.getElementById('modal-post-save').style.display='none';
+  chiudiModal();
+}
+function _postSaveStampa(){
+  document.getElementById('modal-post-save').style.display='none';
+  stampaPDF();
+}
+
 async function salvaVerifica(){
   const dataVal  = document.getElementById('nv-data').value;
   const incari   = document.getElementById('nv-incaricato').value.trim();
@@ -1123,6 +1147,18 @@ async function salvaVerifica(){
   if(!emporio)   { alert('Seleziona la sede'); return; }
   if(!document.getElementById('nv-loc-tipo').value){ alert('Seleziona il tipo di luogo'); return; }
   if(!location)  { alert('Inserisci i dettagli del luogo cassetta'); return; }
+
+  // Validazione: ogni prodotto verificato (qty>0) deve avere almeno una scadenza
+  const senzaScad = getActiveItems().filter(def=>{
+    const qty = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
+    if(qty===0) return false;
+    const rows = document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`);
+    return !Array.from(rows).some(r=>r.querySelector('.scad-date-inp')?.value);
+  });
+  if(senzaScad.length>0){
+    alert('Prodotti verificati senza scadenza:\n\n' + senzaScad.map(d=>'• '+d.nome).join('\n') + '\n\nAggiungi almeno una scadenza per ogni prodotto verificato.');
+    return;
+  }
 
   const items = getActiveItems().map(def=>{
     const qty = Math.max(0, parseInt(document.getElementById('qty-'+def.id)?.value,10)||0);
@@ -1145,8 +1181,19 @@ async function salvaVerifica(){
     items,
   });
   if(error){ alert('Errore: '+error.message); return; }
-  chiudiModal();
   await loadVerifiche();
+
+  // Se l'utente è delegato, avvisarlo che solo l'incaricato potrà modificare
+  const isIncaricato = !!_currentUser?.is_incaricato_primo_soccorso;
+  const isDelegato   = !!_currentUser?.is_delegato_cassetta_ps && !isIncaricato;
+  if(isDelegato){
+    const msgEl = document.getElementById('post-save-note');
+    if(msgEl) msgEl.style.display='block';
+  } else {
+    const msgEl = document.getElementById('post-save-note');
+    if(msgEl) msgEl.style.display='none';
+  }
+  document.getElementById('modal-post-save').style.display='flex';
 }
 
 async function eliminaVerifica(id){
