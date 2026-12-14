@@ -649,6 +649,7 @@ function renderVerifiche(list){
     </div>`;
     return;
   }
+  const isIncaricato = !!_currentUser?.is_incaricato_primo_soccorso;
   el.innerHTML = list.map((v)=>{
     const items = Array.isArray(v.items) ? v.items : [];
     const getIt = id => items.find(i=>i.id===id);
@@ -680,6 +681,7 @@ function renderVerifiche(list){
           ${v.is_bozza ? `<span style="background:#f1f5f9;border:1px solid #cbd5e1;color:#64748b;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;white-space:nowrap"><i class="fas fa-pencil" style="margin-right:4px"></i>Bozza</span>` : ''}
           ${firmaMancante ? `<button onclick="event.stopPropagation();apriFirmaIncaricato(${v.id})" style="background:#fef9c3;border:1px solid #fde68a;color:#92400e;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit"><i class="fas fa-signature" style="margin-right:4px"></i>Firma mancante</button>` : ''}
           ${stato}
+          ${isIncaricato ? `<button onclick="event.stopPropagation();modificaVerifica(${v.id})" style="background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit"><i class="fas fa-pencil" style="margin-right:4px"></i>Modifica</button>` : ''}
           <button onclick="event.stopPropagation();eliminaVerifica(${v.id})" class="vc-del"><i class="fas fa-trash"></i></button>
         </div>
       </div>
@@ -688,8 +690,8 @@ function renderVerifiche(list){
       </div>
     </div>`;
   }).join('');
-  if(list.length>0) toggleVerifica('v'+list[0].id);
 }
+
 
 function renderItemsReadonly(items, itemDefs){
   if(!itemDefs) itemDefs = ITEMS;
@@ -936,9 +938,82 @@ function rimuoviScadenza(btn, itemId){
   btn.closest('.fi-scad-row').remove();
 }
 
+let _editingVerificaId = null;
+
 function chiudiModal(){
   document.getElementById('modal-verifica').classList.remove('open');
   clearFirma();
+  _editingVerificaId = null;
+}
+
+async function modificaVerifica(id){
+  const v = _verificheCache.find(x=>x.id===id);
+  if(!v) return;
+  _editingVerificaId = id;
+
+  // Popola header form
+  document.getElementById('nv-data').value = v.data_verifica || today();
+  document.getElementById('nv-incaricato').value = v.incaricato || '';
+  const lbl = document.getElementById('nv-inc-label');
+  if(lbl) lbl.textContent = 'Incaricato *';
+
+  // Sede
+  const selEmp = document.getElementById('nv-emporio');
+  if(selEmp) selEmp.value = v.emporio || '';
+
+  // Luogo
+  const selTipo = document.getElementById('nv-loc-tipo');
+  if(selTipo && v.location){
+    // Prova a capire il tipo dal valore salvato
+    const locs = ['Locale magazzino','Ufficio','Negozio','Altro'];
+    const matched = locs.find(l => v.location.startsWith(l));
+    if(matched){ selTipo.value = matched; }
+    else { selTipo.value = locs[locs.length-1]; }
+    document.getElementById('nv-loc-detail-wrap').style.display='block';
+    document.getElementById('nv-loc-detail').value = v.location;
+    document.getElementById('nv-location').value = v.location;
+  }
+
+  // Note
+  document.getElementById('nv-note').value = v.note || '';
+
+  // Delegato (sola lettura in modifica)
+  document.getElementById('nv-delegato').value = '';
+  document.getElementById('firma-delegato-img-wrap').style.display='none';
+  document.getElementById('firma-delegato-canvas-wrap').style.display='none';
+  document.getElementById('firma-delegato-nessuna').style.display='none';
+
+  // Renderizza tabella e poi popola le quantità/scadenze
+  renderTabellaForm();
+  await _caricaOperatoriDelegati();
+
+  // Popola i valori dalla verifica salvata
+  const items = Array.isArray(v.items) ? v.items : [];
+  items.forEach(item => {
+    const qEl = document.getElementById('qty-'+item.id);
+    const totQty = (item.lotti||[]).reduce((s,l)=>s+(l.qty||1),0) || 0;
+    if(qEl){ qEl.value = totQty; onQtyChange(item.id); }
+
+    // Scadenze: rimuovi la riga default e aggiungi quelle salvate
+    const scadList = document.getElementById('scadlist-'+item.id);
+    if(scadList && item.lotti && item.lotti.length > 0){
+      scadList.innerHTML = '';
+      item.lotti.forEach(lotto => {
+        aggiungiScadenza(item.id);
+        const rows = scadList.querySelectorAll('.fi-scad-row');
+        const lastRow = rows[rows.length-1];
+        if(lastRow){
+          const qInp = lastRow.querySelector('.scad-qty-inp');
+          const dInp = lastRow.querySelector('.scad-date-inp');
+          if(qInp) qInp.value = lotto.qty || 1;
+          if(dInp){ dInp.value = lotto.scadenza || ''; if(dInp.value) _formatScadInput(dInp); }
+        }
+      });
+    }
+  });
+
+  document.getElementById('modal-verifica').classList.add('open');
+  setTimeout(_firmaInit, 50);
 }
 
 let _firmaDrawing = false;
@@ -1240,17 +1315,29 @@ async function salvaVerifica(){
     return { id:def.id, nome:def.nome, obbl:def.obbl, qty_richiesta:def.qty||1, lotti, da_integrare: qty < (def.qty||1) };
   });
 
-  const { error } = await db.from('cassetta_verifiche').insert({
+  const payload = {
     data_verifica: dataVal,
     incaricato:    incari,
     emporio,
     location,
     note:    document.getElementById('nv-note').value.trim()||null,
-    firma:   isBozza ? null : (_firmaDataURL()||null),
     items,
     is_bozza: isBozza,
-  });
-  if(error){ alert('Errore: '+error.message); return; }
+  };
+
+  let saveErr;
+  if(_editingVerificaId){
+    // Modifica verifica esistente: mantieni firma delegato esistente, aggiorna firma incaricato se presente
+    const nuovaFirma = _firmaDataURL();
+    if(!isBozza && nuovaFirma) payload.firma = nuovaFirma;
+    const { error } = await db.from('cassetta_verifiche').update(payload).eq('id', _editingVerificaId);
+    saveErr = error;
+  } else {
+    payload.firma = isBozza ? null : (_firmaDataURL()||null);
+    const { error } = await db.from('cassetta_verifiche').insert(payload);
+    saveErr = error;
+  }
+  if(saveErr){ alert('Errore: '+saveErr.message); return; }
   await loadVerifiche();
 
   if(isBozza){
