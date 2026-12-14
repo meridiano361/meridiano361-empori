@@ -324,7 +324,7 @@
 <div id="wa-sheet" style="display:none" onclick="if(event.target===this)chiudiWASheet()">
   <div class="wa-box">
     <div class="wa-title"><i class="fab fa-whatsapp" style="color:#25D366;font-size:20px"></i> Invia al gruppo Consegne</div>
-    <div class="wa-subtitle">Si apre il pannello di condivisione — scegli il gruppo WhatsApp</div>
+    <div class="wa-subtitle">Il testo viene copiato — nel gruppo premi ⌘V per incollare</div>
     <div class="wa-msg" id="wa-msg-preview"></div>
     <div class="wa-actions">
       <button class="wa-btn-send" onclick="inviaWA()"><i class="fab fa-whatsapp"></i> Copia &amp; Apri gruppo</button>
@@ -2477,42 +2477,26 @@ function chiudiWASheet(){
   _waMsg = '';
 }
 
-async function inviaWA(){
+function inviaWA(){
+  // 1. Copia negli appunti (sincrono nel click handler)
+  const ta = document.createElement('textarea');
+  ta.value = _waMsg;
+  ta.style.cssText = 'position:fixed;top:0;left:0;width:2em;height:2em;opacity:0.01;z-index:-1';
+  document.body.appendChild(ta);
+  ta.focus(); ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+
+  // 2. Apri gruppo WhatsApp (sincrono = non bloccato dal popup blocker)
+  window.open('https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81', '_blank');
   chiudiWASheet();
 
-  // Web Share API: apre il pannello di condivisione nativo (macOS/iOS)
-  // con il testo già pre-compilato → utente sceglie solo il gruppo WA
-  if(navigator.share){
-    try {
-      await navigator.share({ text: _waMsg });
-      return;
-    } catch(e){
-      if(e.name === 'AbortError') return; // utente ha annullato
-      // altrimenti cade nel fallback clipboard
-    }
-  }
-
-  // Fallback: copia negli appunti + apri gruppo
-  const gruppoUrl = 'https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81';
-  let copiato = false;
-  try {
-    await navigator.clipboard.writeText(_waMsg);
-    copiato = true;
-  } catch(e){
-    const ta = document.createElement('textarea');
-    ta.value = _waMsg;
-    ta.style.cssText = 'position:fixed;top:0;left:0;width:2em;height:2em;opacity:0.01;z-index:-1';
-    document.body.appendChild(ta);
-    ta.focus(); ta.select();
-    copiato = document.execCommand('copy');
-    document.body.removeChild(ta);
-  }
-  window.open(gruppoUrl, '_blank');
+  // 3. Toast con istruzione chiara
   const t = document.createElement('div');
-  t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#128C7E;color:#fff;padding:12px 22px;border-radius:12px;font-size:14px;font-weight:700;z-index:99999;box-shadow:0 4px 20px rgba(0,0,0,.35);white-space:nowrap';
-  t.textContent = copiato ? '✓ Testo copiato — incolla nel gruppo con ⌘V' : 'Aperto il gruppo — copia e incolla il testo';
+  t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#128C7E;color:#fff;padding:16px 26px;border-radius:14px;font-size:15px;font-weight:800;z-index:99999;box-shadow:0 4px 24px rgba(0,0,0,.35);text-align:center;line-height:1.7';
+  t.innerHTML = '✓ Testo copiato<br><span style="font-size:13px;font-weight:500">Nel gruppo WhatsApp premi <strong>⌘V</strong> per incollare</span>';
   document.body.appendChild(t);
-  setTimeout(()=>t.remove(), 5000);
+  setTimeout(()=>t.remove(), 8000);
 }
 
 /* ── Stampa etichetta ───────────────────────────────────── */
