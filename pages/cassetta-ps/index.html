@@ -130,8 +130,9 @@
     .scad-qty-inp { width:38px; flex-shrink:0; text-align:center; border:1.5px solid #e2e8f0; border-radius:6px; padding:4px 2px; font-size:13px; font-weight:700; color:#1e293b; background:white; font-family:inherit; }
     .scad-qty-inp:focus { border-color:#B5453A; outline:none; }
     .scad-pz-lbl { font-size:11px; color:#64748b; white-space:nowrap; flex-shrink:0; }
-    .scad-date-inp { width:128px; flex-shrink:0; font-size:13px; padding:5px 7px; border-radius:7px; border:1.5px solid #e2e8f0; font-family:inherit; color:#1e293b; background:white; }
+    .scad-date-inp { width:100px; flex-shrink:0; font-size:12px; padding:5px 7px; border-radius:7px; border:1.5px solid #e2e8f0; font-family:inherit; color:#1e293b; background:white; text-align:center; }
     .scad-date-inp:focus { border-color:#B5453A; outline:none; }
+    .scad-date-inp::placeholder { color:#b0bec5; font-size:11px; }
     .fi-scad-del-btn { flex-shrink:0; color:#94a3b8; font-size:13px; padding:2px 5px; border-radius:4px; border:none; background:none; cursor:pointer; }
     .fi-scad-del-btn:hover { color:#ef4444; background:#fee2e2; }
     .fi-scad-actions { display:flex; align-items:center; gap:8px; padding-top:2px; }
@@ -214,7 +215,7 @@
       .step-btn { width:32px; height:32px; font-size:19px; }
       .qty-found { width:42px; font-size:14px; padding:5px 2px; }
       .qty-badge { min-width:46px; }
-      .scad-date-inp { width:116px; }
+      .scad-date-inp { width:92px; }
       .fi-req { display:none; }
       /* Sezioni collassabili */
       .check-group-hdr { cursor:pointer; display:flex; align-items:center; justify-content:space-between; user-select:none; }
@@ -882,6 +883,42 @@ function renderTabellaForm(){
   activeItems.forEach(def=>onQtyChange(def.id));
 }
 
+/* Auto-formatta input scadenza: MM/AAAA o GG/MM/AAAA */
+function _formatScadInput(inp){
+  let v = inp.value.replace(/[^0-9]/g,'');
+  if(v.length > 2 && v.length <= 4) v = v.slice(0,2)+'/'+v.slice(2);
+  else if(v.length > 4) v = v.slice(0,2)+'/'+v.slice(2,4)+'/'+v.slice(4,8);
+  inp.value = v;
+  // Colora bordo se formato valido
+  const ok = _parseScadenza(v) !== null;
+  inp.style.borderColor = v.length>0 ? (ok?'#86efac':'#fca5a5') : '#e2e8f0';
+}
+
+/* Parsifica una scadenza freeform → stringa display oppure null se invalida.
+   Accetta: MM/AA, MM/AAAA, GG/MM/AAAA */
+function _parseScadenza(s){
+  if(!s) return null;
+  s = s.trim();
+  // GG/MM/AAAA
+  const re3 = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/;
+  // MM/AAAA o MM/AA
+  const re2 = /^(\d{1,2})\/(\d{2}|\d{4})$/;
+  let m;
+  if((m = s.match(re3))){
+    const gg=parseInt(m[1],10), mm=parseInt(m[2],10);
+    let yy=parseInt(m[3],10); if(yy<100) yy+=2000;
+    if(mm<1||mm>12||gg<1||gg>31) return null;
+    return { display:`${String(gg).padStart(2,'0')}/${String(mm).padStart(2,'0')}/${yy}`, iso:`${yy}-${String(mm).padStart(2,'0')}-${String(gg).padStart(2,'0')}` };
+  }
+  if((m = s.match(re2))){
+    const mm=parseInt(m[1],10);
+    let yy=parseInt(m[2],10); if(yy<100) yy+=2000;
+    if(mm<1||mm>12) return null;
+    return { display:`${String(mm).padStart(2,'0')}/${yy}`, iso:`${yy}-${String(mm).padStart(2,'0')}-01` };
+  }
+  return null;
+}
+
 function aggiungiScadenza(itemId){
   const list = document.getElementById('scadlist-'+itemId);
   if(!list) return;
@@ -889,7 +926,7 @@ function aggiungiScadenza(itemId){
   row.className = 'fi-scad-row';
   row.innerHTML = `<input type="number" class="scad-qty-inp" value="1" min="0" oninput="onQtyChange('${itemId}')">
     <span class="scad-pz-lbl">pz</span>
-    <input type="date" class="scad-date-inp">
+    <input type="text" class="scad-date-inp" placeholder="MM/AAAA" maxlength="10" oninput="_formatScadInput(this)">
     <button type="button" class="fi-scad-del-btn" onclick="rimuoviScadenza(this,'${itemId}')"><i class="fas fa-xmark"></i></button>`;
   list.appendChild(row);
 }
@@ -957,8 +994,8 @@ function esportaExcel(){
     const scadRows = document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`);
     const scadFmt = Array.from(scadRows).map(r=>{
       const q = r.querySelector('.scad-qty-inp')?.value||'1';
-      const d = r.querySelector('.scad-date-inp')?.value||'';
-      return d ? `${q} pz / ${d.split('-').reverse().join('/')}` : '';
+      const d = _parseScadenza(r.querySelector('.scad-date-inp')?.value||'')?.display||'';
+      return d ? `${q} pz / ${d}` : '';
     }).filter(Boolean).join(' | ');
     lines.push([def.nome,def.obbl?'Sì':'No',def.qty||1,tot,scadFmt,tot<(def.qty||1)?'Sì':'No']);
   });
@@ -1080,10 +1117,10 @@ function _eseguiStampa(){
       const scadRows = document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`);
       const scadList = Array.from(scadRows).map(r=>({
         qty: parseInt(r.querySelector('.scad-qty-inp')?.value)||1,
-        date: r.querySelector('.scad-date-inp')?.value||''
+        date: _parseScadenza(r.querySelector('.scad-date-inp')?.value||'')?.display||''
       })).filter(s=>s.date);
       const scadFmt = scadList.length
-        ? scadList.map(s=>`${s.qty} pz · ${s.date.split('-').reverse().join('/')}`).join('<br>')
+        ? scadList.map(s=>`${s.qty} pz · ${s.date}`).join('<br>')
         : '—';
       const qReq = def.qty||1;
       const manca = Math.max(0, qReq-tot);
@@ -1174,7 +1211,7 @@ async function salvaVerifica(){
     const qty = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
     if(qty===0) return false;
     const rows = document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`);
-    return !Array.from(rows).some(r=>r.querySelector('.scad-date-inp')?.value);
+    return !Array.from(rows).some(r=>_parseScadenza(r.querySelector('.scad-date-inp')?.value||''));
   });
   let isBozza = false;
   if(senzaScad.length>0){
@@ -1194,7 +1231,7 @@ async function salvaVerifica(){
     const scadRows = document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`);
     const lotti = Array.from(scadRows).map(r=>({
       qty: Math.max(1, parseInt(r.querySelector('.scad-qty-inp')?.value,10)||1),
-      scadenza: r.querySelector('.scad-date-inp')?.value||null
+      scadenza: _parseScadenza(r.querySelector('.scad-date-inp')?.value||'')?.display || null
     })).filter(l=>l.qty>0);
     if(qty>0 && lotti.length===0) lotti.push({qty, scadenza:null});
     return { id:def.id, nome:def.nome, obbl:def.obbl, qty_richiesta:def.qty||1, lotti, da_integrare: qty < (def.qty||1) };
