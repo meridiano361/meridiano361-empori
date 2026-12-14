@@ -324,7 +324,7 @@
 <div id="wa-sheet" style="display:none" onclick="if(event.target===this)chiudiWASheet()">
   <div class="wa-box">
     <div class="wa-title"><i class="fab fa-whatsapp" style="color:#25D366;font-size:20px"></i> Invia al gruppo Consegne</div>
-    <div class="wa-subtitle">Il testo viene copiato negli appunti — incollalo nel gruppo dopo l'apertura</div>
+    <div class="wa-subtitle">Si apre WhatsApp con il testo già pronto — scegli il gruppo dove inviarlo</div>
     <div class="wa-msg" id="wa-msg-preview"></div>
     <div class="wa-actions">
       <button class="wa-btn-send" onclick="inviaWA()"><i class="fab fa-whatsapp"></i> Copia &amp; Apri gruppo</button>
@@ -2477,9 +2477,8 @@ function chiudiWASheet(){
 }
 
 function inviaWA(){
-  navigator.clipboard.writeText(_waMsg).catch(()=>{});
   chiudiWASheet();
-  window.open('https://chat.whatsapp.com/DuKBU5EL0NN0vbiPV0zp81', '_blank');
+  window.location.href = 'whatsapp://send?text=' + encodeURIComponent(_waMsg);
 }
 
 /* ── Stampa etichetta ───────────────────────────────────── */
@@ -2822,7 +2821,17 @@ async function showPercorso(){
     // di consegna e si usa cheapest-insertion sulle tappe backbone che hanno coordinate.
     for(const d of deliveries){
       const dAddr=[d.destinatario_indirizzo,(d.destinatario_cap&&d.destinatario_citta)?d.destinatario_cap+' '+d.destinatario_citta:d.destinatario_citta].filter(Boolean).join(', ');
-      const dCoord=dAddr?await _geocodeAddr(dAddr):null;
+      let dCoord=dAddr?await _geocodeAddr(dAddr):null;
+      // Fallback: prova con nome azienda + città (utile quando OSM non ha l'indirizzo)
+      if(!dCoord && d.destinatario_azienda && d.destinatario_citta){
+        const altAddr=d.destinatario_azienda+', '+d.destinatario_citta;
+        dCoord=await _geocodeAddr(altAddr);
+      }
+      // Fallback 2: solo CAP + città
+      if(!dCoord && d.destinatario_citta){
+        const cityAddr=[(d.destinatario_cap||''), d.destinatario_citta].filter(Boolean).join(' ');
+        dCoord=await _geocodeAddr(cityAddr);
+      }
       const node={kind:'delivery',item:d,coord:dCoord};
       if(dCoord){
         // Cheapest insertion: trova la coppia (route[i], route[i+1]) con costo minimo.
