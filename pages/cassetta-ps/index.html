@@ -327,7 +327,7 @@
           <div id="nv-loc-detail-wrap" style="display:none;margin-top:8px">
             <label class="lbl" id="nv-loc-detail-label">Indirizzo</label>
             <input type="text" id="nv-loc-detail" list="nv-loc-history" autocomplete="off"
-                   placeholder="Via / indirizzo" oninput="_buildLocation()">
+                   placeholder="Via / indirizzo" oninput="_buildLocation();_salvaIndirizzoEmporio()">
             <datalist id="nv-loc-history"></datalist>
           </div>
           <input type="hidden" id="nv-location">
@@ -525,15 +525,31 @@ const LOGO_M361 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABL8AAAGaCAMAAAD
 let _verificheCache = [];
 let _currentUser = null;
 
+function _indirizzoEmporioKey(empKey){ return 'cps_addr_' + empKey; }
+
+function _caricaIndirizzoEmporio(empKey){
+  if(!empKey) return '';
+  try { const s = localStorage.getItem(_indirizzoEmporioKey(empKey)); if(s) return s; } catch(_){}
+  return EMPORIO_ADDR[empKey] || '';
+}
+
+function _salvaIndirizzoEmporio(){
+  const tipo = document.getElementById('nv-loc-tipo').value;
+  if(tipo !== 'Emporio') return;
+  const empKey = document.getElementById('nv-emporio').value;
+  const addr = (document.getElementById('nv-loc-detail')?.value||'').trim();
+  if(!empKey || !addr) return;
+  try { localStorage.setItem(_indirizzoEmporioKey(empKey), addr); } catch(_){}
+}
+
 function _onEmporioChange(){
   _updateLocHistory();
   // Se il tipo luogo è già "Emporio", aggiorna automaticamente l'indirizzo
   const tipo = document.getElementById('nv-loc-tipo').value;
   if(tipo === 'Emporio'){
     const empKey = document.getElementById('nv-emporio').value;
-    const addr = EMPORIO_ADDR[empKey] || '';
     const det = document.getElementById('nv-loc-detail');
-    if(det) det.value = addr;
+    if(det) det.value = _caricaIndirizzoEmporio(empKey);
     _buildLocation();
   }
 }
@@ -550,10 +566,9 @@ function _onLocTipoChange(){
     if(lbl) lbl.textContent = isAuto ? 'Targa' : 'Indirizzo';
     det.placeholder = isAuto ? 'es. AB123CD' : 'es. Via Roma 1';
     if(tipo === 'Emporio'){
-      // Pre-compila con l'indirizzo ufficiale della sede
+      // Pre-compila con l'indirizzo memorizzato o quello ufficiale
       const empKey = document.getElementById('nv-emporio').value;
-      const addr = EMPORIO_ADDR[empKey] || '';
-      det.value = addr;
+      det.value = _caricaIndirizzoEmporio(empKey);
     } else {
       det.value = '';
       _updateLocHistory();
@@ -1378,18 +1393,24 @@ async function salvaVerifica(){
 
   // Validazione scadenza: obbligatoria per prodotti obbl:true senza no_scad con qty > 0
   const mancantiScad = getActiveItems().filter(def=>{
-    if(def.no_scad) return false;           // scadenza non prevista
+    if(def.no_scad) return false;
     const qty = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
-    if(qty===0) return false;               // non presente, skip
+    if(qty===0) return false;
     const rows = document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`);
     return !Array.from(rows).some(r=>_parseScadenza(r.querySelector('.scad-date-inp')?.value||''));
   });
+  let isBozza = false;
   if(mancantiScad.length>0){
     const nomi = mancantiScad.map(d=>'• '+d.nome).join('\n');
-    alert('Scadenza obbligatoria per:\n\n'+nomi+'\n\nInserisci la scadenza prima di salvare.');
-    return;
+    const ok = confirm(
+      'Scadenza mancante per:\n\n'+nomi+'\n\n'+
+      'Vuoi salvare come BOZZA?\n'+
+      '(La bozza non può essere firmata né esportata. Potrai completarla in seguito.)\n\n'+
+      'OK = Salva bozza   Annulla = Torna a compilare'
+    );
+    if(!ok) return;
+    isBozza = true;
   }
-  const isBozza = false;
 
   const items = getActiveItems().map(def=>{
     const qty = Math.max(0, parseInt(document.getElementById('qty-'+def.id)?.value,10)||0);
