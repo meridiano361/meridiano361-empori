@@ -121,27 +121,26 @@ Deno.serve(async (req) => {
     const prossima = addMonths(c.ultima, 3);
     const giorni   = diffDays(today, prossima); // positivo = ancora giorni; negativo = scaduto
 
-    // Invia se: 7gg prima, 1gg prima, giorno stesso, o ogni giorno dopo la scadenza
-    const shouldNotify = giorni === 7 || giorni === 1 || giorni === 0 || giorni < 0;
+    // Invia a: 15gg, 7gg, 2gg, 1gg prima della scadenza trimestrale
+    const shouldNotify = giorni === 15 || giorni === 7 || giorni === 2 || giorni === 1;
     if (!shouldNotify) continue;
 
     const sede = empLabel(c.emporio) + (c.location ? ` — ${c.location}` : "");
     let titolo: string;
     let corpo: string;
 
-    if (giorni < 0) {
-      const gg = Math.abs(giorni);
-      titolo = `🚨 Cassetta PS scaduta — ${sede}`;
-      corpo  = `La verifica della cassetta PS (${sede}) era prevista il ${fmtDateIta(prossima)} ed è scaduta da ${gg} giorn${gg === 1 ? "o" : "i"}. Effettuare la verifica il prima possibile.`;
-    } else if (giorni === 0) {
-      titolo = `🔴 Cassetta PS — verifica oggi (${sede})`;
-      corpo  = `Oggi scade la verifica trimestrale della cassetta PS (${sede}). Procedere con il controllo.`;
-    } else if (giorni === 1) {
-      titolo = `🟡 Cassetta PS — verifica domani (${sede})`;
+    if (giorni === 1) {
+      titolo = `Cassetta PS — verifica domani (${sede})`;
       corpo  = `Domani (${fmtDateIta(prossima)}) scade la verifica trimestrale della cassetta PS (${sede}).`;
-    } else {
-      titolo = `🟠 Cassetta PS — verifica tra 7 giorni (${sede})`;
+    } else if (giorni === 2) {
+      titolo = `Cassetta PS — verifica dopodomani (${sede})`;
+      corpo  = `Dopodomani (${fmtDateIta(prossima)}) scade la verifica trimestrale della cassetta PS (${sede}).`;
+    } else if (giorni === 7) {
+      titolo = `Cassetta PS — verifica tra 7 giorni (${sede})`;
       corpo  = `La verifica trimestrale della cassetta PS (${sede}) è prevista il ${fmtDateIta(prossima)} (tra 7 giorni).`;
+    } else {
+      titolo = `Cassetta PS — verifica tra 15 giorni (${sede})`;
+      corpo  = `La verifica trimestrale della cassetta PS (${sede}) è prevista il ${fmtDateIta(prossima)} (tra 15 giorni).`;
     }
 
     if (!dryrun) {
