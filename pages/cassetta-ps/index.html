@@ -122,7 +122,9 @@
     .step-btn:active { background:#f1f5f9; border-color:#B5453A; }
     .qty-found { width:46px; text-align:center; font-size:15px; font-weight:800; border:1.5px solid #e2e8f0; border-radius:8px; padding:5px 4px; color:#1e293b; }
     .qty-found:focus { border-color:#B5453A; outline:none; }
-    .fi-req { font-size:11px; color:#94a3b8; white-space:nowrap; flex-shrink:0; }
+    .fi-req { display:none; }
+    .fi-miss-badge { font-size:11px; font-weight:700; color:#B5453A; white-space:nowrap; flex-shrink:0; display:none; }
+    .fi-miss-badge.show { display:inline; }
     .fi-scad { width:130px; flex-shrink:0; font-size:13px; padding:6px 8px; border-radius:8px; }
     input[type=checkbox].big      { width:18px; height:18px; accent-color:#B5453A; cursor:pointer; }
     input[type=checkbox].big-warn { width:18px; height:18px; accent-color:#f59e0b; cursor:pointer; }
@@ -367,6 +369,32 @@
   </div>
 </div>
 
+<!-- Modale conferma stampa -->
+<div id="modal-stampa-bg" style="display:none;position:fixed;inset:0;z-index:9600;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px">
+  <div style="background:white;border-radius:16px;padding:24px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,.2)">
+    <div style="font-size:15px;font-weight:800;color:#1e293b;margin-bottom:16px"><i class="fas fa-print" style="color:#64748b;margin-right:8px"></i>Conferma dati stampa</div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div>
+        <label style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:4px">Data verifica</label>
+        <input type="date" id="st-data" style="width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:14px">
+      </div>
+      <div>
+        <label style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:4px">Luogo cassetta</label>
+        <input type="text" id="st-luogo" placeholder="es. Emporio — Locale magazzino" style="width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:14px">
+      </div>
+      <div id="st-firma-wrap" style="border:1.5px solid #e2e8f0;border-radius:10px;padding:12px;background:#fafafa">
+        <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Firma</div>
+        <div id="st-firma-ok" style="display:none"><img id="st-firma-img" style="max-height:60px;object-fit:contain"></div>
+        <div id="st-firma-no" style="font-size:12px;color:#94a3b8">Nessuna firma disponibile — <a href="../../pages/profilo/profilo.html" style="color:#B5453A">vai al profilo</a> per caricarla. La firma sarà inclusa nel PDF quando disponibile.</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:20px;justify-content:flex-end">
+      <button onclick="document.getElementById('modal-stampa-bg').style.display='none'" style="padding:9px 20px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-weight:700;color:#334155;background:white;cursor:pointer">Annulla</button>
+      <button onclick="_eseguiStampa()" style="padding:9px 20px;background:#1e293b;color:white;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer"><i class="fas fa-print" style="margin-right:6px"></i>Stampa</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const SUPA_URL = 'https://hsalynvxazxqtmsvjrzc.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
@@ -489,7 +517,7 @@ async function init(){
   try {
   let u = getOperatoreLoggato(); if(!u){ location.replace('/login.html'); return; }
   {
-    const sel = 'id,is_incaricato_primo_soccorso,is_delegato_cassetta_ps,ruolo';
+    const sel = 'id,is_incaricato_primo_soccorso,is_delegato_cassetta_ps,ruolo,firma_url';
     let opFresh = null;
     if(u.id){
       const { data } = await db.from('operatori').select(sel).eq('id', u.id).maybeSingle();
@@ -732,6 +760,12 @@ function onQtyChange(itemId){
     badge.textContent = `${qty}/${qReq}`;
     badge.className = 'qty-badge '+(qty>=qReq?'qty-ok':qty>0?'qty-parz':'qty-miss');
   }
+  const missBadge = document.getElementById('miss-'+itemId);
+  if(missBadge){
+    const manca = qReq - qty;
+    if(manca > 0){ missBadge.textContent = `+${manca} da integrare`; missBadge.classList.add('show'); }
+    else { missBadge.textContent=''; missBadge.classList.remove('show'); }
+  }
   const intEl = document.getElementById('int-'+itemId);
   if(intEl) intEl.checked = qty < qReq;
 }
@@ -772,8 +806,8 @@ function renderTabellaForm(){
         <button class="step-btn" type="button" onclick="stepQty('${def.id}',-1)">−</button>
         <input type="number" class="qty-found" id="qty-${def.id}" min="0" value="0" oninput="onQtyChange('${def.id}')" onfocus="this.select()">
         <button class="step-btn" type="button" onclick="stepQty('${def.id}',1)">+</button>
-        <span class="fi-req">/ ${qReq} richiesti</span>
         <span class="qty-badge qty-miss" id="qbadge-${def.id}">0/${qReq}</span>
+        <span class="fi-miss-badge" id="miss-${def.id}"></span>
         <input type="date" class="fi-scad" id="scad-${def.id}" title="Scadenza prodotto">
         <input type="checkbox" class="big-warn" id="int-${def.id}" style="display:none">
       </div>
@@ -853,12 +887,38 @@ function esportaExcel(){
 }
 
 function stampaPDF(){
-  const data  = document.getElementById('nv-data')?.value||today();
+  // Popola la modale di conferma con i valori correnti del form
+  const dataVal = document.getElementById('nv-data')?.value || today();
+  const loc     = document.getElementById('nv-location')?.value || '';
+  document.getElementById('st-data').value = dataVal;
+  document.getElementById('st-luogo').value = loc;
+  // Firma: prima prova canvas, poi firma_url dal profilo
+  const firmaCanvas = _firmaDataURL();
+  const firmaProfile = _currentUser?.firma_url || null;
+  const firmaUrl = firmaCanvas || firmaProfile;
+  if(firmaUrl && !firmaUrl.match(/\.pdf(\?|$)/i)){
+    document.getElementById('st-firma-img').src = firmaUrl;
+    document.getElementById('st-firma-ok').style.display = 'block';
+    document.getElementById('st-firma-no').style.display = 'none';
+  } else {
+    document.getElementById('st-firma-ok').style.display = 'none';
+    document.getElementById('st-firma-no').style.display = 'block';
+  }
+  document.getElementById('modal-stampa-bg').style.display = 'flex';
+}
+
+function _eseguiStampa(){
+  document.getElementById('modal-stampa-bg').style.display = 'none';
+  const data  = document.getElementById('st-data').value || today();
+  const loc   = document.getElementById('st-luogo').value || '';
   const emp   = EMPORIO_LABEL[document.getElementById('nv-emporio')?.value]||'';
-  const loc   = document.getElementById('nv-location')?.value||'';
   const incari= document.getElementById('nv-incaricato')?.value||'';
   const note  = document.getElementById('nv-note')?.value||'';
-  const firmaUrl = _firmaDataURL();
+  const firmaCanvas  = _firmaDataURL();
+  const firmaProfile = _currentUser?.firma_url || null;
+  const firmaUrl     = firmaCanvas || (firmaProfile && !firmaProfile.match(/\.pdf(\?|$)/i) ? firmaProfile : null);
+  const dataFmt = data.split('-').reverse().join('/');
+
   let rows=''; let wasObbl=null;
   getActiveItems().forEach(def=>{
     if(wasObbl!==def.obbl){
@@ -878,22 +938,36 @@ function stampaPDF(){
       <td style="padding:4px 8px;text-align:center;font-size:11px">${daInt?'⚠️':''}</td>
     </tr>`;
   });
+
+  const firmaHtml = firmaUrl
+    ? `<img src="${firmaUrl}" style="max-height:70px;object-fit:contain;display:block;margin-bottom:6px"><div style="font-size:10px;color:#64748b">Firma incaricato — ${incari}</div>`
+    : `<div style="border-top:1.5px solid #1e293b;padding-top:4px;min-width:180px"><span style="font-size:10px;color:#64748b">Firma incaricato — ${incari}</span></div>`;
+
   const html=`<!DOCTYPE html><html><head><meta charset="UTF-8">
-  <title>Cassetta P.S. — ${emp} ${loc} ${data.split('-').reverse().join('/')}</title>
-  <style>body{font-family:'Arial',sans-serif;margin:24px;color:#1e293b}h1{font-size:16px;margin:0 0 4px}
-  .sub{font-size:11px;color:#64748b;margin-bottom:16px}table{width:100%;border-collapse:collapse}
-  th{background:#1e293b;color:white;padding:6px 8px;font-size:10px;text-align:left}
-  tr:nth-child(even){background:#f8fafc}.firma-box{margin-top:32px;display:flex;gap:48px;align-items:flex-end}
-  .firma-line{flex:1;border-top:1.5px solid #1e293b;padding-top:4px;font-size:10px;color:#64748b}
-  @media print{@page{margin:14mm}}</style></head>
+  <title>Cassetta P.S. — ${emp} — ${dataFmt}</title>
+  <style>
+    body{font-family:'Arial',sans-serif;margin:0;color:#1e293b}
+    h1{font-size:16px;margin:0 0 4px}
+    .sub{font-size:11px;color:#64748b;margin-bottom:16px}
+    table{width:100%;border-collapse:collapse}
+    th{background:#1e293b;color:white;padding:6px 8px;font-size:10px;text-align:left}
+    tr:nth-child(even){background:#f8fafc}
+    .footer{margin-top:32px;display:flex;align-items:flex-end;justify-content:space-between;gap:32px}
+    .footer-left{font-size:11px;color:#1e293b;line-height:1.8}
+    .footer-right{text-align:right}
+    @media print{@page{margin:14mm}body{margin:0}}
+  </style></head>
   <body>
   <h1>🩺 Verifica Cassetta Pronto Soccorso</h1>
-  <div class="sub">Data: ${data.split('-').reverse().join('/')} &nbsp;|&nbsp; Sede: ${emp} &nbsp;|&nbsp; Luogo: ${loc} &nbsp;|&nbsp; Incaricato: ${incari}${note?` &nbsp;|&nbsp; Note: ${note}`:''}</div>
+  <div class="sub">Data: ${dataFmt} &nbsp;|&nbsp; Sede: ${emp} &nbsp;|&nbsp; Luogo: ${loc} &nbsp;|&nbsp; Incaricato: ${incari}${note?` &nbsp;|&nbsp; Note: ${note}`:''}</div>
   <table><thead><tr><th>Materiale</th><th style="width:70px;text-align:center">Presenti/Rich.</th><th>Lotti / Scadenze</th><th style="width:50px;text-align:center">Da int.</th></tr></thead>
   <tbody>${rows}</tbody></table>
-  <div class="firma-box">
-    ${firmaUrl?`<div style="flex:1"><div style="font-size:10px;color:#64748b;margin-bottom:4px">Firma incaricato</div><img src="${firmaUrl}" style="max-height:60px;border:1px solid #e2e8f0;border-radius:6px"></div>`:'<div class="firma-line">Firma incaricato</div>'}
-    <div class="firma-line" style="max-width:200px">Data e timbro</div>
+  <div class="footer">
+    <div class="footer-left">
+      <strong>Luogo:</strong> ${loc||'—'}<br>
+      <strong>Data:</strong> ${dataFmt}
+    </div>
+    <div class="footer-right">${firmaHtml}</div>
   </div>
   <script>window.onload=()=>{window.print();}<\/script>
   </body></html>`;

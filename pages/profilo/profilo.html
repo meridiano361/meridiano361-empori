@@ -163,7 +163,7 @@
 <div class="pr-sec">
   <div class="pr-sec-header" onclick="toggleSec('calendario')">
     <div class="pr-sec-title">Calendario attività</div>
-    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-calendario" style="transform:rotate(180deg)"></i>
+    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-calendario" ></i>
   </div>
   <div id="sec-calendario">
 <div class="mese-nav">
@@ -227,7 +227,7 @@
 <div class="pr-sec">
   <div class="pr-sec-header" onclick="toggleSec('dati-lavorativi')">
     <div class="pr-sec-title">Dati lavorativi</div>
-    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-dati-lavorativi" style="transform:rotate(180deg)"></i>
+    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-dati-lavorativi" ></i>
   </div>
   <div id="sec-dati-lavorativi">
   <div class="pr-card">
@@ -276,7 +276,7 @@
 <div class="pr-sec">
   <div class="pr-sec-header" onclick="toggleSec('firma')">
     <div class="pr-sec-title">Firma</div>
-    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-firma" style="transform:rotate(180deg)"></i>
+    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-firma" ></i>
   </div>
   <div id="sec-firma">
   <div class="pr-card">
@@ -309,7 +309,7 @@
 <div class="pr-sec">
   <div class="pr-sec-header" onclick="toggleSec('dati-personali')">
     <div class="pr-sec-title">Dati personali</div>
-    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-dati-personali" style="transform:rotate(180deg)"></i>
+    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-dati-personali" ></i>
   </div>
   <div id="sec-dati-personali">
   <div class="pr-card">
@@ -388,7 +388,7 @@
 <div class="pr-sec">
   <div class="pr-sec-header" onclick="toggleSec('notifiche')">
     <div class="pr-sec-title">Notifiche</div>
-    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-notifiche" style="transform:rotate(180deg)"></i>
+    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-notifiche" ></i>
   </div>
   <div id="sec-notifiche">
   <div class="pr-card">
@@ -443,7 +443,7 @@
 <div class="pr-sec">
   <div class="pr-sec-header" onclick="toggleSec('segnalazioni')">
     <div class="pr-sec-title">Segnalazioni & Richieste</div>
-    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-segnalazioni" style="transform:rotate(180deg)"></i>
+    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-segnalazioni" ></i>
   </div>
   <div id="sec-segnalazioni">
   <div class="pr-card">
@@ -473,7 +473,7 @@
 <div class="pr-sec">
   <div class="pr-sec-header" onclick="toggleSec('testo-grande')">
     <div class="pr-sec-title">Testo grande</div>
-    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-testo-grande" style="transform:rotate(180deg)"></i>
+    <i class="fas fa-chevron-down pr-sec-chevron" id="chev-testo-grande" ></i>
   </div>
   <div id="sec-testo-grande">
   <div class="pr-card">
@@ -577,9 +577,8 @@ async function init() {
 
   syncToggleGrande();
 
-  // Apri tutte le sezioni all'avvio (eccetto cambia-password)
-  ['calendario', 'dati-lavorativi', 'dati-personali', 'notifiche', 'segnalazioni', 'testo-grande', 'firma'].forEach(id => setSec(id, true));
-  setSec('cambia-password', false);
+  // Tutte le sezioni chiuse all'avvio
+  ['calendario', 'dati-lavorativi', 'dati-personali', 'notifiche', 'segnalazioni', 'testo-grande', 'firma', 'cambia-password'].forEach(id => setSec(id, false));
 
   // Tipo grid nel form
   buildTipoGrid();
@@ -1195,8 +1194,10 @@ async function uploadFoto(input) {
   const { error: upErr } = await db.storage.from('foto-operatori').upload(path, file, { upsert:true, contentType:file.type });
   if (upErr) { alert('Errore upload foto: '+upErr.message); input.value=''; return; }
   const { data: { publicUrl } } = db.storage.from('foto-operatori').getPublicUrl(path);
-  const urlConCacheBust = publicUrl + '?t=' + Date.now();
-  await db.from('operatori').update({ foto_url: urlConCacheBust }).eq('id', user.id);
+  const urlSenza = publicUrl.split('?')[0];
+  const urlConCacheBust = urlSenza + '?t=' + Date.now();
+  const { error: dbErr } = await db.from('operatori').update({ foto_url: urlSenza }).eq('id', user.id);
+  if (dbErr) { alert('Foto caricata ma non salvata: '+dbErr.message); input.value=''; return; }
   _mostraFotoProfilo(urlConCacheBust);
   input.value='';
 }
