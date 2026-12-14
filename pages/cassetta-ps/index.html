@@ -909,70 +909,143 @@ function stampaPDF(){
 
 function _eseguiStampa(){
   document.getElementById('modal-stampa-bg').style.display = 'none';
-  const data  = document.getElementById('st-data').value || today();
-  const loc   = document.getElementById('st-luogo').value || '';
-  const emp   = EMPORIO_LABEL[document.getElementById('nv-emporio')?.value]||'';
-  const incari= document.getElementById('nv-incaricato')?.value||'';
-  const note  = document.getElementById('nv-note')?.value||'';
+  const dataVal = document.getElementById('st-data').value || today();
+  const loc     = document.getElementById('st-luogo').value || '';
+  const empKey  = document.getElementById('nv-emporio')?.value||'';
+  const emp     = EMPORIO_LABEL[empKey]||empKey;
+  const incari  = document.getElementById('nv-incaricato')?.value||'';
+  const note    = document.getElementById('nv-note')?.value||'';
+  const dataFmt = dataVal.split('-').reverse().join('/');
+  const origin  = window.location.origin;
+
+  // Logo emporio
+  const LOGO_MAP = {
+    casalmaggiore:'logo_casalmaggiore', cremona:'logo_cremona',
+    mantova:'logo_mantova', 'reggio emilia':'logo_reggio_emilia',
+    viadana:'logo_viadana'
+  };
+  const logoFile = LOGO_MAP[(emp||'').toLowerCase()] || null;
+  const logoSrc  = logoFile ? `${origin}/assets/images/${logoFile}.png` : '';
+
+  // Firma incaricato
   const firmaCanvas  = _firmaDataURL();
   const firmaProfile = _currentUser?.firma_url || null;
-  const firmaUrl     = firmaCanvas || (firmaProfile && !firmaProfile.match(/\.pdf(\?|$)/i) ? firmaProfile : null);
-  const dataFmt = data.split('-').reverse().join('/');
+  const firmaIncUrl  = firmaCanvas || (firmaProfile && !firmaProfile.match(/\.pdf(\?|$)/i) ? firmaProfile : null);
 
-  let rows=''; let wasObbl=null;
-  getActiveItems().forEach(def=>{
-    if(wasObbl!==def.obbl){
-      rows+=`<tr><td colspan="4" style="background:#f1f5f9;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;padding:4px 8px">${def.obbl?'Obbligatori — D.M. 388/03':'Consigliati'}</td></tr>`;
-      wasObbl=def.obbl;
-    }
-    const tot = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
-    const scad = document.getElementById('scad-'+def.id)?.value||'';
-    const scadFmt = scad ? scad.split('-').reverse().join('/') : '';
-    const qReq=def.qty||1;
-    const qColor=tot>=qReq?'#15803d':tot>0?'#a16207':'#B5453A';
-    const daInt=document.getElementById('int-'+def.id)?.checked;
-    rows+=`<tr style="border-bottom:1px solid #f1f5f9">
-      <td style="padding:4px 8px;font-size:11px${!def.obbl?';color:#9ca3af':''}">${def.nome}${def.unit?` (${def.unit})`:''}</td>
-      <td style="padding:4px 8px;text-align:center;font-size:11px;font-weight:800;color:${qColor}">${tot}/${qReq}</td>
-      <td style="padding:4px 8px;font-size:10px;color:#475569">${scadFmt||'—'}</td>
-      <td style="padding:4px 8px;text-align:center;font-size:11px">${daInt?'⚠️':''}</td>
-    </tr>`;
-  });
+  // Firma delegato
+  const delSel  = document.getElementById('nv-delegato');
+  const delVal  = delSel?.value||'';
+  const delNome = delVal ? (delSel.selectedOptions[0]?.text?.replace(/ ✓$/,'').trim()||'') : '';
+  const delOp   = delVal ? _operatoriConFirma.find(o=>String(o.id)===String(delVal)) : null;
+  const delFirmaUrl = delOp?.firma_url && !delOp.firma_url.match(/\.pdf(\?|$)/i) ? delOp.firma_url : null;
+  const firmaDelCanvas = document.getElementById('firma-canvas-del');
+  const firmaDelUrl = firmaDelCanvas && !_firmaVuota2(firmaDelCanvas) ? firmaDelCanvas.toDataURL('image/png') : delFirmaUrl;
 
-  const firmaHtml = firmaUrl
-    ? `<img src="${firmaUrl}" style="max-height:70px;object-fit:contain;display:block;margin-bottom:6px"><div style="font-size:10px;color:#64748b">Firma incaricato — ${incari}</div>`
-    : `<div style="border-top:1.5px solid #1e293b;padding-top:4px;min-width:180px"><span style="font-size:10px;color:#64748b">Firma incaricato — ${incari}</span></div>`;
+  // Helper: firma HTML box
+  const firmaBox = (url, nome, label) => url
+    ? `<div style="text-align:center"><img src="${url}" style="max-height:60px;object-fit:contain;display:block;margin:0 auto 4px"><div style="border-top:1px solid #334155;padding-top:3px;font-size:9px;color:#475569">${label} — ${nome}</div></div>`
+    : `<div style="min-width:160px;border-top:1px solid #334155;padding-top:3px;font-size:9px;color:#475569">${label} — ${nome}</div>`;
 
-  const html=`<!DOCTYPE html><html><head><meta charset="UTF-8">
+  const footerHtml = (luogo, dataf) => `
+    <div style="margin-top:28px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px">
+      <div style="font-size:10px;color:#1e293b;line-height:2">
+        <div><strong>Luogo:</strong> ${luogo||'—'}</div>
+        <div><strong>Data:</strong> ${dataf}</div>
+      </div>
+      <div style="display:flex;gap:32px;align-items:flex-end">
+        ${firmaBox(firmaIncUrl, incari, 'Firma incaricato')}
+        ${delNome ? firmaBox(firmaDelUrl, delNome, 'Firma delegato') : ''}
+      </div>
+    </div>`;
+
+  // Header comune (identico preventivi)
+  const headerHtml = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;padding-bottom:12px;border-bottom:2px solid #B5453A">
+      <div>
+        ${logoSrc?`<img src="${logoSrc}" alt="${emp}" style="height:32px;width:auto;display:block;margin-bottom:4px;border-radius:50%;object-fit:cover">`:``}
+        <div style="font-size:11px;font-weight:700;color:#B5453A;line-height:1.2;margin-bottom:2px">Meridiano 361 Impresa Sociale s.r.l. – socio unico</div>
+        <div style="font-size:9px;color:#475569;line-height:1.6">Via Don Giovanni Verità 8 – 42124 Reggio nell'Emilia (RE)<br>C.F. e P.Iva 02834570356 &nbsp;·&nbsp; Pec meridiano361@pec.confcooperative.it</div>
+      </div>
+      <div style="text-align:right;padding-top:4px">
+        <div style="font-size:11px;font-weight:700;color:#1e293b">Verifica Cassetta Pronto Soccorso</div>
+        <div style="font-size:10px;color:#64748b;margin-top:2px;line-height:1.7">
+          Emporio: <strong style="color:#1e293b">${emp}</strong><br>
+          Data: <strong style="color:#1e293b">${dataFmt}</strong><br>
+          Incaricato: <strong style="color:#1e293b">${incari}</strong>
+          ${note?`<br>Note: <strong style="color:#1e293b">${note}</strong>`:''}
+        </div>
+      </div>
+    </div>`;
+
+  // Costruisce righe per gruppo
+  const buildRows = (obbl) => {
+    const items = getActiveItems().filter(d=>d.obbl===obbl);
+    return items.map(def=>{
+      const tot  = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
+      const scad = document.getElementById('scad-'+def.id)?.value||'';
+      const scadFmt = scad ? scad.split('-').reverse().join('/') : '—';
+      const qReq = def.qty||1;
+      const manca = Math.max(0, qReq-tot);
+      // Rosso solo per obbligatori insufficienti
+      const qColor = obbl && tot < qReq ? '#B5453A' : (tot>=qReq?'#15803d': tot>0?'#a16207':'#64748b');
+      return `<tr style="border-bottom:1px solid #f1f5f9">
+        <td style="padding:5px 8px;font-size:10.5px">${def.nome}${def.unit?` <span style="color:#94a3b8;font-size:9px">(${def.unit})</span>`:''}</td>
+        <td style="padding:5px 8px;text-align:center;font-size:10.5px;font-weight:700;color:${qColor}">${tot}</td>
+        <td style="padding:5px 8px;text-align:center;font-size:10.5px">${qReq}</td>
+        <td style="padding:5px 8px;text-align:center;font-size:10.5px;font-weight:700;color:${manca>0?'#B5453A':'#15803d'}">${manca>0?'+'+manca:'✓'}</td>
+        <td style="padding:5px 8px;font-size:9.5px;color:#475569">${scadFmt}</td>
+      </tr>`;
+    }).join('');
+  };
+
+  const tableHtml = (obbl) => `
+    <table style="width:100%;border-collapse:collapse;font-size:10.5px">
+      <thead>
+        <tr style="background:#1e293b">
+          <th style="padding:6px 8px;color:#fff;font-size:9px;text-transform:uppercase;letter-spacing:.05em;text-align:left">Materiale</th>
+          <th style="padding:6px 8px;color:#fff;font-size:9px;text-transform:uppercase;letter-spacing:.05em;text-align:center;width:60px">Presenti</th>
+          <th style="padding:6px 8px;color:#fff;font-size:9px;text-transform:uppercase;letter-spacing:.05em;text-align:center;width:60px">Richiesti</th>
+          <th style="padding:6px 8px;color:#fff;font-size:9px;text-transform:uppercase;letter-spacing:.05em;text-align:center;width:70px">Da integr.</th>
+          <th style="padding:6px 8px;color:#fff;font-size:9px;text-transform:uppercase;letter-spacing:.05em;text-align:left;width:90px">Scadenza</th>
+        </tr>
+      </thead>
+      <tbody>${buildRows(obbl)}</tbody>
+    </table>`;
+
+  const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">
   <title>Cassetta P.S. — ${emp} — ${dataFmt}</title>
   <style>
-    body{font-family:'Arial',sans-serif;margin:0;color:#1e293b}
-    h1{font-size:16px;margin:0 0 4px}
-    .sub{font-size:11px;color:#64748b;margin-bottom:16px}
-    table{width:100%;border-collapse:collapse}
-    th{background:#1e293b;color:white;padding:6px 8px;font-size:10px;text-align:left}
+    *{box-sizing:border-box}
+    body{font-family:Arial,sans-serif;font-size:11px;color:#1e293b;margin:0;padding:24px 28px}
     tr:nth-child(even){background:#f8fafc}
-    .footer{margin-top:32px;display:flex;align-items:flex-end;justify-content:space-between;gap:32px}
-    .footer-left{font-size:11px;color:#1e293b;line-height:1.8}
-    .footer-right{text-align:right}
-    @media print{@page{margin:14mm}body{margin:0}}
-  </style></head>
-  <body>
-  <h1>🩺 Verifica Cassetta Pronto Soccorso</h1>
-  <div class="sub">Data: ${dataFmt} &nbsp;|&nbsp; Sede: ${emp} &nbsp;|&nbsp; Luogo: ${loc} &nbsp;|&nbsp; Incaricato: ${incari}${note?` &nbsp;|&nbsp; Note: ${note}`:''}</div>
-  <table><thead><tr><th>Materiale</th><th style="width:70px;text-align:center">Presenti/Rich.</th><th>Lotti / Scadenze</th><th style="width:50px;text-align:center">Da int.</th></tr></thead>
-  <tbody>${rows}</tbody></table>
-  <div class="footer">
-    <div class="footer-left">
-      <strong>Luogo:</strong> ${loc||'—'}<br>
-      <strong>Data:</strong> ${dataFmt}
-    </div>
-    <div class="footer-right">${firmaHtml}</div>
+    .pg{page-break-after:always}
+    .pg-title{font-size:13px;font-weight:700;color:#1e293b;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
+    @media print{body{padding:0}@page{margin:12mm;size:A4 portrait}}
+  </style></head><body>
+  <div class="pg">
+    ${headerHtml}
+    <div class="pg-title">🩺 Materiali obbligatori — D.M. 388/03</div>
+    ${tableHtml(true)}
+    ${footerHtml(loc, dataFmt)}
+  </div>
+  <div>
+    ${headerHtml}
+    <div class="pg-title">⭐ Materiali consigliati</div>
+    ${tableHtml(false)}
+    ${footerHtml(loc, dataFmt)}
   </div>
   <script>window.onload=()=>{window.print();}<\/script>
   </body></html>`;
-  const w=window.open('','_blank');
+
+  const w = window.open('','_blank');
+  if(!w){ alert('Abilita i popup del browser per esportare il PDF.'); return; }
   w.document.write(html); w.document.close();
+}
+
+function _firmaVuota2(canvas){
+  if(!canvas) return true;
+  const d = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+  return !d.some(v=>v!==0);
 }
 
 async function salvaVerifica(){
