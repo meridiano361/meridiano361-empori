@@ -324,12 +324,13 @@
 <div id="wa-sheet" style="display:none" onclick="if(event.target===this)chiudiWASheet()">
   <div class="wa-box">
     <div class="wa-title"><i class="fab fa-whatsapp" style="color:#25D366;font-size:20px"></i> Invia al gruppo Consegne</div>
-    <div class="wa-subtitle"><strong>WhatsApp non permette di scrivere il testo nel gruppo in automatico.</strong> Il pulsante lo copia e apre il gruppo: lì clicca nel campo messaggio e premi <strong>⌘V</strong> (da telefono: tieni premuto → Incolla).</div>
+    <div class="wa-subtitle">Si apre WhatsApp con la finestra <strong>“Inoltra a…”</strong>: scegli <strong>Consegne</strong> e premi <strong>Inoltra</strong>. Il testo è già incluso (anche se la finestra non lo mostra).</div>
     <div class="wa-msg" id="wa-msg-preview"></div>
     <div class="wa-actions">
-      <button class="wa-btn-send" onclick="inviaWA()"><i class="fab fa-whatsapp"></i> Copia &amp; Apri gruppo</button>
+      <button class="wa-btn-send" onclick="inviaWA()"><i class="fab fa-whatsapp"></i> Invia su WhatsApp</button>
       <button class="wa-btn-skip" onclick="chiudiWASheet()">Salta</button>
     </div>
+    <div style="text-align:center;margin-top:10px"><button type="button" onclick="inviaWAIncolla()" style="background:none;border:none;color:#64748b;font-size:12px;text-decoration:underline;cursor:pointer;font-family:inherit">Non funziona? Apri il gruppo e incolla con ⌘V</button></div>
   </div>
 </div>
 
@@ -2477,27 +2478,48 @@ function chiudiWASheet(){
   _waMsg = '';
 }
 
-function inviaWA(){
-  // Copia sincrona (execCommand nel click handler)
-  const ta = document.createElement('textarea');
-  ta.value = _waMsg;
-  ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0';
-  document.body.appendChild(ta);
-  ta.select();
-  document.execCommand('copy');
-  document.body.removeChild(ta);
+// JID del gruppo WhatsApp "Consegne" (dal DB locale di WhatsApp Mac)
+const WA_GRUPPO_CONSEGNE_JID  = '120363036828183140@g.us';
+const WA_GRUPPO_CONSEGNE_CODE = 'DuKBU5EL0NN0vbiPV0zp81';
 
-  // Apri il gruppo direttamente nell'app (niente scheda about:blank lasciata da chat.whatsapp.com).
-  // Nota: WhatsApp non permette di precompilare il testo in un gruppo → serve ⌘V.
-  window.location.href = 'whatsapp://chat?code=DuKBU5EL0NN0vbiPV0zp81';
-  chiudiWASheet();
+function _waCopia(txt){
+  // Copia sincrona nel click handler (fallback se serve incollare a mano)
+  try{
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }catch(e){}
+}
 
-  // Toast
+function _waToast(msg){
   const t = document.createElement('div');
-  t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#128C7E;color:#fff;padding:12px 22px;border-radius:12px;font-size:14px;font-weight:700;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,.3);white-space:nowrap';
-  t.textContent = '✓ Testo copiato — incolla nel gruppo con ⌘V';
+  t.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#128C7E;color:#fff;padding:12px 22px;border-radius:12px;font-size:14px;font-weight:700;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,.3);max-width:90vw;text-align:center';
+  t.textContent = msg;
   document.body.appendChild(t);
-  setTimeout(()=>t.remove(), 4000);
+  setTimeout(()=>t.remove(), 6000);
+}
+
+// Metodo principale: whatsapp://send con il testo → WhatsApp apre "Inoltra a…"
+// con il messaggio GIÀ INCLUSO; si sceglie "Consegne" e si preme Inoltra/Invia.
+// Verificato il 15/12/2026 su WhatsApp Mac 26.49 (log: WATextForwardingController → messaggio inviato col testo).
+function inviaWA(){
+  const txt = _waMsg;
+  _waCopia(txt);
+  window.location.href = 'whatsapp://send?jid=' + WA_GRUPPO_CONSEGNE_JID + '&text=' + encodeURIComponent(txt);
+  chiudiWASheet();
+  _waToast('In WhatsApp scegli “Consegne” e premi Inoltra: il testo è già dentro');
+}
+
+// Alternativa: apre direttamente il gruppo, il testo va incollato con ⌘V
+function inviaWAIncolla(){
+  _waCopia(_waMsg);
+  window.location.href = 'whatsapp://chat?code=' + WA_GRUPPO_CONSEGNE_CODE;
+  chiudiWASheet();
+  _waToast('✓ Testo copiato — nel gruppo clicca nel campo messaggio e premi ⌘V');
 }
 
 /* ── Stampa etichetta ───────────────────────────────────── */
