@@ -199,13 +199,20 @@ async function ensureCatalogo(){
 
 // ── AUTOCOMPLETE ──
 let _acIdx=-1;
+// Cerca in anagrafica prodotti: tutte le parole digitate devono comparire (in qualsiasi ordine)
+// in descrizione, codice, marchio o fornitore. Prima i codici esatti e le descrizioni che iniziano col testo.
 function acSearch(q){
-    if(!q||q.length<2)return[];
-    const ql=q.toLowerCase();
-    return _catalogo.filter(p=>
-        (p.descrizione||'').toLowerCase().includes(ql)||
-        (p.codice||'').toLowerCase().includes(ql)
-    ).slice(0,8);
+    if(!q||q.trim().length<2)return[];
+    const ql=q.trim().toLowerCase(), words=ql.split(/\s+/);
+    const hits=_catalogo.filter(p=>{
+        const hay=((p.descrizione||'')+' '+(p.codice||'')+' '+(p.marchio||'')+' '+(p.fornitore||'')).toLowerCase();
+        return words.every(w=>hay.includes(w));
+    });
+    const score=p=>{
+        const c=(p.codice||'').toLowerCase(), d=(p.descrizione||'').toLowerCase();
+        return c===ql?0 : c.startsWith(ql)?1 : d.startsWith(ql)?2 : 3;
+    };
+    return hits.sort((a,b)=>score(a)-score(b)).slice(0,10);
 }
 function acRender(results,targetId){
     const drop=document.getElementById('ac-drop-'+targetId);
@@ -248,7 +255,6 @@ function acKey(e,targetId){
     items.forEach((el,i)=>el.classList.toggle('ac-focused',i===_acIdx));
 }
 async function acInput(val,targetId){
-    if(V.tipo!=='frontalino'){acCloseAll();return;}
     await ensureCatalogo();
     acRender(acSearch(val),targetId);
 }
