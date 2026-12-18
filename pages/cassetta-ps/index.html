@@ -139,6 +139,9 @@
     .fi-add-scad-btn { font-size:11px; color:#B5453A; padding:3px 8px; border:1px solid #fca5a5; border-radius:5px; background:white; cursor:pointer; white-space:nowrap; }
     .fi-add-scad-btn:hover { background:#fef2f2; }
     .fi-miss-badge { font-size:11px; font-weight:700; color:#B5453A; white-space:nowrap; }
+    .fi-scad-sum { font-size:11px; font-weight:700; white-space:nowrap; }
+    .fi-scad-sum.ok { color:#15803d; }
+    .fi-scad-sum.ko { color:#B5453A; }
     .fi-req { display:none; }
     input[type=checkbox].big      { width:18px; height:18px; accent-color:#B5453A; cursor:pointer; }
     input[type=checkbox].big-warn { width:18px; height:18px; accent-color:#f59e0b; cursor:pointer; }
@@ -905,6 +908,28 @@ function onQtyChange(itemId){
   }
   const intEl = document.getElementById('int-'+itemId);
   if(intEl) intEl.checked = qty < qReq;
+  _scadCheck(itemId);
+}
+
+/* Pezzi con scadenza valida per un prodotto (somma delle righe "N pz + data") */
+function _scadDatati(itemId){
+  return Array.from(document.querySelectorAll(`#scadlist-${itemId} .fi-scad-row`)).reduce((s,r)=>{
+    const q = Math.max(0, parseInt(r.querySelector('.scad-qty-inp')?.value,10)||0);
+    return s + (_parseScadenza(r.querySelector('.scad-date-inp')?.value||'') ? q : 0);
+  },0);
+}
+/* Ogni pezzo rilevato deve avere la sua scadenza: somma pz scadenze = pz rilevati */
+function _scadCheck(itemId){
+  const el = document.getElementById('scadsum-'+itemId);
+  if(!el) return true;
+  const def = getActiveItems().find(d=>String(d.id)===String(itemId));
+  const qty = Math.max(0, parseInt(document.getElementById('qty-'+itemId)?.value,10)||0);
+  if(!def || def.no_scad || qty===0){ el.textContent=''; el.className='fi-scad-sum'; return true; }
+  const dat = _scadDatati(itemId);
+  const ok = dat === qty;
+  el.textContent = ok ? `✓ ${dat}/${qty} pz con scadenza` : `⚠ ${dat}/${qty} pz con scadenza`;
+  el.className = 'fi-scad-sum ' + (ok?'ok':'ko');
+  return ok;
 }
 
 function _toggleGruppo(id){
@@ -950,6 +975,7 @@ function renderTabellaForm(){
         <div class="fi-scad-list" id="scadlist-${def.id}"></div>
         <div class="fi-scad-actions">
           <button type="button" class="fi-add-scad-btn" onclick="aggiungiScadenza('${def.id}')"><i class="fas fa-plus" style="font-size:9px"></i> scadenza</button>
+          <span class="fi-scad-sum" id="scadsum-${def.id}"></span>
           <span class="fi-miss-badge" id="miss-${def.id}"></span>
         </div>
       </div>`}
@@ -1004,17 +1030,22 @@ function _parseScadenza(s){
 function aggiungiScadenza(itemId){
   const list = document.getElementById('scadlist-'+itemId);
   if(!list) return;
+  const qtyTot = Math.max(0, parseInt(document.getElementById('qty-'+itemId)?.value,10)||0);
+  const giaInRighe = Array.from(list.querySelectorAll('.scad-qty-inp')).reduce((s,i)=>s+(parseInt(i.value,10)||0),0);
+  const proposta = Math.max(1, qtyTot - giaInRighe);
   const row = document.createElement('div');
   row.className = 'fi-scad-row';
-  row.innerHTML = `<input type="number" class="scad-qty-inp" value="1" min="0" oninput="onQtyChange('${itemId}')">
+  row.innerHTML = `<input type="number" class="scad-qty-inp" value="${proposta}" min="0" oninput="onQtyChange('${itemId}')">
     <span class="scad-pz-lbl">pz</span>
-    <input type="text" class="scad-date-inp" placeholder="GG/MM/AA" maxlength="10" oninput="_formatScadInput(this)">
+    <input type="text" class="scad-date-inp" placeholder="GG/MM/AA" maxlength="10" oninput="_formatScadInput(this);_scadCheck('${itemId}')">
     <button type="button" class="fi-scad-del-btn" onclick="rimuoviScadenza(this,'${itemId}')"><i class="fas fa-xmark"></i></button>`;
   list.appendChild(row);
+  _scadCheck(itemId);
 }
 
 function rimuoviScadenza(btn, itemId){
   btn.closest('.fi-scad-row').remove();
+  _scadCheck(itemId);
 }
 
 let _editingVerificaId = null;
@@ -1086,6 +1117,7 @@ async function modificaVerifica(id){
         }
       });
     }
+    _scadCheck(item.id);
   });
 
   // Firma: mostra come nuova verifica (ruolo-dipendente)
@@ -1428,14 +1460,16 @@ async function salvaVerifica(){
     if(def.no_scad) return false;
     const qty = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
     if(qty===0) return false;
-    const rows = document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`);
-    return !Array.from(rows).some(r=>_parseScadenza(r.querySelector('.scad-date-inp')?.value||''));
+    return _scadDatati(def.id) !== qty;
   });
   let isBozza = false;
   if(mancantiScad.length>0){
-    const nomi = mancantiScad.map(d=>'• '+d.nome).join('\n');
+    const nomi = mancantiScad.map(d=>{
+      const q = parseInt(document.getElementById('qty-'+d.id)?.value,10)||0;
+      return '• '+d.nome+' ('+_scadDatati(d.id)+' su '+q+' pz con scadenza)';
+    }).join('\n');
     const ok = await _confirmCustom(
-      'Scadenza mancante per:\n\n'+nomi+'\n\nVuoi salvare come BOZZA?\n(Potrai completare le scadenze in seguito.)',
+      'Ogni pezzo rilevato deve avere la sua scadenza.\nScadenze incomplete per:\n\n'+nomi+'\n\nVuoi salvare come BOZZA?\n(Potrai completare le scadenze in seguito.)',
       'Sì, salva bozza', 'No, torna a compilare'
     );
     if(!ok) return;
@@ -1449,9 +1483,9 @@ async function salvaVerifica(){
       qty: Math.max(1, parseInt(r.querySelector('.scad-qty-inp')?.value,10)||1),
       scadenza: _parseScadenza(r.querySelector('.scad-date-inp')?.value||'')?.display || null
     })).filter(l=>l.qty>0);
-    // Se l'utente ha cambiato la qty principale ma ha un solo lotto, sincronizza
-    if(lotti.length === 1) lotti[0].qty = qty;
-    else if(lotti.length === 0 && qty > 0) lotti.push({qty, scadenza:null});
+    // I pezzi rilevati senza scadenza restano registrati come lotto "senza data"
+    const sommaLotti = lotti.reduce((s,l)=>s+l.qty,0);
+    if(qty > sommaLotti) lotti.push({qty: qty - sommaLotti, scadenza:null});
     return { id:def.id, nome:def.nome, obbl:def.obbl, qty_richiesta:def.qty||1, lotti, da_integrare: qty < (def.qty||1) };
   });
 
