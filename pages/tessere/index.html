@@ -1849,7 +1849,7 @@ function _renderContattiUI() {
         <input class="field-input" style="flex:1;margin:0" type="${inputType}"
           value="${esc(v)}"
           oninput="_editContatto('${tipo}',${i},this.value)"
-          ${inputType==='tel'?`pattern="[0-9+]*" inputmode="tel"`:''}
+          ${inputType==='tel'?`pattern="[0-9+]*" inputmode="tel" placeholder="es. 3331234567 · estero con prefisso: +33…"`:''}
         >
         <button type="button" onclick="_removeContatto('${tipo}',${i})"
           style="border:none;background:none;cursor:pointer;color:#94a3b8;font-size:14px;padding:2px 4px;flex-shrink:0" title="Rimuovi">✕</button>
@@ -3030,9 +3030,19 @@ function _encodeWAText(text) {
   return encodeURIComponent(text || '');
 }
 
+// Numero per WhatsApp (solo cifre, col prefisso internazionale).
+// "+33 6…" o "0033 6…" → prefisso estero mantenuto; "333…" (senza prefisso) → Italia, aggiunge 39.
+function _waPhone(tel){
+  const s = String(tel||'').trim(); const d = s.replace(/\D/g,'');
+  if(!d) return '';
+  if(s.startsWith('+')) return d;
+  if(d.startsWith('00')) return d.slice(2);
+  if(d.startsWith('39') && d.length >= 11) return d;
+  return '39' + d;
+}
 // Costruisce URL whatsapp:// diretto (bypassando il redirect wa.me che corrompe le emoji)
 function _waUrl(tel, text) {
-  const phone = '39' + (tel || '').replace(/[^\d]/g, '');
+  const phone = _waPhone(tel);
   return text
     ? `whatsapp://send?phone=${phone}&text=${encodeURIComponent(text)}`
     : `whatsapp://send?phone=${phone}`;

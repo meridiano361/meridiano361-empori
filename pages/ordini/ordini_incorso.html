@@ -526,6 +526,16 @@
         // === BULK SELECTION ===
         let selectedOrders = new Set();
         
+// Numero per WhatsApp (solo cifre, col prefisso internazionale).
+// "+33 6…" o "0033 6…" → prefisso estero mantenuto; "333…" (senza prefisso) → Italia, aggiunge 39.
+function _waPhone(tel){
+  const s = String(tel||'').trim(); const d = s.replace(/\D/g,'');
+  if(!d) return '';
+  if(s.startsWith('+')) return d;
+  if(d.startsWith('00')) return d.slice(2);
+  if(d.startsWith('39') && d.length >= 11) return d;
+  return '39' + d;
+}
         function toggleOrderSelection(orderId, checked) {
             if (checked) {
                 selectedOrders.add(orderId);
@@ -734,7 +744,7 @@
             const deliveryIcon = order.modalita_consegna === 'Spedizione' ? 'fa-truck' : 'fa-box';
             const deliveryText = order.modalita_consegna || 'Ritiro';
             const titolo = escHtml(order.titolo || generateTitoloOrdine(order));
-            const waHref = `https://wa.me/${(order.cliente_cellulare||'').replace(/[^0-9]/g,'')}`;
+            const waHref = `https://wa.me/${_waPhone(order.cliente_cellulare)}`;
 
             card.innerHTML = `
                 <div class="card-grid-wrap">
@@ -841,7 +851,7 @@
                 .replace(/\{nome\}/gi, nome)
                 .replace(/\{prodotto\}/gi, prodotto)
                 .replace(/\{emporio\}/gi, emporio);
-            window.open(`whatsapp://send?phone=39${tel}&text=${encodeURIComponent(msg)}`, '_blank');
+            window.open(`whatsapp://send?phone=${_waPhone(order.cliente_cellulare)}&text=${encodeURIComponent(msg)}`, '_blank');
         }
 
         async function segnaRitirato(orderId, checked) {
@@ -954,7 +964,7 @@
             }).join('');
 
             const waLink = order.wa_attivo && order.cliente_cellulare
-                ? `<a href="https://wa.me/${(order.cliente_cellulare||'').replace(/[^0-9]/g,'')}" target="_blank" style="color:#25D366;margin-left:6px"><i class="fab fa-whatsapp" style="font-size:16px"></i></a>`
+                ? `<a href="https://wa.me/${_waPhone(order.cliente_cellulare)}" target="_blank" style="color:#25D366;margin-left:6px"><i class="fab fa-whatsapp" style="font-size:16px"></i></a>`
                 : '';
 
             document.getElementById('modal-body').innerHTML = `
