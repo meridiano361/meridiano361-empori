@@ -5769,11 +5769,16 @@
         if (errors.length) { showToast('Errori parziali: ' + errors[0].error.message, 'err'); }
         else { showToast(`${toDelete.length ? toDelete.length + ' duplicati rimossi' : ''}${toDelete.length && toUpdate.length ? ' · ' : ''}${toUpdate.length ? toUpdate.length + ' prodotti aggiornati con dati fornitura' : ''}`, 'ok'); }
 
-        await caricaProdotti();
+        await caricaProdotti(true);
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-broom" style="margin-right:5px"></i>Deduplicazione + backfill dati fornitura'; }
     }
 
-    async function caricaProdotti() {
+    // mantieniFiltri=true dopo un salvataggio/modifica: ricarica i dati ma lascia filtri, ricerca, pagina e scroll come erano
+    const _PROD_FILTRI_IDS = ['prod-all-sett','prod-all-cat','prod-all-forn','prod-all-marc','prod-all-dati','prod-all-search','prod-all-barcode'];
+    async function caricaProdotti(mantieniFiltri) {
+        const _salvati = mantieniFiltri
+            ? { val: Object.fromEntries(_PROD_FILTRI_IDS.map(id => [id, document.getElementById(id)?.value ?? ''])), page: _prodPage, scroll: window.scrollY }
+            : null;
         const tbody = document.getElementById('prod-all-tbody');
         if (tbody) tbody.innerHTML = `<tr><td colspan="13" class="prod-empty"><i class="fas fa-spinner fa-spin" style="margin-right:6px"></i>Caricamento…</td></tr>`;
         try {
@@ -5791,14 +5796,20 @@
             }
             _prodFornitura  = [];
             _prodUnificati  = allProdotti;
-            // Reset filtri (Chrome ripristina i valori precedenti senza autocomplete=off)
-            ['prod-all-sett','prod-all-cat','prod-all-forn','prod-all-marc','prod-all-dati'].forEach(id=>{
-              const el=document.getElementById(id); if(el) el.value='';
-            });
-            const si=document.getElementById('prod-all-search'); if(si) si.value='';
-            const bi=document.getElementById('prod-all-barcode'); if(bi) bi.value='';
+            if (!_salvati) {
+                // Reset filtri (Chrome ripristina i valori precedenti senza autocomplete=off)
+                _PROD_FILTRI_IDS.forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+            }
             try { _aggiornaFiltriProd(); } catch(e) { console.warn('_aggiornaFiltriProd:', e); }
-            renderProdAll();
+            if (_salvati) {
+                // ripristina dopo _aggiornaFiltriProd (che ricostruisce le opzioni delle tendine)
+                _PROD_FILTRI_IDS.forEach(id => { const el = document.getElementById(id); if (el) el.value = _salvati.val[id]; });
+                _prodPage = _salvati.page;
+                renderProdAll(true);
+                requestAnimationFrame(() => window.scrollTo(0, _salvati.scroll));
+            } else {
+                renderProdAll();
+            }
             // Apertura automatica da URL param ?section=prodotti&codice=...
             if (window._pendingOpenProdCodice) {
                 const c = window._pendingOpenProdCodice;
@@ -6422,7 +6433,7 @@
 
       document.getElementById('unifica-sel-overlay').style.display = 'none';
       _selProd.clear();
-      await caricaProdotti();
+      await caricaProdotti(true);
       showToast('Prodotti unificati con successo', 'ok');
       btn.disabled=false; btn.innerHTML='<i class="fas fa-code-merge" style="margin-right:6px"></i>Unifica';
     }
@@ -6445,7 +6456,7 @@
         if (err) { showToast('Errore: ' + err.error.message, 'err'); return; }
         _selProd.clear();
         showToast(`${n} prodott${n===1?'o':'i'} eliminat${n===1?'o':'i'}`, 'ok');
-        await caricaProdotti();
+        await caricaProdotti(true);
     }
 
     // ── BULK EDIT ─────────────────────────────────────────────────
@@ -6522,7 +6533,7 @@
         chiudiBulkEdit();
         showToast(`${_selProd.size} prodotti aggiornati`, 'ok');
         _selProd.clear();
-        await caricaProdotti();
+        await caricaProdotti(true);
     }
 
     // ── MODAL FORNITURA ───────────────────────────────────────────
@@ -6629,21 +6640,21 @@
         if (error) { _showProdMsg('rif', error.message, 'error'); return; }
         chiudiModalFornituraProd();
         showToast(_prodEditRifId ? 'Prodotto aggiornato' : 'Prodotto aggiunto', 'ok');
-        await caricaProdotti();
+        await caricaProdotti(true);
     }
     async function eliminaProdFornitura(id) {
         if (!confirm('Eliminare questo prodotto dal catalogo fornitura?')) return;
         const { error } = await db.from('prodotti_catalogo').delete().eq('id', id);
         if (error) { showToast('Errore: ' + error.message, 'err'); return; }
         showToast('Prodotto eliminato', 'ok');
-        await caricaProdotti();
+        await caricaProdotti(true);
     }
     async function toggleActiveProd(table, id, currentActive) {
         const newActive = !currentActive;
         const { error } = await db.from(table).update({ active: newActive }).eq('id', id);
         if (error) { showToast('Errore: ' + error.message, 'err'); return; }
         showToast(newActive ? 'Prodotto attivato' : 'Prodotto disattivato', 'ok');
-        await caricaProdotti();
+        await caricaProdotti(true);
     }
 
     async function spostaRifInCatalogo() {
@@ -6678,7 +6689,7 @@
         if (delErr) { showToast('Inserito ma errore eliminazione originale: ' + delErr.message, 'err'); }
         chiudiModalFornituraProd();
         showToast('Prodotto spostato nel Catalogo Prodotti', 'ok');
-        await caricaProdotti();
+        await caricaProdotti(true);
     }
 
     // ── MODAL PRODOTTO UNIFICATO (prodotti_catalogo) ──────────────
@@ -6798,16 +6809,17 @@
             : await db.from('prodotti_catalogo').insert(payload);
         btn.disabled = false; btn.textContent = 'Salva';
         if (error) { _showProdMsg('unif', error.message, 'error'); return; }
+        const _eraModifica = _prodEditUnifId != null;
         chiudiModalProdUnif();
-        showToast(_prodEditUnifId ? 'Prodotto aggiornato' : 'Prodotto aggiunto', 'ok');
-        await caricaProdotti();
+        showToast(_eraModifica ? 'Prodotto aggiornato' : 'Prodotto aggiunto', 'ok');
+        await caricaProdotti(true);
     }
     async function eliminaProdUnif(id) {
         if (!confirm('Eliminare questo prodotto dal catalogo unificato?')) return;
         const { error } = await db.from('prodotti_catalogo').delete().eq('id', id);
         if (error) { showToast('Errore: ' + error.message, 'err'); return; }
         showToast('Prodotto eliminato', 'ok');
-        await caricaProdotti();
+        await caricaProdotti(true);
     }
 
     function copiaProdUnif(src, id) {
@@ -7628,7 +7640,7 @@
         }
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-wand-magic-sparkles" style="margin-right:5px"></i>Rileva IVA automatica'; }
         showToast(`IVA aggiornata su ${ok} prodotti${err?' ('+err+' errori)':''}`, ok?'ok':'err');
-        await caricaProdotti();
+        await caricaProdotti(true);
     }
 
     /* ── Dati Azienda ─────────────────────────────────────── */
