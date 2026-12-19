@@ -1236,6 +1236,7 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
         <div style="grid-column:1/-1"><div id="contatti-emails-wrap"></div></div>
         <div><div class="field-label">Città</div><input class="field-input" id="f-citta" oninput="autoProvincia()" onblur="autoProvincia()"></div>
         <div><div class="field-label">Provincia</div><input class="field-input" id="f-provincia" maxlength="2" placeholder="CR" oninput="_formatProvincia(this)" onblur="_formatProvincia(this)"></div>
+        <div><div class="field-label">Nazione</div><input class="field-input" id="f-nazione" autocomplete="off" list="dl-nazioni" placeholder="Italia"><datalist id="dl-nazioni"><option value="Italia"><option value="Svizzera"><option value="Francia"><option value="Germania"><option value="Spagna"><option value="Romania"><option value="Albania"><option value="Marocco"><option value="Ucraina"><option value="Moldavia"><option value="India"><option value="Cina"><option value="Senegal"><option value="Nigeria"><option value="Regno Unito"></datalist></div>
       </div>
     </div>
 
@@ -1935,7 +1936,7 @@ function openClienteModal(clienteId) {
     _editEmails   = [c.email || ''];
     _renderContattiUI();
     // Fetch lazy: campi non inclusi nel caricamento iniziale (risparmio payload)
-    _sb.from('clienti').select('telefoni_extra,emails_extra,provincia,consenso_privacy_modalita,consenso_privacy_data,consent_token').eq('id', clienteId).single().then(({data:ex}) => {
+    _sb.from('clienti').select('telefoni_extra,emails_extra,provincia,nazione,consenso_privacy_modalita,consenso_privacy_data,consent_token').eq('id', clienteId).single().then(({data:ex}) => {
       if (!ex) return;
       // Sincronizza valori già digitati dall'utente prima di sovrascrivere gli array
       const domTels   = [...document.querySelectorAll('#contatti-telefoni-wrap input')].map(el => el.value.replace(/[^\d+]/g,''));
@@ -1949,12 +1950,15 @@ function openClienteModal(clienteId) {
       _renderContattiUI();
       // Aggiorna provincia e campi privacy quando arrivano
       document.getElementById('f-provincia').value = ex.provincia || '';
-      Object.assign(c, { provincia: ex.provincia, consenso_privacy_modalita: ex.consenso_privacy_modalita, consenso_privacy_data: ex.consenso_privacy_data, consent_token: ex.consent_token });
+      const _nz = document.getElementById('f-nazione');
+      if (_nz && !(_nz.value.trim() && _nz.dataset.auto !== '1')) { _nz.value = ex.nazione || ''; _nz.dataset.auto = ''; _autoNazione(); }
+      Object.assign(c, { provincia: ex.provincia, nazione: ex.nazione, consenso_privacy_modalita: ex.consenso_privacy_modalita, consenso_privacy_data: ex.consenso_privacy_data, consent_token: ex.consent_token });
       _editingConsentToken = ex.consent_token || null;
       renderPrivacySection(c);
     });
     document.getElementById('f-citta').value = c.citta || '';
     document.getElementById('f-provincia').value = '';
+    document.getElementById('f-nazione').value = ''; document.getElementById('f-nazione').dataset.auto = '';
     document.getElementById('f-tipo').value = currentTipo;
     document.getElementById('f-emporio').value = t?.emporio || 'cremona';
     document.getElementById('f-codice').value = t?.codice_tessera || '';
@@ -2017,7 +2021,7 @@ function openClienteModal(clienteId) {
     document.getElementById('client-hero-name').textContent = 'Nuovo cliente';
     document.getElementById('client-hero-sub').textContent = '';
 
-    ['f-nome','f-cognome','f-nascita','f-citta','f-provincia','f-codice','f-note'].forEach(id =>
+    ['f-nome','f-cognome','f-nascita','f-citta','f-provincia','f-nazione','f-codice','f-note'].forEach(id =>
       document.getElementById(id).value = '');
     _editTelefoni = [''];
     _editEmails   = [''];
@@ -2923,6 +2927,7 @@ async function saveCliente(closeAfter = true) {
     emails_extra:    emailExtra,
     citta:           document.getElementById('f-citta').value.trim() || null,
     provincia:       document.getElementById('f-provincia').value.trim().toUpperCase().slice(0,2) || null,
+    nazione:         document.getElementById('f-nazione').value.trim() || null,
     wa:              document.getElementById('f-ha-wa').checked,
     emporio:         document.getElementById('f-emporio').value,
     consenso_privacy_modalita: _consentModalita,
@@ -6625,6 +6630,24 @@ function _spesaErrToast(msg) {
   clearTimeout(el._t);
   el._t = setTimeout(() => { el.style.display = 'none'; }, 6000);
 }
+</script>
+<script>
+// ── Nazione automatica: provincia italiana (anche dedotta dalla città) → "Italia"; altrimenti campo libero ──
+const _PROV_IT = new Set('AG AL AN AO AP AQ AR AT AV BA BG BI BL BN BO BR BS BT BZ CA CB CE CH CL CN CO CR CS CT CZ EN FC FE FG FI FM FR GE GO GR IM IS KR LC LE LI LO LT LU MB MC ME MI MN MO MS MT NA NO NU OR PA PC PD PE PG PI PN PO PR PT PU PV PZ RA RC RE RG RI RM RN RO SA SI SO SP SR SS SU SV TA TE TN TO TP TR TS TV UD VA VB VC VE VI VR VT VV'.split(' '));
+function _autoNazione(){
+  const prov = (document.getElementById('f-provincia')?.value || '').trim().toUpperCase();
+  const naz  = document.getElementById('f-nazione');
+  if (!naz) return;
+  const manuale = naz.value.trim() && naz.dataset.auto !== '1';
+  if (manuale) return;                               // scritta a mano: non toccarla
+  if (_PROV_IT.has(prov)) { naz.value = 'Italia'; naz.dataset.auto = '1'; }
+  else if (naz.dataset.auto === '1') { naz.value = ''; naz.dataset.auto = ''; }
+}
+['input','focusout','change'].forEach(ev => document.addEventListener(ev, e => {
+  const id = e.target && e.target.id;
+  if (id === 'f-citta' || id === 'f-provincia') setTimeout(_autoNazione, 0);   // dopo autoProvincia
+  if (id === 'f-nazione' && ev === 'input') e.target.dataset.auto = '';
+}));
 </script>
 </body>
 </html>

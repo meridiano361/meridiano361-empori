@@ -215,6 +215,7 @@
         <div id="email-wrap"><div class="field-label">Email</div><input class="field-input" id="f-email" type="email" autocomplete="off"></div>
         <div><div class="field-label">Città</div><input class="field-input" id="f-citta" autocomplete="off" oninput="autoProvincia()" onblur="autoProvincia()"></div>
         <div><div class="field-label">Provincia</div><input class="field-input" id="f-provincia" maxlength="2" title="Sigla provincia (2 lettere)" autocomplete="off" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,2)" onblur="this.value=this.value.toUpperCase()"></div>
+        <div><div class="field-label">Nazione</div><input class="field-input" id="f-nazione" autocomplete="off" list="dl-nazioni" placeholder="Italia"><datalist id="dl-nazioni"><option value="Italia"><option value="Svizzera"><option value="Francia"><option value="Germania"><option value="Spagna"><option value="Romania"><option value="Albania"><option value="Marocco"><option value="Ucraina"><option value="Moldavia"><option value="India"><option value="Cina"><option value="Senegal"><option value="Nigeria"><option value="Regno Unito"></datalist></div>
       </div>
     </div>
 
@@ -329,7 +330,7 @@ function _invalidateMaps() { _clientiMap = null; }
 
 async function loadAll() {
   const PAGE = 1000;
-  const C_COLS = 'id,cognome,nome,telefono,wa,email,data_nascita,citta,provincia,note,consenso_privacy,consenso_privacy_modalita';
+  const C_COLS = 'id,cognome,nome,telefono,wa,email,data_nascita,citta,provincia,nazione,note,consenso_privacy,consenso_privacy_modalita';
 
   const [r1, r2] = await Promise.all([
     _sb.from('clienti').select(C_COLS).order('cognome').order('nome').range(0, PAGE - 1),
@@ -528,6 +529,8 @@ function openPanel(id) {
     document.getElementById('f-email').value    = c.email || '';
     document.getElementById('f-citta').value    = c.citta || '';
     document.getElementById('f-provincia').value = c.provincia || '';
+    document.getElementById('f-nazione').value  = c.nazione || ''; document.getElementById('f-nazione').dataset.auto = '';
+    _autoNazione();
     document.getElementById('f-note').value     = c.note || '';
 
     document.getElementById('btn-elimina').style.display     = '';
@@ -568,7 +571,7 @@ function openPanel(id) {
     document.getElementById('client-hero-name').textContent = 'Nuovo contatto';
     document.getElementById('client-hero-sub').textContent  = '';
 
-    ['f-nome','f-cognome','f-nascita','f-telefono','f-email','f-citta','f-provincia','f-note'].forEach(fid =>
+    ['f-nome','f-cognome','f-nascita','f-telefono','f-email','f-citta','f-provincia','f-nazione','f-note'].forEach(fid =>
       document.getElementById(fid).value = '');
 
     document.getElementById('btn-elimina').style.display     = 'none';
@@ -705,6 +708,7 @@ async function saveCliente() {
       : (document.getElementById('f-email').value.trim() || null),
     citta:     document.getElementById('f-citta').value.trim() || null,
     provincia: document.getElementById('f-provincia').value.trim() || null,
+    nazione:   document.getElementById('f-nazione').value.trim() || null,
     note:      document.getElementById('f-note').value.trim() || null,
     ...(isAz ? {
       pec:         document.getElementById('f-pec').value.trim() || null,
@@ -1113,6 +1117,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   _sb = window.supabase.createClient(SB_URL, SB_KEY);
   loadAll();
 });
+</script>
+<script>
+// ── Nazione automatica: provincia italiana (anche dedotta dalla città) → "Italia"; altrimenti campo libero ──
+const _PROV_IT = new Set('AG AL AN AO AP AQ AR AT AV BA BG BI BL BN BO BR BS BT BZ CA CB CE CH CL CN CO CR CS CT CZ EN FC FE FG FI FM FR GE GO GR IM IS KR LC LE LI LO LT LU MB MC ME MI MN MO MS MT NA NO NU OR PA PC PD PE PG PI PN PO PR PT PU PV PZ RA RC RE RG RI RM RN RO SA SI SO SP SR SS SU SV TA TE TN TO TP TR TS TV UD VA VB VC VE VI VR VT VV'.split(' '));
+function _autoNazione(){
+  const prov = (document.getElementById('f-provincia')?.value || '').trim().toUpperCase();
+  const naz  = document.getElementById('f-nazione');
+  if (!naz) return;
+  const manuale = naz.value.trim() && naz.dataset.auto !== '1';
+  if (manuale) return;                               // scritta a mano: non toccarla
+  if (_PROV_IT.has(prov)) { naz.value = 'Italia'; naz.dataset.auto = '1'; }
+  else if (naz.dataset.auto === '1') { naz.value = ''; naz.dataset.auto = ''; }
+}
+['input','focusout','change'].forEach(ev => document.addEventListener(ev, e => {
+  const id = e.target && e.target.id;
+  if (id === 'f-citta' || id === 'f-provincia') setTimeout(_autoNazione, 0);   // dopo autoProvincia
+  if (id === 'f-nazione' && ev === 'input') e.target.dataset.auto = '';
+}));
 </script>
 </body>
 </html>
