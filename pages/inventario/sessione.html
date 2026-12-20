@@ -61,7 +61,9 @@
     .qty{font-size:22px;font-weight:800;text-align:center}
     .qty-big::-webkit-outer-spin-button,.qty-big::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
     .qty-big{-moz-appearance:textfield;appearance:textfield}
-    #p-qty.qty-big{font-size:44px!important;}
+    #p-qty.qty-big,#e-qty.qty-big{font-size:44px!important;}
+    .it-qty-tap{cursor:pointer;border:1.5px dashed #cbd5e1;border-radius:10px;padding:2px 8px;background:#fff}
+    .it-qty-tap:active{background:#fef2f2;border-color:var(--R)}
     .qty-big{font-size:44px;font-weight:900;text-align:center;padding:10px;background:#fff;border:2.5px solid var(--R);border-radius:14px;color:var(--S)}
     .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#1e293b;color:#fff;border-radius:12px;padding:10px 14px;font-size:13px;font-weight:700;display:none;align-items:center;gap:12px;z-index:1200;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:92vw}
     .toast button{background:#fff;color:#1e293b;border:none;border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer}
@@ -115,7 +117,7 @@
       .zona-bar > div[style*="flex:1"]{display:none}
       #btn-scan{min-width:54px;font-size:20px}
       .search .inp{padding:12px 13px}
-      #p-qty.qty-big{font-size:52px!important;padding:10px!important;height:auto!important}
+      #p-qty.qty-big,#e-qty.qty-big{font-size:52px!important;padding:10px!important;height:auto!important}
       .p-btns{flex-wrap:wrap}
       .p-btns > *{flex:1 1 40%!important}
       .p-btns #btn-reg-next{order:-1;flex:1 1 100%!important;padding:16px;font-size:15px}
@@ -244,10 +246,10 @@
     <div class="sh-title"><span>Modifica conteggio</span><button class="ic" onclick="document.getElementById('ov-edit').classList.remove('open')">✕</button></div>
     <div class="p-title" id="e-title"></div>
     <div class="p-meta" id="e-meta"></div>
-    <div class="row2">
-      <div><label class="lbl">Quantità</label><input class="inp qty" id="e-qty" type="number" min="0" step="any" inputmode="decimal"></div>
-      <div><label class="lbl">Zona</label><select class="inp" id="e-zona"></select></div>
-    </div>
+    <label class="lbl">Quantità <span style="text-transform:none;font-weight:600">— tocca il numero per cambiarlo</span></label>
+    <input class="inp qty-big" id="e-qty" type="number" min="0" step="any" inputmode="decimal" style="width:100%;margin-bottom:12px"
+      onfocus="this.select()" onclick="this.select()" onkeydown="if(event.key==='Enter'){event.preventDefault();salvaEdit()}">
+    <div style="margin-bottom:10px"><label class="lbl">Zona</label><select class="inp" id="e-zona"></select></div>
     <div style="display:flex;gap:8px;margin-top:6px">
       <button class="btn-s" style="padding:12px;color:#dc2626" onclick="eliminaRiga()">🗑 Elimina</button>
       <div style="flex:1"></div>
@@ -350,7 +352,7 @@ function renderLista(flashId) {
           <div class="it-desc">${esc(nomeRiga(r))}${!r.prodotto_id ? '<span class="nuovo">NON IN APP</span>' : ''}</div>
           <div class="it-meta">${esc([r.codice_articolo, r.codice_barre].filter(Boolean).join(' · '))}${!zonaId && r.zona_id ? ' · ' + esc((zonaById(r.zona_id) || {}).nome || '') : ''} · ${esc(r.operatore || '—')} · ${INV.dataOra(r.created_at)}</div>
         </div>
-        <div class="it-qty">${INV.num(r.quantita)}</div>
+        <div class="it-qty${puoModificare(r) ? ' it-qty-tap' : ''}"${puoModificare(r) ? ` onclick="apriEdit(${r.id})" title="Tocca per cambiare la quantità"` : ''}>${INV.num(r.quantita)}</div>
         ${puoModificare(r) ? `<button class="ic" onclick="apriEdit(${r.id})" title="Modifica">✏️</button>` : ''}
       </div>`).join('') : '<div class="muted" style="text-align:center;padding:30px">Nessun conteggio ancora.</div>');
   } else if (vista === 'prod') {
@@ -642,9 +644,14 @@ function apriEdit(id) {
   document.getElementById('e-qty').value = r.quantita;
   document.getElementById('e-zona').innerHTML = zone.map(z => `<option value="${z.id}"${z.id === r.zona_id ? ' selected' : ''}>${esc(z.nome)}</option>`).join('');
   document.getElementById('ov-edit').classList.add('open');
+  setTimeout(() => { const q = document.getElementById('e-qty'); q.focus(); q.select(); }, 80);
 }
 async function salvaEdit() {
-  const qty = parseFloat(document.getElementById('e-qty').value); if (isNaN(qty) || qty < 0) return;
+  const qEl = document.getElementById('e-qty');
+  const qty = parseFloat(String(qEl.value).replace(',', '.'));
+  if (isNaN(qty) || qty < 0) { alert('Inserisci una quantità valida.'); qEl.focus(); return; }
+  if (qty === 0 && !confirm('Quantità 0: confermi che questo prodotto non c\'è?')) { qEl.focus(); return; }
+  if (qty >= 100 && !confirm(`Quantità ${INV.num(qty)}: è corretta?`)) { qEl.focus(); qEl.select(); return; }
   const zid = parseInt(document.getElementById('e-zona').value) || null;
   const { error } = await db.from('inventario_righe').update({ quantita: qty, zona_id: zid }).eq('id', editId);
   if (error) { alert('Errore: ' + error.message); return; }
