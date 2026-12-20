@@ -538,6 +538,20 @@
                 <span id="avvisato-msg" style="font-size:11px;color:#64748b"></span>
             </div>
 
+            <!-- Pop-up: tutta la merce è pronta → avvisa il cliente -->
+            <div id="modal-merce-pronta" onclick="if(event.target===this)chiudiPopupPronta()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:10000;align-items:center;justify-content:center;padding:16px">
+                <div style="background:#fff;border-radius:18px;max-width:440px;width:100%;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.25);text-align:center">
+                    <div style="font-size:40px;line-height:1">📦</div>
+                    <div style="font-size:18px;font-weight:900;color:#1e293b;margin:8px 0 4px">Tutta la merce è pronta!</div>
+                    <div id="mp-testo" style="font-size:13px;color:#475569;margin-bottom:16px;line-height:1.5"></div>
+                    <div style="display:flex;flex-direction:column;gap:8px">
+                        <button type="button" id="mp-wa" onclick="popupProntaWhatsApp()" style="border:none;border-radius:12px;padding:12px;background:#22c55e;color:#fff;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit"><i class="fab fa-whatsapp"></i> Avvisa su WhatsApp</button>
+                        <button type="button" onclick="popupProntaAvvisato()" style="border:none;border-radius:12px;padding:12px;background:#166534;color:#fff;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit"><i class="fas fa-check"></i> Ho avvisato il cliente</button>
+                        <button type="button" onclick="chiudiPopupPronta()" style="border:none;border-radius:12px;padding:10px;background:#f1f5f9;color:#475569;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit">Più tardi</button>
+                    </div>
+                </div>
+            </div>
+
             <!-- Chi sta modificando -->
             <div id="chi-modifica-bar" style="display:flex;align-items:center;gap:10px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin-bottom:12px;flex-wrap:wrap">
                 <i class="fas fa-user-edit" style="color:#94a3b8;font-size:13px"></i>
@@ -756,6 +770,7 @@
                 window._ordTable = table;
                 document.getElementById('ord-cliente-avvisato').checked = data.cliente_avvisato === true;
                 _aggiornaAvvisatoBar();
+                _eraPronta = _merceProntaForm();
 
                 // Auto-collega cliente alla rubrica se esiste
                 if (data.cliente_nome && data.cliente_cognome) {
@@ -840,7 +855,49 @@
             const cb = document.getElementById('ord-cliente-avvisato');
             bar.style.display = (_merceProntaForm() || (cb && cb.checked)) ? 'flex' : 'none';
         }
-        document.addEventListener('input', e => { if (e.target && e.target.matches && e.target.matches('.qty-input, .pronta-input')) _aggiornaAvvisatoBar(); });
+        let _eraPronta = null;
+        document.addEventListener('input', e => {
+            if (!(e.target && e.target.matches && e.target.matches('.qty-input, .pronta-input'))) return;
+            _aggiornaAvvisatoBar();
+            const ora = _merceProntaForm();
+            const avvisato = document.getElementById('ord-cliente-avvisato')?.checked;
+            if (_eraPronta === false && ora && !avvisato) apriPopupPronta();
+            _eraPronta = ora;
+        });
+        function _telCliente() {
+            return (_custTipo === 'azienda' ? document.getElementById('cust-ref-cel')?.value : document.getElementById('cust-cel')?.value) || '';
+        }
+        function _nomeCliente() { return (document.getElementById('cust-nome')?.value || '').trim(); }
+        function apriPopupPronta() {
+            const tel = _telCliente().trim();
+            document.getElementById('mp-testo').innerHTML = `Avvisa ${_nomeCliente() ? '<b>' + _nomeCliente().replace(/</g,'&lt;') + '</b>' : 'il cliente'} che può passare a ritirarla${tel ? ' — ☎ ' + tel.replace(/</g,'&lt;') : ''}.<br>Poi conferma qui sotto che l'hai avvisato.`;
+            document.getElementById('mp-wa').style.display = tel ? '' : 'none';
+            document.getElementById('modal-merce-pronta').style.display = 'flex';
+        }
+        function chiudiPopupPronta() { document.getElementById('modal-merce-pronta').style.display = 'none'; }
+        async function popupProntaAvvisato() {
+            const cb = document.getElementById('ord-cliente-avvisato');
+            cb.checked = true; _aggiornaAvvisatoBar();
+            chiudiPopupPronta();
+            await toggleAvvisatoModifica(true);
+        }
+        async function popupProntaWhatsApp() {
+            const tel = _telCliente();
+            let tpl = null;
+            const sped = (document.querySelector('input[name="mod_consegna"]:checked')?.value || '').toLowerCase().includes('spediz');
+            try {
+                const { data } = await _supabase.from('tessere_messaggi').select('testo').eq('tipo', sped ? 'ordine_pronto_spedizione' : 'ordine_pronto_ritiro').maybeSingle();
+                tpl = data?.testo || null;
+            } catch (_) {}
+            const def = sped
+                ? `Ciao {nome}! 👋\nLa tua merce{prodotto} è pronta e verrà spedita a breve. Ti faremo sapere quando parte. A presto!`
+                : `Ciao {nome}! 👋\nLa tua merce{prodotto} è pronta per il ritiro da Meridiano 361 - {emporio}. Puoi venire quando preferisci. A presto!`;
+            const msg = (tpl || def).replace(/\{nome\}/gi, _nomeCliente()).replace(/\{prodotto\}/gi, '').replace(/\{emporio\}/gi, document.getElementById('select-emporio')?.value || '');
+            const s2 = String(tel).trim(); let d = s2.replace(/\D/g, '');
+            if (d.startsWith('00')) d = d.slice(2); else if (!s2.startsWith('+') && !(d.startsWith('39') && d.length >= 11)) d = '39' + d;
+            window.open(`whatsapp://send?phone=${d}&text=${encodeURIComponent(msg)}`, '_blank');
+            // dopo l'invio resta aperto il pop-up: l'operatore conferma con "Ho avvisato il cliente"
+        }
         async function toggleAvvisatoModifica(checked) {
             const msg = document.getElementById('avvisato-msg');
             if (!currentOrderId) return;
