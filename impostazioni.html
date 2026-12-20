@@ -2652,7 +2652,28 @@
     }
 
     // ── CARICA OPERATORI ──────────────────────────────────────────────────
+    // Password temporanee impostate dall'admin (visibili solo agli admin; cancellate in automatico quando l'utente cambia password)
+    let _pwTemp = {};
+    async function _caricaPwTemp() {
+        if (!_isAdmin) { _pwTemp = {}; return; }
+        const { data } = await db.from('m361_password_temporanee').select('email,password,impostata_at');
+        _pwTemp = Object.fromEntries((data || []).map(r => [String(r.email).toLowerCase(), r]));
+    }
+    async function _salvaPwTemp(email, pw) {
+        if (!email || !pw) return;
+        const { error } = await db.from('m361_password_temporanee').upsert({ email: email.toLowerCase(), password: pw, impostata_at: new Date().toISOString() });
+        if (error) console.warn('pw temporanea non salvata:', error.message);
+        await _caricaPwTemp();
+        try { loadUsers(); } catch(_) {}
+    }
+    function _mostraPwTemp(btn) {
+        const r = _pwTemp[(btn.dataset.email || '').toLowerCase()];
+        if (!r) return;
+        if (btn.dataset.aperta === '1') { btn.textContent = '👁 PW TEMP.'; btn.dataset.aperta = ''; return; }
+        btn.textContent = r.password; btn.dataset.aperta = '1';
+    }
     async function loadUsers() {
+        await _caricaPwTemp();
         const container = document.getElementById('impostazioni-operatori');
         const { data: operatori, error } = await db
             .from('operatori')
@@ -2892,6 +2913,7 @@
                         <button onclick="apriModalModifica('${safeId}')" data-tip="Modifica anagrafica operatore">✏️</button>
                         <button onclick="apriSchermataSez('${safeId}','${safeName}','${(EMPORI_LABEL[empChiave] || empChiave).replace(/'/g,"\\'")}')" data-tip="Gestisci accessi alle sezioni">🔒</button>
                         <button onclick="inviaInvitoRiga(this)" data-tip="Crea accesso app per questo operatore" class="btn-invita-op" style="background:#dbeafe;border-color:#93c5fd;color:#1d4ed8;font-size:10px;font-weight:700;width:auto;padding:0 6px">INVITA</button>
+                        ${_pwTemp[(op.email||'').toLowerCase()] ? `<button onclick="_mostraPwTemp(this)" data-email="${(op.email||'').replace(/"/g,'&quot;')}" data-tip="Password temporanea impostata il ${new Date(_pwTemp[(op.email||'').toLowerCase()].impostata_at).toLocaleDateString('it-IT')} — sparisce quando l'operatore la cambia" class="btn-invita-op" style="background:#fff7ed;border-color:#fdba74;color:#9a3412;font-size:10px;font-weight:700;width:auto;padding:0 6px;font-family:monospace">👁 PW TEMP.</button>` : ''}
                         <button onclick="reimpostaPasswordRiga(this)" data-tip="Genera nuova password temporanea" class="btn-invita-op" style="background:#fef9c3;border-color:#fbbf24;color:#92400e;font-size:10px;font-weight:700;width:auto;padding:0 6px">PW</button>
                         <button onclick="toggleAttivo('${safeId}',${op.attivo !== false})" data-tip="${op.attivo !== false ? 'Disattiva operatore' : 'Riattiva operatore'}" class="btn-invita-op" style="background:${op.attivo !== false ? '#dcfce7' : '#fef2f2'};border-color:${op.attivo !== false ? '#86efac' : '#fca5a5'};color:${op.attivo !== false ? '#166534' : '#dc2626'};font-size:10px;font-weight:700;width:auto;padding:0 6px">${op.attivo !== false ? 'ATT' : 'INATT'}</button>
                         ${_isAdmin ? `<button onclick="vediComeOperatore('${safeId}')" data-tip="Vedi l'app come questo operatore" class="btn-invita-op" style="background:#f0fdf4;border-color:#86efac;color:#166534;font-size:10px;font-weight:700;width:auto;padding:0 6px">👁 VISTA</button>` : ''}
@@ -2976,6 +2998,7 @@
                     await db.from('operatori').update({ auth_id: json.user_id }).ilike('email', email);
                 }
                 showToast('Account creato — accesso: ' + email + ' / 123456', 'ok');
+                await _salvaPwTemp(email, '123456');
             }
         } catch (e) {
             showToast('Operatore salvato, errore account Auth: ' + e.message, 'err');
@@ -3004,6 +3027,7 @@
                 showToast(`${email} ha già un account — password invariata`, 'info');
             } else {
                 showToast(`Accesso creato per ${email} — password: 123456`, 'ok');
+                await _salvaPwTemp(email, '123456');
             }
         } catch (e) {
             showToast('Errore di rete: ' + e.message, 'err');
@@ -3029,6 +3053,7 @@
                 showToast('Errore: ' + (json.error || res.statusText), 'err');
             } else {
                 showToast(`Password di ${email} reimpostata a "${pw}"`, 'ok');
+                await _salvaPwTemp(email, pw);
             }
         } catch (e) {
             showToast('Errore di rete: ' + e.message, 'err');
