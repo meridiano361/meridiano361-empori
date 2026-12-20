@@ -7009,6 +7009,8 @@
     function _duplCodCore(c) {
       if (!c) return '';
       const raw = (c + '').toUpperCase().replace(/[\s\-_.]/g, '');
+      const mCTM = raw.match(/^CTM\d(\d{7})\d{2}$/);   // CTM0000051100 → 511, CTM1000011400 → 114
+      if (mCTM) return String(parseInt(mCTM[1], 10) || 0);
       const isCTM = raw.startsWith('CTM');
       let s = raw.replace(/^[A-Z]+/, '');     // rimuove prefisso alfabetico
       s = s.replace(/^0+/, '') || '0';        // rimuove zeri iniziali
@@ -7048,9 +7050,16 @@
       document.getElementById('dupl-card').style.display = 'none';
       document.getElementById('dupl-fine').style.display = 'none';
 
-      const { data: tutti, error } = await db.from('prodotti_catalogo')
-        .select('id,codice,barcode,descrizione,fornitore,marchio,settore,category,prezzo,iva,pack_size,peso,unita,note,foto_url,bio,senza_glutine,vegano,assortment_cremona,assortment_casalmaggiore,assortment_viadana,assortment_reggioemilia,assortment_mantova,active,source_sheet')
-        .order('descrizione').limit(5000);
+      // Supabase restituisce max 1000 righe per richiesta: si legge a blocchi (prima si analizzavano solo i primi 1000)
+      const tutti = []; let error = null;
+      for (let off = 0; ; off += 1000) {
+        const r = await db.from('prodotti_catalogo')
+          .select('id,codice,barcode,descrizione,fornitore,marchio,settore,category,prezzo,iva,pack_size,peso,unita,note,foto_url,bio,senza_glutine,vegano,assortment_cremona,assortment_casalmaggiore,assortment_viadana,assortment_reggioemilia,assortment_mantova,active,source_sheet')
+          .order('descrizione').order('id').range(off, off + 999);
+        if (r.error) { error = r.error; break; }
+        tutti.push(...(r.data || []));
+        if (!r.data || r.data.length < 1000) break;
+      }
       if (error) { msg.textContent = 'Errore: ' + error.message; btn.disabled=false; return; }
 
       msg.textContent = `${tutti.length} prodotti — analisi in corso…`;
@@ -7097,10 +7106,22 @@
         if (cs < 0.80) return;
         const ds = _duplSim(pa.descrizione, pb.descrizione);
         const vp = _duplVariantPenalty(pa.descrizione, pb.descrizione);
-        // Se le descrizioni hanno token divergenti su entrambi i lati → variante, non duplicato
-        if (vp >= 0.45) return;
+        const stessoForn = pa.fornitore && pb.fornitore && pa.fornitore.trim().toLowerCase() === pb.fornitore.trim().toLowerCase();
+        const stessoPrezzo = pa.prezzo != null && pb.prezzo != null && Math.round(pa.prezzo*100) === Math.round(pb.prezzo*100);
+        // Stesso nucleo di codice (es. 114 ↔ CTM1000011400) + almeno una parola o fornitore/prezzo in comune:
+        // è lo stesso articolo scritto in due modi, anche se le descrizioni sono diverse
+        const _raw = c => (c||'').toUpperCase().replace(/[\s\-_.]/g,'');
+        // due codici CTM diversi (es. CTM0000012600 cacao ≠ CTM1000012600 olio viso: la cifra dopo CTM è il listino) = articoli diversi
+        if (_raw(pa.codice).startsWith('CTM') && _raw(pb.codice).startsWith('CTM') && _raw(pa.codice) !== _raw(pb.codice)) return;
+        const stessoSett = (pa.settore||'').trim().toUpperCase() && (pa.settore||'').trim().toUpperCase() === (pb.settore||'').trim().toUpperCase();
+        // Stesso nucleo di codice (es. 114 ↔ CTM1000011400) + almeno una parola in comune (o stesso settore e prezzo):
+        // è lo stesso articolo scritto in due modi, anche se le descrizioni sono diverse
+        const codiceForte = cs >= 0.95 && (ds > 0 || (stessoSett && stessoPrezzo));
+        // Altrimenti: se le descrizioni hanno token divergenti su entrambi i lati → variante, non duplicato
+        if (!codiceForte && (vp >= 0.45 || ds === 0)) return;
         viste.add(key);
-        const score = cs * 0.65 + ds * 0.35 - vp * 0.3;
+        const score = codiceForte ? Math.min(0.99, 0.90 + ds * 0.05 + (stessoForn?0.02:0) + (stessoPrezzo?0.02:0))
+                                  : cs * 0.65 + ds * 0.35 - vp * 0.3;
         const rawA = (pa.codice||'').toUpperCase().replace(/[\s\-_.]/g,'');
         const rawB = (pb.codice||'').toUpperCase().replace(/[\s\-_.]/g,'');
         const codLbl = cs >= 0.95
@@ -7208,6 +7229,79 @@
               score });
           }
         }
+      }
+
+      // ── 5. Parole significative in comune nello stesso settore/categoria ──
+      // Es. "MASCHERA VISO ROSA DAM." ↔ "MASCHERA VISO 3 IN 1 ROSA…": parole poco comuni condivise
+      // (pesate per rarità: "MASCHERA" conta più di "BIO"), stesso settore; prezzo/fornitore/marchio uguali rinforzano.
+      msg.textContent = 'Analisi parole in comune per settore…';
+      const _df = {};
+      const _tokCache = new Map();
+      const _tk = p => { let t = _tokCache.get(p.id); if (!t) { t = [..._duplTokens(p.descrizione||'')].filter(w => w.length >= 3 && !/^\d+$/.test(w)); _tokCache.set(p.id, t); } return t; };
+      for (const p of tutti) for (const t of new Set(_tk(p))) _df[t] = (_df[t]||0) + 1;
+      const N = tutti.length || 1;
+      const _idf = t => Math.log(N / (_df[t] || 1));
+      const _settKey = p => (p.settore||'').trim().toUpperCase() || '—';
+      const bySettTok = {};
+      for (const p of tutti) for (const t of new Set(_tk(p))) {
+        if ((_df[t]||0) > 60) continue;                       // parole troppo comuni: non indicative
+        const k = _settKey(p) + '|' + t;
+        (bySettTok[k] = bySettTok[k] || []).push(p);
+      }
+      const _cand = new Map();
+      for (const g of Object.values(bySettTok)) {
+        if (g.length < 2 || g.length > 60) continue;
+        for (let i=0; i<g.length-1; i++) for (let j=i+1; j<g.length; j++) {
+          const key = _vKey(g[i], g[j]);
+          if (viste.has(key) || _cand.has(key)) continue;
+          _cand.set(key, [g[i], g[j]]);
+        }
+      }
+      for (const [key, [pa, pb]] of _cand) {
+        if (pa.category && pb.category && pa.category.trim().toUpperCase() !== pb.category.trim().toUpperCase()) continue;
+        const ta = new Set(_tk(pa)), tb = new Set(_tk(pb));
+        const shared = [...ta].filter(t => tb.has(t));
+        if (shared.length < 2) continue;
+        // due codici diversi dello stesso tipo (es. due CTM, due codici numerici) = due articoli diversi del listino;
+        // il duplicato vero nasce da codifiche diverse (114 ↔ CTM…) o da un prodotto senza codice
+        const _stile = c => { c = (c||'').toUpperCase().replace(/[\s\-_.]/g,''); if (!c) return ''; const m = c.match(/^[A-Z]+/); return m ? m[0] : (/^\d+$/.test(c) ? (c.length >= 8 ? 'NUM8' : 'NUM') : 'ALT'); };
+        const ca = (pa.codice||'').trim().toUpperCase(), cb = (pb.codice||'').trim().toUpperCase();
+        if (ca && cb && ca !== cb && _stile(ca) === _stile(cb)) continue;
+        // taglie/varianti a una lettera diverse (M vs L, A vs B) → varianti
+        const lettere = x => new Set(_duplNorm(x).split(' ').filter(w => /^[A-Z]$/.test(w)));
+        const la = lettere(pa.descrizione), lb = lettere(pb.descrizione);
+        if ([...la].some(l => !lb.has(l)) && [...lb].some(l => !la.has(l))) continue;
+        // numeri diversi (70% vs 92%, 250 ml vs 500 ml, 20 F. vs 25 F.) → varianti, non duplicati
+        const nums = x => new Set((_duplNorm(x).match(/\d+/g) || []).filter(n => n !== '0'));
+        const na = nums(pa.descrizione), nb = nums(pb.descrizione);
+        if (na.size && nb.size && ![...na].some(n => nb.has(n))) continue;
+        // la descrizione più corta deve essere quasi tutta contenuta nell'altra (max 1 parola diversa)
+        const [corta, lunga] = ta.size <= tb.size ? [ta, tb] : [tb, ta];
+        const diversiCorta = [...corta].filter(t => !lunga.has(t));
+        if (diversiCorta.length > 1) continue;
+        // parole diverse su entrambi i lati con la stessa "posizione" (nero/rosso, bionda/rossa) → variante
+        const diversiLunga = [...lunga].filter(t => !corta.has(t));
+        if (diversiCorta.length === 1 && diversiLunga.length >= 1) continue;   // parole esclusive su entrambi i lati → variante
+        // taglie diverse (S/M/L/XL…) → varianti
+        const TAGLIE = /^(XXS|XS|S|M|L|XL|XXL|XXXL|TU|\d{2})$/;
+        const tg = x => new Set(_duplNorm(x).split(' ').filter(w => TAGLIE.test(w)));
+        const ga = tg(pa.descrizione), gb = tg(pb.descrizione);
+        if (ga.size && gb.size && ![...ga].some(t => gb.has(t))) continue;
+        const wS = shared.reduce((s,t)=>s+_idf(t),0);
+        const wA = [...ta].reduce((s,t)=>s+_idf(t),0), wB = [...tb].reduce((s,t)=>s+_idf(t),0);
+        const overlap = wS / Math.max(0.0001, Math.min(wA, wB));   // quanto della descrizione più corta è condiviso
+        const stessoPrezzo = pa.prezzo != null && pb.prezzo != null && Math.round(pa.prezzo*100) === Math.round(pb.prezzo*100);
+        const stessoForn   = pa.fornitore && pb.fornitore && pa.fornitore.trim().toLowerCase() === pb.fornitore.trim().toLowerCase();
+        const stessoMarc   = pa.marchio && pb.marchio && pa.marchio.trim().toLowerCase() === pb.marchio.trim().toLowerCase();
+        const conferme = (stessoPrezzo?1:0) + (stessoForn?1:0) + (stessoMarc?1:0);
+        // soglia: più conferme (prezzo/fornitore/marchio) → basta una sovrapposizione minore
+        const soglia = conferme >= 2 ? 0.60 : conferme === 1 ? 0.85 : 2;   // senza conferme: mai
+        if (overlap < soglia) continue;
+        viste.add(key);
+        const score = Math.min(0.89, 0.35 + overlap * 0.35 + conferme * 0.07);
+        const extra = [stessoPrezzo && `stesso prezzo €${Number(pa.prezzo).toFixed(2)}`, stessoForn && `stesso fornitore`, stessoMarc && `stesso marchio`].filter(Boolean);
+        coppie.push({ a: pa, b: pb, score,
+          motivo: `Parole in comune nello stesso settore (${shared.join(', ')})` + (extra.length ? ' · ' + extra.join(' · ') : '') });
       }
 
       // Carica i "prodotti distinti" memorizzati e aggiungili allo skip
