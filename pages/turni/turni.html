@@ -569,6 +569,17 @@ tr.riga-giorno.festivo .giorno-numero { color: #B5453A; }
 .orari-tab:hover:not(.attivo) { color: #475569; }
 
 /* === GESTIONE TURNI HEADER === */
+.oggi-turno-box {
+  flex: 1 1 320px; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  border: 1.5px solid #B45050; border-radius: 12px; padding: 8px 14px; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.05);
+}
+.oggi-turno-box .ot-tit { font-size: 10px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: #B45050; white-space: nowrap; }
+.oggi-turno-box .ot-fascia { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.oggi-turno-box .ot-lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: .06em; }
+.oggi-turno-box .ot-nome { font-size: 12px; font-weight: 700; color: #1e293b; background: #f1f5f9; border-radius: 6px; padding: 2px 8px; }
+.oggi-turno-box .ot-vuoto { font-size: 12px; color: #94a3b8; }
+.oggi-turno-box .ot-ass { font-size: 11px; color: #b45309; }
 .turni-cal-header {
   display: flex; align-items: center; gap: 12px;
   margin-bottom: 16px; flex-wrap: wrap;
@@ -1532,6 +1543,7 @@ button { max-width: 100%; overflow-wrap: break-word; word-break: break-word; }
       <button class="btn-nav-mese" onclick="mesePrecedente()">‹</button>
       <span class="turni-mese-titolo" id="turni-mese-label">Caricamento…</span>
       <button class="btn-nav-mese" onclick="meseSuccessivo()">›</button>
+      <div id="oggi-turno-box" class="oggi-turno-box" style="display:none"></div>
       <label class="toggle-sera-label" id="toggle-sera-wrap">
         <input type="checkbox" id="mostra-sera" onchange="toggleColonnaSera(this.checked)">
         <span>+ Sera</span>
@@ -3089,8 +3101,34 @@ function renderYear() {
 }
 
 // ── MASTER RENDER ──────────────────────────────────────────────────────────
+// Riquadro "In turno oggi" nell'intestazione (sempre riferito a oggi, qualunque mese si stia guardando)
+function renderOggiBox() {
+  const box = document.getElementById('oggi-turno-box');
+  if (!box || !currentEmporio) return;
+  const t = new Date(), a = t.getFullYear(), m = t.getMonth() + 1, g = t.getDate();
+  const base = `${currentEmporio}|${a}|${m}|${g}`;
+  const fasce = [['mattina','Mattina'],['pomeriggio','Pomeriggio'],['sera','Sera']];
+  const haDati = fasce.some(([f]) => turniData[`${base}|${f}`] !== undefined) || (currentAnno === a && currentMese === m - 1);
+  if (!haDati) return;   // si sta guardando un altro mese e i dati di oggi non sono caricati: lascia il riquadro com'era
+  const esc = x => String(x||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const parti = fasce.map(([f, lbl]) => {
+    const tr = turniData[`${base}|${f}`];
+    if (!tr) return f === 'sera' ? '' : `<span class="ot-fascia"><span class="ot-lbl">${lbl}</span><span class="ot-vuoto">—</span></span>`;
+    if (tr.aperto === false) return `<span class="ot-fascia"><span class="ot-lbl">${lbl}</span><span class="ot-vuoto">chiuso</span></span>`;
+    const ops = (tr.operatori || []).filter(o => !o.rimosso).map(o => `<span class="ot-nome">${esc(o.nome)}</span>`);
+    if (!ops.length && f === 'sera') return '';
+    return `<span class="ot-fascia"><span class="ot-lbl">${lbl}</span>${ops.length ? ops.join('') : '<span class="ot-vuoto">nessuno</span>'}</span>`;
+  }).filter(Boolean);
+  const assenti = Object.entries(typeof assenzeData !== 'undefined' ? assenzeData : {}).filter(([k]) => k.startsWith(base + '|')).map(([k]) => k.split('|').slice(4).join('|'));
+  const oggiTxt = t.toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: '2-digit' });
+  box.innerHTML = `<span class="ot-tit">In turno oggi · ${esc(oggiTxt)}</span>${parti.join('')}`
+    + (assenti.length ? `<span class="ot-ass">Assenti: ${assenti.map(esc).join(', ')}</span>` : '');
+  box.style.display = '';
+}
+
 function render() {
   renderMonthLabel();
+  try { renderOggiBox(); } catch (e) { console.warn('renderOggiBox', e); }
   const tbody = document.getElementById('cal-tbody');
   if (tbody) {
     tbody.innerHTML = renderMonth();
