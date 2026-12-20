@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/faviconm361.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="../../assets/style/nav-style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <title>Meridiano 361 — Orari</title>
+  <style>
+    *{box-sizing:border-box}
+    body{font-family:'CenturyGothic','Century Gothic',sans-serif;background:#f8fafc;margin:0}
+    .page-wrap{padding:76px 16px 90px;max-width:1280px;margin:0 auto}
+    .or-grid{display:grid;grid-template-columns:380px minmax(0,1fr);gap:20px;align-items:start}
+    @media(max-width:900px){.or-grid{grid-template-columns:1fr}}
+    .card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:16px}
+    .h1{font-size:22px;font-weight:900;color:#1e293b;margin:0 0 4px}
+    .sub{font-size:12px;color:#64748b;margin:0 0 16px}
+    .lbl{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;margin:14px 0 6px;display:block}
+    .inp,select.inp,textarea.inp{width:100%;border:1.5px solid #e2e8f0;border-radius:9px;padding:8px 10px;font-size:13px;font-family:inherit;color:#1e293b;background:#fff;outline:none}
+    .inp:focus{border-color:#B45050}
+    textarea.inp{resize:vertical;min-height:58px;line-height:1.5}
+    .col-box{border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin-bottom:8px;background:#f8fafc;position:relative}
+    .col-box .del{position:absolute;top:6px;right:6px;border:none;background:none;color:#94a3b8;cursor:pointer;font-size:14px}
+    .col-box .del:hover{color:#dc2626}
+    .btn{border:none;border-radius:10px;padding:10px 16px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:7px}
+    .btn-red{background:#B45050;color:#fff}.btn-red:hover{background:#9c3f3f}
+    .btn-light{background:#f1f5f9;color:#475569}.btn-light:hover{background:#e2e8f0}
+    .btn-add{background:none;border:1.5px dashed #cbd5e1;color:#64748b;width:100%;justify-content:center;padding:8px}
+    .logo-opt{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1.5px solid #e2e8f0;border-radius:10px;margin-bottom:6px;cursor:pointer;background:#fff}
+    .logo-opt input{accent-color:#B45050;width:16px;height:16px}
+    .logo-opt img{height:26px;max-width:150px;object-fit:contain}
+    .logo-opt .nome{font-size:12px;font-weight:700;color:#334155;flex:1}
+    .logo-opt.off{opacity:.45;cursor:default}
+    .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+    .msg{font-size:12px;margin-top:8px;min-height:16px}
+    /* anteprima: foglio A4 orizzontale scalato */
+    .prev-wrap{position:relative;width:100%;overflow:hidden}
+    .prev-scale{transform-origin:top left;width:297mm}
+    /* ── CARTELLO (A4 orizzontale 297×210 mm) ── */
+    #cartello{width:297mm;height:210mm;background:#fff;padding:10mm;font-family:'CenturyGothic','Century Gothic',sans-serif;color:#111}
+    #cartello .cornice{width:100%;height:100%;border:2.2mm solid #111;border-radius:9mm;display:flex;flex-direction:column;align-items:center;padding:12mm 14mm 10mm}
+    #cartello .titolo{font-size:88pt;font-weight:900;letter-spacing:2pt;line-height:1;margin-top:2mm}
+    #cartello .cols{flex:1;width:100%;display:flex;align-items:center;justify-content:center}
+    #cartello .col{flex:1 1 0;min-width:0;text-align:center;padding:0 5mm}
+    #cartello .col + .col{border-left:0.6mm solid #111}
+    #cartello .giorni{font-size:30pt;line-height:1.15;margin-bottom:3mm}
+    #cartello .fascia{font-size:36pt;line-height:1.25;font-variant-numeric:tabular-nums}
+    #cartello .chiuso{font-size:30pt;font-style:italic;color:#555}
+    #cartello .nota{font-size:20pt;margin-bottom:5mm;text-align:center}
+    #cartello .loghi{display:flex;align-items:center;justify-content:center;gap:14mm;height:32mm}
+    #cartello .loghi img{max-height:100%;max-width:120mm;object-fit:contain}
+    #print-area{display:none}
+    @media print{
+      @page{size:A4 landscape;margin:0}
+      html,body{margin:0!important;padding:0!important;background:#fff!important}
+      body > *:not(#print-area){display:none!important}
+      #print-area{display:block!important}
+      #print-area #cartello{page-break-inside:avoid;break-inside:avoid;height:209mm}
+    }
+  </style>
+</head>
+<body>
+<script src="../../scripts/nav-script.js"></script>
+<script src="../../scripts/stato-pagina.js"></script>
+<script src="../../scripts/auth-fetch.js"></script>
+
+<div class="page-wrap">
+  <div class="or-grid">
+    <div class="card" id="editor">
+      <h1 class="h1"><i class="fas fa-clock" style="color:#B45050"></i> Cartello orari</h1>
+      <p class="sub">Compila gli orari del tuo emporio, scegli i loghi e stampa il cartello per la vetrina (A4 orizzontale).</p>
+
+      <label class="lbl">Emporio</label>
+      <select class="inp" id="o-emporio" onchange="caricaEmporio(this.value)"></select>
+
+      <label class="lbl">Titolo</label>
+      <input class="inp" id="o-titolo" value="ORARI" oninput="aggiorna()">
+
+      <label class="lbl">Giorni e orari <span style="text-transform:none;letter-spacing:0;font-weight:600">(una fascia per riga, max 3 colonne)</span></label>
+      <div id="o-colonne"></div>
+      <button class="btn btn-add" id="o-add" onclick="aggiungiColonna()"><i class="fas fa-plus"></i> Aggiungi colonna</button>
+
+      <label class="lbl">Nota in basso (facoltativa)</label>
+      <input class="inp" id="o-nota" placeholder="es. Domenica chiuso" oninput="aggiorna()">
+
+      <label class="lbl">Loghi da stampare</label>
+      <div id="o-loghi"></div>
+      <label class="logo-opt" style="border-style:dashed">
+        <i class="fas fa-upload" style="color:#94a3b8;width:16px"></i>
+        <span class="nome">Aggiungi un altro logo (PNG/JPG)</span>
+        <input type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="caricaLogoExtra(this)">
+      </label>
+
+      <div class="actions">
+        <button class="btn btn-red" onclick="stampa()"><i class="fas fa-print"></i> Stampa / PDF</button>
+        <button class="btn btn-light" onclick="salva()"><i class="fas fa-floppy-disk"></i> Salva</button>
+      </div>
+      <div class="msg" id="o-msg"></div>
+    </div>
+
+    <div class="card">
+      <div class="lbl" style="margin-top:0">Anteprima</div>
+      <div class="prev-wrap" id="prev-wrap"><div class="prev-scale" id="prev-scale">
+        <div id="cartello">
+          <div class="cornice">
+            <div class="titolo" id="c-titolo">ORARI</div>
+            <div class="cols" id="c-cols"></div>
+            <div class="nota" id="c-nota"></div>
+            <div class="loghi" id="c-loghi"></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPA_URL = 'https://hsalynvxazxqtmsvjrzc.supabase.co';
+const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
+const db = supabase.createClient(SUPA_URL, SUPA_KEY);
+
+const EMPORI = ['Cremona','Casalmaggiore','Viadana','Reggio Emilia','Mantova U.','Mantova D.'];
+const LOGO_M361 = '../../assets/images/meridiano361_logo.png';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+let _loghiEmporio = {};       // chiave emporio → dataURL logo (da Impostazioni → Loghi)
+let cfg = null;               // configurazione del cartello in modifica
+let empCorrente = null;
+
+function utente() {
+  try { return JSON.parse(sessionStorage.getItem('m361_impersonate') || 'null') || JSON.parse(localStorage.getItem('m361_user') || 'null') || {}; }
+  catch (_) { return {}; }
+}
+function eAdmin() { const u = utente(); return (typeof isAdmin === 'function' && isAdmin()) || ['admin','dipendente'].includes(String(u.ruolo||'').toLowerCase()); }
+function emporioUtente() {
+  const e = String(utente().emporio || '').trim().toLowerCase();
+  if (e.startsWith('mantova')) return e.includes('d') && e !== 'mantova' ? 'Mantova D.' : 'Mantova U.';
+  return EMPORI.find(x => x.toLowerCase() === e) || 'Cremona';
+}
+
+function predefinito(emp) {
+  return {
+    titolo: 'ORARI',
+    colonne: [
+      { giorni: 'lunedì', fasce: ['09:15 - 13:00'] },
+      { giorni: 'da martedì a sabato', fasce: ['09:15 - 13:00', '15:45 - 19:30'] },
+    ],
+    nota: '',
+    loghi: { m361: true, emporio: false, onearth: emp.startsWith('Mantova') },
+    logoExtra: null, logoExtraOn: false,
+  };
+}
+
+async function init() {
+  const sel = document.getElementById('o-emporio');
+  const mio = emporioUtente();
+  const lista = eAdmin() ? EMPORI : [mio];
+  sel.innerHTML = lista.map(e => `<option${e === mio ? ' selected' : ''}>${esc(e)}</option>`).join('');
+  sel.disabled = lista.length === 1;
+  try {
+    const { data } = await db.from('listini_loghi').select('chiave,immagine_b64').eq('tipo', 'emporio');
+    (data || []).forEach(l => { if (l.immagine_b64) _loghiEmporio[l.chiave] = l.immagine_b64.startsWith('data:') ? l.immagine_b64 : 'data:image/*;base64,' + l.immagine_b64; });
+  } catch (_) {}
+  await caricaEmporio(sel.value);
+  window.addEventListener('resize', scala);
+}
+
+async function caricaEmporio(emp) {
+  empCorrente = emp;
+  cfg = predefinito(emp);
+  try {
+    const { data } = await db.from('m361_cartello_orari').select('config').eq('emporio', emp).maybeSingle();
+    if (data && data.config && Object.keys(data.config).length) cfg = Object.assign(predefinito(emp), data.config);
+  } catch (_) {}
+  document.getElementById('o-titolo').value = cfg.titolo || 'ORARI';
+  document.getElementById('o-nota').value = cfg.nota || '';
+  renderColonne(); renderLoghi(); aggiorna();
+}
+
+function renderColonne() {
+  document.getElementById('o-colonne').innerHTML = cfg.colonne.map((c, i) => `
+    <div class="col-box">
+      ${cfg.colonne.length > 1 ? `<button class="del" title="Rimuovi colonna" onclick="rimuoviColonna(${i})"><i class="fas fa-xmark"></i></button>` : ''}
+      <input class="inp" placeholder="Giorni (es. da martedì a sabato)" value="${esc(c.giorni)}" oninput="cfg.colonne[${i}].giorni=this.value;aggiorna()" style="margin-bottom:6px;font-weight:700">
+      <textarea class="inp" placeholder="09:15 - 13:00&#10;15:45 - 19:30 (oppure: chiuso)" oninput="cfg.colonne[${i}].fasce=this.value.split('\\n');aggiorna()">${esc((c.fasce||[]).join('\n'))}</textarea>
+    </div>`).join('');
+  document.getElementById('o-add').style.display = cfg.colonne.length >= 3 ? 'none' : '';
+}
+function aggiungiColonna() { if (cfg.colonne.length < 3) { cfg.colonne.push({ giorni: '', fasce: [''] }); renderColonne(); aggiorna(); } }
+function rimuoviColonna(i) { cfg.colonne.splice(i, 1); renderColonne(); aggiorna(); }
+
+function opzioniLoghi() {
+  return [
+    { k: 'm361',    nome: 'meridiano361',               src: LOGO_M361 },
+    { k: 'emporio', nome: 'Logo emporio ' + empCorrente, src: _loghiEmporio[empCorrente] || null },
+    { k: 'onearth', nome: 'On Earth',                   src: _loghiEmporio['Mantova U.'] || null },
+    ...(cfg.logoExtra ? [{ k: 'extra', nome: 'Altro logo caricato', src: cfg.logoExtra }] : []),
+  ];
+}
+function renderLoghi() {
+  document.getElementById('o-loghi').innerHTML = opzioniLoghi().map(o => {
+    const on = o.k === 'extra' ? cfg.logoExtraOn : !!cfg.loghi[o.k];
+    return `<label class="logo-opt${o.src ? '' : ' off'}" title="${o.src ? '' : 'Logo non ancora caricato in Impostazioni → Loghi'}">
+      <input type="checkbox" ${on && o.src ? 'checked' : ''} ${o.src ? '' : 'disabled'} onchange="${o.k === 'extra' ? 'cfg.logoExtraOn' : `cfg.loghi['${o.k}']`}=this.checked;aggiorna()">
+      <span class="nome">${esc(o.nome)}${o.src ? '' : ' <span style="font-weight:400;color:#94a3b8">(non disponibile)</span>'}</span>
+      ${o.src ? `<img src="${o.src}" alt="">` : ''}
+      ${o.k === 'extra' ? `<button type="button" onclick="event.preventDefault();cfg.logoExtra=null;cfg.logoExtraOn=false;renderLoghi();aggiorna()" style="border:none;background:none;color:#94a3b8;cursor:pointer" title="Rimuovi"><i class="fas fa-trash"></i></button>` : ''}
+    </label>`;
+  }).join('');
+}
+function caricaLogoExtra(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => {   // ridimensiona (max 1200 px) per non appesantire il salvataggio
+    const r = Math.min(1, 1200 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    cfg.logoExtra = c.toDataURL('image/png'); cfg.logoExtraOn = true;
+    renderLoghi(); aggiorna(); URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f); inp.value = '';
+}
+
+function aggiorna() {
+  cfg.titolo = document.getElementById('o-titolo').value;
+  cfg.nota = document.getElementById('o-nota').value;
+  document.getElementById('c-titolo').textContent = cfg.titolo || '';
+  document.getElementById('c-cols').innerHTML = cfg.colonne.map(c => {
+    const righe = (c.fasce || []).map(x => x.trim()).filter(Boolean);
+    return `<div class="col"><div class="giorni">${esc(c.giorni)}</div>${righe.map(r => /chius/i.test(r) ? `<div class="chiuso">${esc(r)}</div>` : `<div class="fascia">${esc(r)}</div>`).join('')}</div>`;
+  }).join('');
+  const nota = document.getElementById('c-nota'); nota.textContent = cfg.nota || ''; nota.style.display = cfg.nota ? '' : 'none';
+  const loghi = opzioniLoghi().filter(o => o.src && (o.k === 'extra' ? cfg.logoExtraOn : cfg.loghi[o.k]));
+  // più loghi → un po' più piccoli
+  document.getElementById('c-loghi').style.height = loghi.length > 2 ? '22mm' : loghi.length === 2 ? '28mm' : '32mm';
+  document.getElementById('c-loghi').innerHTML = loghi.map(o => `<img src="${o.src}" alt="">`).join('');
+  scala();
+}
+function scala() {
+  const w = document.getElementById('prev-wrap'), s = document.getElementById('prev-scale'), c = document.getElementById('cartello');
+  if (!w || !c) return;
+  const k = w.clientWidth / c.offsetWidth;
+  s.style.transform = `scale(${k})`;
+  w.style.height = (c.offsetHeight * k) + 'px';
+}
+
+// copia del cartello come figlio diretto di <body>: in stampa si nasconde tutto il resto (1 sola pagina A4)
+function preparaStampa() {
+  let pa = document.getElementById('print-area');
+  if (!pa) { pa = document.createElement('div'); pa.id = 'print-area'; document.body.appendChild(pa); }
+  pa.innerHTML = document.getElementById('prev-scale').innerHTML;
+}
+window.addEventListener('beforeprint', preparaStampa);
+
+async function salva() {
+  const msg = document.getElementById('o-msg');
+  msg.style.color = '#64748b'; msg.textContent = 'Salvataggio…';
+  const { error } = await db.from('m361_cartello_orari').upsert({ emporio: empCorrente, config: cfg, updated_at: new Date().toISOString(), updated_by: utente().nome || null });
+  if (error) { msg.style.color = '#dc2626'; msg.textContent = 'Errore: ' + error.message; return; }
+  msg.style.color = '#16a34a'; msg.textContent = '✓ Salvato: lo ritrovi così la prossima volta';
+}
+async function stampa() {
+  await salva();
+  // aspetta il caricamento delle immagini prima di stampare
+  await Promise.all([...document.querySelectorAll('#cartello img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  preparaStampa();
+  window.print();
+}
+
+init();
+</script>
+</body>
+</html>
