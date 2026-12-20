@@ -579,7 +579,8 @@ tr.riga-giorno.festivo .giorno-numero { color: #B5453A; }
   padding: 10px 16px; background: linear-gradient(135deg,#B45050,#9c3f3f); color: #fff; min-width: 118px;
 }
 .oggi-turno-box .ot-kicker { font-size: 9px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; opacity: .85; }
-.oggi-turno-box .ot-giorno { font-size: 15px; font-weight: 800; line-height: 1.15; text-transform: capitalize; margin-top: 2px; }
+.oggi-turno-box .ot-giorno { font-size: 14px; font-weight: 800; line-height: 1.25; margin-top: 3px; white-space: nowrap; }
+.oggi-turno-box .ot-giorno::first-letter { text-transform: uppercase; }
 .oggi-turno-box .ot-data { font-size: 11px; opacity: .85; }
 .oggi-turno-box .ot-cols { flex: 1; display: flex; min-width: 0; }
 .oggi-turno-box .ot-col { flex: 1 1 0; min-width: 0; padding: 9px 14px; border-left: 1px solid #f1e7e7; }
@@ -3145,11 +3146,13 @@ function renderOggiBox() {
   const esc = x => String(x||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const ini = n => String(n||'?').trim().split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase();
   const foto = n => (_fotoOperatori || {})[String(n||'').trim().toLowerCase()];
+  // "Emilio Mazzolari" → "Emilio M."
+  const nomeCorto = n => { const p = String(n||'').trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length-1][0].toUpperCase()}.` : p[0]; };
   const persona = n => {
     const f = foto(n);
     const av = f ? `<span class="ot-av ot-av-foto"><img src="${esc(f)}" alt="" loading="lazy" onerror="this.parentNode.classList.remove('ot-av-foto');this.parentNode.textContent='${esc(ini(n))}'"></span>`
                  : `<span class="ot-av">${esc(ini(n))}</span>`;
-    return `<div class="ot-p" title="${esc(n)}">${av}${esc(n)}</div>`;
+    return `<div class="ot-p" title="${esc(n)}">${av}${esc(nomeCorto(n))}</div>`;
   };
   const col = (cls, ico, lbl, body) => `<div class="ot-col ${cls}"><div class="ot-col-h"><span class="ot-ico">${ico}</span>${lbl}</div><div class="ot-names">${body}</div></div>`;
   const cols = fasce.map(([f, lbl, ico, cls]) => {
@@ -3162,9 +3165,8 @@ function renderOggiBox() {
   }).filter(Boolean);
   const assenti = Object.keys(typeof assenzeData !== 'undefined' ? assenzeData : {}).filter(k => k.startsWith(base + '|')).map(k => k.split('|').slice(4).join('|'));
   if (assenti.length) cols.push(col('ass', '🚫', 'Assenti', assenti.map(persona).join('')));
-  const giorno = t.toLocaleDateString('it-IT', { weekday: 'long' });
-  const data = t.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  box.innerHTML = `<div class="ot-head"><div class="ot-kicker">In turno oggi</div><div class="ot-giorno">${esc(giorno)}</div><div class="ot-data">${esc(data)}</div></div><div class="ot-cols">${cols.join('')}</div>`;
+  const dataEstesa = t.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });   // "domenica 20 dicembre 2026"
+  box.innerHTML = `<div class="ot-head"><div class="ot-kicker">In turno oggi</div><div class="ot-giorno">${esc(dataEstesa)}</div></div><div class="ot-cols">${cols.join('')}</div>`;
   box.style.display = '';
 }
 
