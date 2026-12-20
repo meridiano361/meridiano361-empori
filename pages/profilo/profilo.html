@@ -568,8 +568,13 @@ let selData   = null; // data selezionata 'YYYY-MM-DD'
 let editId    = null; // id attività in modifica
 let selTipo   = 'ufficio';
 
+// In "Vista come" (admin che impersona un operatore) il profilo mostrato è quello dell'operatore impersonato
+function _impersonato() { try { return JSON.parse(sessionStorage.getItem('m361_impersonate') || 'null'); } catch(_) { return null; } }
+// aggiorna la copia locale dell'utente solo se è davvero l'utente loggato (mai durante la "Vista come")
+function _aggiornaUtenteLocale(fn) { if (_impersonato()) return; try { const s = JSON.parse(localStorage.getItem('m361_user')||'null'); if (s) { fn(s); localStorage.setItem('m361_user', JSON.stringify(s)); } } catch(_) {} }
+
 async function init() {
-  user = JSON.parse(localStorage.getItem('m361_user') || 'null');
+  user = _impersonato() || JSON.parse(localStorage.getItem('m361_user') || 'null');
   if (!user) return;
 
   // Header — iniziali subito, foto/firma da localStorage come fallback immediato
@@ -905,14 +910,10 @@ async function caricaDatiOperatore() {
   _mostraFirmaPreview(data.firma_url || null);
   _mostraFotoProfilo(data.foto_url || null);
   // Sincronizza foto_url e firma_url nel localStorage per il reload immediato
-  try {
-    const stored = JSON.parse(localStorage.getItem('m361_user')||'null');
-    if (stored) {
-      if (data.foto_url  !== undefined) stored.foto_url  = data.foto_url  || null;
-      if (data.firma_url !== undefined) stored.firma_url = data.firma_url || null;
-      localStorage.setItem('m361_user', JSON.stringify(stored));
-    }
-  } catch(_){}
+  _aggiornaUtenteLocale(stored => {
+    if (data.foto_url  !== undefined) stored.foto_url  = data.foto_url  || null;
+    if (data.firma_url !== undefined) stored.firma_url = data.firma_url || null;
+  });
 
   // Dati lavorativi
   document.getElementById('lav-nome').textContent  = data.nome || '—';
@@ -1194,8 +1195,8 @@ function _mostraFotoProfilo(url) {
     av.innerHTML = `<img src="${url}" alt="Foto" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`;
   } else {
     av.style.background = '';
-    const user = JSON.parse(localStorage.getItem('m361_user')||'null');
-    const ini = (user?.nome||'?').split(' ').map(p=>p[0]).join('').toUpperCase().slice(0,2);
+    const u = _impersonato() || JSON.parse(localStorage.getItem('m361_user')||'null');
+    const ini = (u?.nome||'?').split(' ').map(p=>p[0]).join('').toUpperCase().slice(0,2);
     av.innerHTML = ini;
   }
 }
@@ -1214,7 +1215,7 @@ async function uploadFoto(input) {
   const { error: dbErr } = await db.rpc('set_operatore_media', { p_foto_url: urlSenza });
   if (dbErr) { alert('Foto caricata ma non salvata: '+dbErr.message); input.value=''; return; }
   _mostraFotoProfilo(urlConCacheBust);
-  try { const s=JSON.parse(localStorage.getItem('m361_user')||'null'); if(s){s.foto_url=urlSenza;localStorage.setItem('m361_user',JSON.stringify(s));} } catch(_){}
+  _aggiornaUtenteLocale(s => { s.foto_url = urlSenza; });
   input.value='';
 }
 
@@ -1320,7 +1321,7 @@ async function uploadFirma(input) {
   _showMsg(msg,'ok','Firma salvata ✓');
   label.style.borderColor='#e2e8f0';
   input.value='';
-  try { const s=JSON.parse(localStorage.getItem('m361_user')||'null'); if(s){s.firma_url=urlFirma;localStorage.setItem('m361_user',JSON.stringify(s));} } catch(_){}
+  _aggiornaUtenteLocale(s => { s.firma_url = urlFirma; });
   setTimeout(()=>{ msg.style.display='none'; }, 2500);
 }
 
@@ -1328,7 +1329,7 @@ async function eliminaFirma() {
   if (!confirm('Rimuovere la firma dal profilo?')) return;
   await db.rpc('set_operatore_media', { p_firma_url: '' });
   _mostraFirmaPreview(null);
-  try { const s=JSON.parse(localStorage.getItem('m361_user')||'null'); if(s){s.firma_url=null;localStorage.setItem('m361_user',JSON.stringify(s));} } catch(_){}
+  _aggiornaUtenteLocale(s => { s.firma_url = null; });
 }
 
 /* ─── Utility ─── */
