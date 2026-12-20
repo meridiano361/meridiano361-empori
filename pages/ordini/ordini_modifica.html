@@ -527,6 +527,17 @@
                 </div>
             </div>
 
+            <!-- Cliente avvisato: compare quando la merce è tutta pronta; è la stessa spunta di "Ordini in corso" -->
+            <div id="avvisato-bar" style="display:none;align-items:center;gap:12px;background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:10px 14px;margin-bottom:12px;flex-wrap:wrap">
+                <i class="fas fa-box-open" style="color:#16a34a;font-size:14px"></i>
+                <span style="font-size:12px;font-weight:700;color:#166534;flex:1;min-width:160px">Merce pronta</span>
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:800;color:#1e293b;text-transform:uppercase;letter-spacing:.04em">
+                    <input type="checkbox" id="ord-cliente-avvisato" onchange="toggleAvvisatoModifica(this.checked)" style="width:18px;height:18px;accent-color:#16a34a">
+                    Cliente avvisato
+                </label>
+                <span id="avvisato-msg" style="font-size:11px;color:#64748b"></span>
+            </div>
+
             <!-- Chi sta modificando -->
             <div id="chi-modifica-bar" style="display:flex;align-items:center;gap:10px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin-bottom:12px;flex-wrap:wrap">
                 <i class="fas fa-user-edit" style="color:#94a3b8;font-size:13px"></i>
@@ -742,6 +753,9 @@
                 if (!data) throw new Error('Ordine non trovato nella tabella ' + table);
 
                 await populateForm(data);
+                window._ordTable = table;
+                document.getElementById('ord-cliente-avvisato').checked = data.cliente_avvisato === true;
+                _aggiornaAvvisatoBar();
 
                 // Auto-collega cliente alla rubrica se esiste
                 if (data.cliente_nome && data.cliente_cognome) {
@@ -813,6 +827,30 @@
         }
 
         // POPULATE FORM WITH ORDER DATA
+        // ── Cliente avvisato (in tandem con la spunta di Ordini in corso: stesso campo cliente_avvisato) ──
+        function _merceProntaForm() {
+            const righe = [...document.querySelectorAll('.qty-input')].map(q => {
+                const tr = q.closest('tr'); const p = tr && tr.querySelector('.pronta-input');
+                return { qta: parseInt(q.value) || 0, pronta: p ? (parseInt(p.value) || 0) : 0 };
+            }).filter(r => r.qta > 0);
+            return righe.length > 0 && righe.every(r => r.pronta >= r.qta);
+        }
+        function _aggiornaAvvisatoBar() {
+            const bar = document.getElementById('avvisato-bar'); if (!bar) return;
+            const cb = document.getElementById('ord-cliente-avvisato');
+            bar.style.display = (_merceProntaForm() || (cb && cb.checked)) ? 'flex' : 'none';
+        }
+        document.addEventListener('input', e => { if (e.target && e.target.matches && e.target.matches('.qty-input, .pronta-input')) _aggiornaAvvisatoBar(); });
+        async function toggleAvvisatoModifica(checked) {
+            const msg = document.getElementById('avvisato-msg');
+            if (!currentOrderId) return;
+            msg.textContent = 'Salvataggio…';
+            const { error } = await _supabase.from(window._ordTable || 'ordini_incorso').update({ cliente_avvisato: checked }).eq('id', currentOrderId);
+            if (error) { msg.style.color = '#dc2626'; msg.textContent = 'Errore: ' + error.message; document.getElementById('ord-cliente-avvisato').checked = !checked; return; }
+            msg.style.color = '#16a34a'; msg.textContent = '✓ salvato';
+            setTimeout(() => { msg.textContent = ''; }, 2000);
+        }
+
         async function populateForm(order) {
             currentType = order.tipo_ordine || 'standard';
             
@@ -1755,6 +1793,7 @@
                 });
 
                 const orderData = {
+                    cliente_avvisato: !!document.getElementById('ord-cliente-avvisato')?.checked,
                     tipo_ordine: currentType,
                     tipo_cliente: _custTipo || 'privato',
                     emporio: document.getElementById('select-emporio').value,
