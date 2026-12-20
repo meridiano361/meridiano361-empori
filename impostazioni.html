@@ -5767,7 +5767,18 @@
 
     // mantieniFiltri=true dopo un salvataggio/modifica: ricarica i dati ma lascia filtri, ricerca, pagina e scroll come erano
     const _PROD_FILTRI_IDS = ['prod-all-sett','prod-all-cat','prod-all-forn','prod-all-marc','prod-all-dati','prod-all-search','prod-all-barcode'];
+    let _prodStato = 'vuoto', _prodErrore = '', _prodLoadPromise = null;
     async function caricaProdotti(mantieniFiltri) {
+        // se un caricamento è già in corso, aspetta quello (evita due caricamenti incrociati che si sovrascrivono)
+        if (_prodLoadPromise) { await _prodLoadPromise; if (mantieniFiltri !== true) return; }
+        _prodLoadPromise = _caricaProdottiImpl(mantieniFiltri);
+        try { await _prodLoadPromise; } finally { _prodLoadPromise = null; }
+    }
+    async function _caricaProdottiImpl(mantieniFiltri) {
+        // filtri già impostati (dall'utente mentre carica, o ripristinati dopo Aggiorna): non azzerarli mai
+        const _filtriAttivi = _PROD_FILTRI_IDS.some(id => (document.getElementById(id)?.value || '') !== '');
+        if (_filtriAttivi || window._prodFiltriDaRipristinare) mantieniFiltri = true;
+        if (_prodStato !== 'ok') _prodStato = 'carica';
         const _salvati = mantieniFiltri
             ? { val: Object.fromEntries(_PROD_FILTRI_IDS.map(id => [id, document.getElementById(id)?.value ?? ''])), page: _prodPage, scroll: window.scrollY }
             : null;
@@ -5780,7 +5791,8 @@
             let offset = 0;
             const BATCH = 1000;
             while (true) {
-                const res = await db.from('prodotti_catalogo').select('*').order('descrizione').range(offset, offset + BATCH - 1);
+                let res = await db.from('prodotti_catalogo').select('*').order('descrizione').order('id').range(offset, offset + BATCH - 1);
+                if (res.error) { await new Promise(r => setTimeout(r, 1200)); res = await db.from('prodotti_catalogo').select('*').order('descrizione').order('id').range(offset, offset + BATCH - 1); }
                 if (res.error) throw res.error;
                 allProdotti.push(...(res.data || []));
                 if (!res.data || res.data.length < BATCH) break;
@@ -5788,6 +5800,13 @@
             }
             _prodFornitura  = [];
             _prodUnificati  = allProdotti;
+            _prodStato = 'ok'; _prodErrore = '';
+            // valori dei filtri salvati prima dell'Aggiorna (vedi m361Stato in fondo alla pagina)
+            if (window._prodFiltriDaRipristinare && _salvati) {
+                Object.assign(_salvati.val, window._prodFiltriDaRipristinare.val || {});
+                if (window._prodFiltriDaRipristinare.page != null) _salvati.page = window._prodFiltriDaRipristinare.page;
+                window._prodFiltriDaRipristinare = null;
+            }
             if (!_salvati) {
                 // Reset filtri (Chrome ripristina i valori precedenti senza autocomplete=off)
                 _PROD_FILTRI_IDS.forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
@@ -5812,6 +5831,7 @@
             }
         } catch(err) {
             console.error('caricaProdotti:', err);
+            _prodStato = 'errore'; _prodErrore = err.message || String(err);
             if (tbody) tbody.innerHTML = `<tr><td colspan="13" class="prod-empty" style="color:#ef4444">
                 <i class="fas fa-triangle-exclamation" style="margin-right:6px"></i>Errore caricamento: ${escHtml(err.message||String(err))}
                 <button onclick="caricaProdotti()" style="margin-left:12px;padding:3px 10px;border-radius:6px;border:1px solid #ef4444;background:none;color:#ef4444;cursor:pointer;font-size:12px;font-family:inherit">Riprova</button>
@@ -6017,6 +6037,15 @@
         const tbody = document.getElementById('prod-all-tbody');
         if (!tbody) return;
         if (!items.length) {
+            if (_prodStato !== 'ok') {
+                if (count) count.textContent = _prodStato === 'errore' ? 'errore di caricamento' : 'caricamento…';
+                tbody.innerHTML = _prodStato === 'errore'
+                    ? `<tr><td colspan="13" class="prod-empty" style="color:#ef4444"><i class="fas fa-triangle-exclamation" style="margin-right:6px"></i>Caricamento prodotti non riuscito: ${escHtml(_prodErrore||'')}
+                         <button onclick="caricaProdotti(true)" style="margin-left:12px;padding:3px 10px;border-radius:6px;border:1px solid #ef4444;background:none;color:#ef4444;cursor:pointer;font-size:12px;font-family:inherit">Riprova</button></td></tr>`
+                    : `<tr><td colspan="13" class="prod-empty"><i class="fas fa-spinner fa-spin" style="margin-right:6px"></i>Caricamento prodotti…</td></tr>`;
+                _aggiornaPaginazione(0, 0);
+                return;
+            }
             tbody.innerHTML = `<tr><td colspan="13" class="prod-empty">Nessun prodotto trovato</td></tr>`;
             _aggiornaSelBar();
             _aggiornaPaginazione(0, 0);
@@ -8864,8 +8893,12 @@ document.addEventListener('input',function(e){var t=e.target;if(!t||['prun-codic
 <script>
 // Aggiorna (ricarica) → resta nella stessa sezione e pagina della lista prodotti
 window.m361Stato = {
-  get(){ const a = document.querySelector('.adm-section.adm-active, .section-page.active'); return { sez: a ? a.id.replace(/^section-/,'') : 'home', prodPage: (typeof _prodPage!=='undefined') ? _prodPage : 0 }; },
-  set(o){ if (o && o.sez && o.sez !== 'home' && !new URLSearchParams(location.search).get('section')) openSection(o.sez); },
+  get(){ const a = document.querySelector('.adm-section.adm-active, .section-page.active');
+         return { sez: a ? a.id.replace(/^section-/,'') : 'home', prodPage: (typeof _prodPage!=='undefined') ? _prodPage : 0,
+                  filtri: Object.fromEntries(_PROD_FILTRI_IDS.map(id => [id, document.getElementById(id)?.value ?? ''])) }; },
+  set(o){ if (!o || !o.sez || o.sez === 'home' || new URLSearchParams(location.search).get('section')) return;
+          if (o.sez === 'prodotti' && o.filtri) window._prodFiltriDaRipristinare = { val: o.filtri, page: o.prodPage || 0 };
+          openSection(o.sez); },
   dopo(o){ if (o && o.sez === 'prodotti' && o.prodPage > 0 && typeof renderProdAll === 'function') { _prodPage = o.prodPage; renderProdAll(true); } }
 };
 </script>
