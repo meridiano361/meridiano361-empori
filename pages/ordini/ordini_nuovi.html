@@ -582,9 +582,12 @@
                         </div>
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
-                        <input type="text" id="cust-nome" placeholder="Nome *" required class="form-input" oninput="onCustFieldInput()">
+                        <div id="cust-nome-wrap" class="relative">
+                            <input type="text" id="cust-nome" placeholder="Nome *" required class="form-input" oninput="onCustFieldInput()" autocomplete="off">
+                            <div id="nome-ac-dropdown" class="hidden absolute z-50 top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto text-sm" style="min-width:260px"></div>
+                        </div>
                         <div id="cust-cognome-wrap" class="relative">
-                            <input type="text" id="cust-cognome" placeholder="Cognome *" required class="form-input" oninput="onCustFieldInput()">
+                            <input type="text" id="cust-cognome" placeholder="Cognome *" required class="form-input" oninput="onCustFieldInput()" autocomplete="off">
                             <div id="cognome-ac-dropdown" class="hidden absolute z-50 top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto text-sm"></div>
                         </div>
                         <div class="relative">
@@ -1352,17 +1355,26 @@ function calcSubtotal(groupId) {
             return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
         }
 
-        async function searchClienti(q) {
+        async function searchClienti(q, dropdownId) {
+            dropdownId = dropdownId || 'cognome-ac-dropdown';
+            const altro = dropdownId === 'nome-ac-dropdown' ? 'cognome-ac-dropdown' : 'nome-ac-dropdown';
+            document.getElementById(altro)?.classList.add('hidden');
             try {
-                const { data } = await _supabase
-                    .from('clienti')
-                    .select('*')
-                    .or(`cognome.ilike.%${q}%,nome.ilike.%${q}%`)
-                    .order('cognome')
-                    .limit(8);
+                const pulisci = x => String(x || '').replace(/[%,()]/g, ' ').trim();
+                const nome = pulisci(document.getElementById('cust-nome')?.value);
+                const cognome = pulisci(document.getElementById('cust-cognome')?.value);
+                let query = _supabase.from('clienti').select('*');
+                if (nome.length >= 2 && cognome.length >= 2) {
+                    // entrambi compilati: devono corrispondere tutti e due (anche se invertiti)
+                    query = query.or(`and(nome.ilike.%${nome}%,cognome.ilike.%${cognome}%),and(nome.ilike.%${cognome}%,cognome.ilike.%${nome}%)`);
+                } else {
+                    const t = pulisci(q);
+                    query = query.or(`cognome.ilike.%${t}%,nome.ilike.%${t}%,cliente.ilike.%${t}%`);
+                }
+                const { data } = await query.order('cognome').limit(8);
 
                 clientiResults = data || [];
-                const dropdown = document.getElementById('cognome-ac-dropdown');
+                const dropdown = document.getElementById(dropdownId);
                 if (clientiResults.length === 0) {
                     dropdown.classList.add('hidden');
                     return;
@@ -1476,6 +1488,7 @@ function calcSubtotal(groupId) {
             const emailEl = document.getElementById('cust-email');
             if (emailEl) emailEl.value = c.email || '';
             document.getElementById('cognome-ac-dropdown').classList.add('hidden');
+            document.getElementById('nome-ac-dropdown')?.classList.add('hidden');
             setSelectedCliente(c);
             refreshNumeroOrdinePreview();
         }
@@ -2390,6 +2403,14 @@ function toggleGusto(groupId) {
             
             // Customer fields
             document.getElementById('cust-nome').addEventListener('input', refreshNumeroOrdinePreview);
+            // Autocomplete anche dal nome
+            document.getElementById('cust-nome').addEventListener('input', function() {
+                if (_custTipo === 'azienda') return;
+                clearTimeout(acTimer);
+                const q = this.value.trim();
+                if (q.length < 2) { document.getElementById('nome-ac-dropdown').classList.add('hidden'); return; }
+                acTimer = setTimeout(() => searchClienti(q, 'nome-ac-dropdown'), 300);
+            });
             document.getElementById('btn-wa').addEventListener('click', toggleWA);
 
             // Autocomplete cognome
@@ -2398,11 +2419,14 @@ function toggleGusto(groupId) {
                 clearTimeout(acTimer);
                 const q = this.value.trim();
                 if (q.length < 2) { document.getElementById('cognome-ac-dropdown').classList.add('hidden'); return; }
-                acTimer = setTimeout(() => searchClienti(q), 300);
+                acTimer = setTimeout(() => searchClienti(q, 'cognome-ac-dropdown'), 300);
             });
             document.addEventListener('click', function(e) {
                 if (!e.target.closest('#cognome-ac-dropdown') && e.target.id !== 'cust-cognome') {
                     document.getElementById('cognome-ac-dropdown').classList.add('hidden');
+                }
+                if (!e.target.closest('#nome-ac-dropdown') && e.target.id !== 'cust-nome') {
+                    document.getElementById('nome-ac-dropdown')?.classList.add('hidden');
                 }
             });
             
