@@ -22,6 +22,27 @@ Deno.serve(async (req) => {
   try { body = await req.json(); }
   catch { return new Response(JSON.stringify({ error: "invalid json" }), { status: 400, headers: CORS }); }
 
+  // Sicurezza (20/12/2026): prima chiunque con la chiave pubblica poteva mandare notifiche a tutti.
+  // Ora: chiave di servizio o operatore collegato → tutto; solo chiave pubblica → SOLO verso gli admin
+  // (serve a "Richiedi accesso" e all'avviso automatico sulla dimensione del database).
+  {
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const isService = !!token && token === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    let isUser = false;
+    if (!isService && token) {
+      const { data: who } = await db.auth.getUser(token);
+      isUser = !!who?.user;
+    }
+    if (!isService && !isUser) {
+      const ids = body?.operatore_ids || [];
+      const { data: adminIds } = await db.rpc("m361_admin_ids");
+      const admin = new Set((adminIds || []).map((r: unknown) => String(typeof r === "object" && r ? Object.values(r)[0] : r)));
+      if (!ids.length || !ids.every((id) => admin.has(String(id)))) {
+        return new Response(JSON.stringify({ error: "non autorizzato: accedi all'app per inviare notifiche" }), { status: 401, headers: { "Content-Type": "application/json", ...CORS } });
+      }
+    }
+  }
+
   // tipo: categoria notifica — usato per rispettare le preferenze operatore.
   // Default "generali" (notifiche admin manuali).
   const { target, titolo, testo, tipo = "generali", operatore_ids, url = "/" } = body;
