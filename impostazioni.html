@@ -3270,6 +3270,21 @@
     }
 
     async function _doSave(isNuovo, idOrig, payload) {
+        // Un solo responsabile inventario per emporio
+        if (payload.is_resp_inventario && payload.emporio) {
+            let q = db.from('operatori').select('id,nome').eq('emporio', payload.emporio).eq('is_resp_inventario', true);
+            if (!isNuovo && idOrig) q = q.neq('id', idOrig);
+            const { data: altri } = await q;
+            if (altri && altri.length) {
+                const nomi = altri.map(a => a.nome).join(', ');
+                if (confirm(`${nomi} è già responsabile inventario di ${payload.emporio}.\n\nOgni emporio ha un solo responsabile: vuoi spostare il ruolo a questo operatore?`)) {
+                    await db.from('operatori').update({ is_resp_inventario: false }).in('id', altri.map(a => a.id));
+                } else {
+                    payload.is_resp_inventario = false;
+                    const cb = document.getElementById('edit-op-resp-inventario'); if (cb) cb.checked = false;
+                }
+            }
+        }
         let error, savedId;
         if (isNuovo) {
             const { data, error: e } = await db.from('operatori').insert(payload).select('id').single();

@@ -10,260 +10,148 @@
   <title>Inventario</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <style>
-    body { font-family: 'CenturyGothic','Century Gothic',sans-serif; background:#f1f5f9; }
-    .toolbar {
-      position:sticky; top:56px; z-index:20;
-      background:#fff; border-bottom:1px solid #e2e8f0;
-      padding:8px 14px; display:flex; align-items:center;
-      gap:8px; flex-wrap:wrap; box-shadow:0 1px 3px rgba(0,0,0,.04);
-    }
-    select {
-      border:1px solid #e2e8f0; border-radius:8px;
-      padding:5px 10px; font-size:13px; background:#fff;
-      font-family:'CenturyGothic','Century Gothic',sans-serif;
-    }
-    select:focus { outline:none; border-color:#94a3b8; }
-    .sess-card {
-      background:#fff; border:1px solid #e2e8f0; border-radius:16px;
-      padding:16px 18px; cursor:pointer; transition:all .15s;
-    }
-    .sess-card:hover { border-color:#94a3b8; box-shadow:0 2px 8px rgba(0,0,0,.07); }
-    .btn-del { background:none; border:none; cursor:pointer; padding:4px; border-radius:8px; color:#cbd5e1; transition:color .15s,background .15s; flex-shrink:0; }
-    .btn-del:hover { color:#ef4444; background:#fef2f2; }
+    :root{--R:#B5453A;--S:#1e293b;--G:#94a3b8;--Gl:#e2e8f0}
+    body{font-family:'CenturyGothic','Century Gothic',sans-serif;background:#f1f5f9}
+    .toolbar{position:sticky;top:56px;z-index:20;background:#fff;border-bottom:1px solid var(--Gl);padding:8px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    select,input{font-family:inherit}
+    .sel{border:1px solid var(--Gl);border-radius:8px;padding:6px 10px;font-size:13px;background:#fff}
+    .btn-red{background:var(--R);color:#fff;border:none;border-radius:10px;padding:8px 16px;font-size:13px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:6px}
+    .btn-red:hover{background:#8c362d}
+    .card{background:#fff;border:1px solid var(--Gl);border-radius:16px;padding:14px 16px;cursor:pointer;transition:all .15s}
+    .card:hover{border-color:var(--G);box-shadow:0 2px 8px rgba(0,0,0,.07)}
+    .badge{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;border-radius:6px;padding:2px 8px}
+    .b-aperto{background:#dcfce7;color:#166534}.b-chiuso{background:#f1f5f9;color:#64748b}
+    .meta{font-size:12px;color:#64748b;margin-top:4px}
+    .stat{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#475569;background:#f8fafc;border:1px solid var(--Gl);border-radius:8px;padding:2px 8px;margin-right:6px;margin-top:8px}
+    .btn-del{background:none;border:none;cursor:pointer;color:#cbd5e1;padding:4px 6px;border-radius:8px;font-size:15px}
+    .btn-del:hover{color:#ef4444;background:#fef2f2}
+    .ov{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.4)}
+    .ov.open{display:flex}
+    .box{background:#fff;border-radius:20px;padding:22px;width:calc(100% - 32px);max-width:400px}
+    .lbl{display:block;font-size:11px;font-weight:700;color:var(--G);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px}
+    .inp{width:100%;border:1.5px solid var(--Gl);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--S);background:#f8fafc;outline:none;box-sizing:border-box}
+    .info{font-size:12px;color:#64748b;background:#f8fafc;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.5}
   </style>
 </head>
 <body>
 <script src="../../scripts/nav-script.js"></script>
 <script src="../../scripts/stato-pagina.js"></script>
 <script src="../../scripts/auth-fetch.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="../../scripts/auth.js"></script>
 
 <div class="toolbar">
-  <span style="font-weight:800;color:#334155;font-size:14px">Inventario</span>
-  <select id="f-emporio">
+  <span style="font-weight:800;color:#334155;font-size:14px">📦 Inventari</span>
+  <select id="f-emporio" class="sel" onchange="carica()">
     <option value="">Tutti gli empori</option>
-    <option value="Casalmaggiore">Casalmaggiore</option>
-    <option value="Cremona">Cremona</option>
-    <option value="Viadana">Viadana</option>
-    <option value="Reggio Emilia">Reggio Emilia</option>
-    <option value="Mantova U.">Mantova U.</option>
-    <option value="Mantova D.">Mantova D.</option>
   </select>
   <div style="flex:1"></div>
-  <button id="btn-nuova"
-    style="background:#B5453A;color:#fff;border:none;border-radius:10px;padding:8px 16px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:6px;transition:background .15s"
-    onmouseover="this.style.background='#8c362d'" onmouseout="this.style.background='#B5453A'">
-    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M12 4v16m8-8H4"/>
-    </svg>
-    Nuova sessione
-  </button>
+  <button id="btn-nuovo" class="btn-red" style="display:none" onclick="apriNuovo()">＋ Nuovo inventario</button>
 </div>
 
-<main style="max-width:720px;margin:0 auto;padding:16px">
+<main style="max-width:760px;margin:0 auto;padding:16px">
+  <div id="ruolo-info" class="info" style="display:none"></div>
   <div id="lista" style="display:flex;flex-direction:column;gap:10px">
-    <div style="text-align:center;padding:40px;color:#94a3b8;font-size:14px">Caricamento...</div>
+    <div style="text-align:center;padding:40px;color:var(--G);font-size:14px">Caricamento…</div>
   </div>
 </main>
 
-<!-- Modal nuova sessione -->
-<div id="modal" style="position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.4)">
-  <div style="background:#fff;border-radius:20px;padding:24px;width:calc(100% - 32px);max-width:380px;box-shadow:0 8px 32px rgba(0,0,0,.15)">
-    <h2 style="font-size:16px;font-weight:800;color:#1e293b;margin-bottom:18px">Nuova sessione inventario</h2>
-    <div style="margin-bottom:12px">
-      <label style="display:block;font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px">Emporio</label>
-      <select id="m-emporio" style="width:100%;border:1.5px solid #e2e8f0;border-radius:10px;padding:10px 14px;font-size:14px;font-family:inherit;color:#1e293b;background:#f8fafc;outline:none">
-        <option value="">Seleziona emporio...</option>
-        <option value="Casalmaggiore">Casalmaggiore</option>
-        <option value="Cremona">Cremona</option>
-        <option value="Viadana">Viadana</option>
-        <option value="Reggio Emilia">Reggio Emilia</option>
-        <option value="Mantova U.">Mantova U.</option>
-        <option value="Mantova D.">Mantova D.</option>
-      </select>
-    </div>
-    <div style="margin-bottom:18px">
-      <label style="display:block;font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px">Note <span style="font-weight:400;text-transform:none;letter-spacing:0">(opzionale)</span></label>
-      <input type="text" id="m-note" placeholder="es. inventario novembre" autocomplete="off"
-        style="width:100%;border:1.5px solid #e2e8f0;border-radius:10px;padding:10px 14px;font-size:14px;font-family:inherit;color:#1e293b;background:#f8fafc;outline:none"
-        onkeydown="if(event.key==='Enter')creaSessione()">
-    </div>
+<div id="ov-nuovo" class="ov" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="box">
+    <h2 style="font-size:16px;font-weight:800;color:var(--S);margin:0 0 14px">Nuovo inventario</h2>
+    <div style="margin-bottom:12px"><label class="lbl">Emporio</label><select id="m-emporio" class="inp"></select></div>
+    <div style="margin-bottom:16px"><label class="lbl">Nome</label><input id="m-titolo" class="inp" placeholder="es. Inventario di fine anno" onkeydown="if(event.key==='Enter')creaInventario()"></div>
     <div style="display:flex;gap:10px">
-      <button onclick="chiudiModal()" style="flex:1;border:1.5px solid #e2e8f0;background:#fff;border-radius:10px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;color:#64748b;font-family:inherit">Annulla</button>
-      <button id="btn-crea" onclick="creaSessione()" style="flex:1;background:#B5453A;color:#fff;border:none;border-radius:10px;padding:11px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit">Crea</button>
+      <button onclick="document.getElementById('ov-nuovo').classList.remove('open')" style="flex:1;border:1.5px solid var(--Gl);background:#fff;border-radius:10px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;color:#64748b;font-family:inherit">Annulla</button>
+      <button id="btn-crea" onclick="creaInventario()" class="btn-red" style="flex:1;justify-content:center">Crea</button>
     </div>
   </div>
 </div>
 
+<script src="inventario-comune.js"></script>
 <script>
-const SUPA_URL = 'https://hsalynvxazxqtmsvjrzc.supabase.co';
-const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
-const db = supabase.createClient(SUPA_URL, SUPA_KEY);
-
-const user    = JSON.parse(localStorage.getItem('m361_user') || 'null');
-const em      = (user?.email || '').toLowerCase();
-const isEmilio = em === 'emilio.mazzolari@gmail.com' || em === 'e.mazzolari@meridiano361.it';
-
-/* ── Guard + setup filtro ─────────────────────────────── */
-(async function () {
-  if (!user) { location.replace('/login.html'); return; }
-  if (isEmilio) return;
-
-  const sel = document.getElementById('f-emporio');
-  const emp = user?.emporio || '';
-  Array.from(sel.options).forEach(o => { if (o.value === emp) sel.value = o.value; });
-  sel.disabled = true;
-
-  const mSel = document.getElementById('m-emporio');
-  if (mSel) { mSel.value = emp; mSel.disabled = true; }
-})();
-
-/* ── Helpers ───────────────────────────────────────────── */
-function fmtDate(iso) {
-  if (!iso) return '';
-  return new Date(iso).toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'numeric' });
-}
-
-/* ── Helpers fetch ─────────────────────────────────────── */
-function authToken() {
-  try {
-    const k = `sb-hsalynvxazxqtmsvjrzc-auth-token`;
-    const v = JSON.parse(localStorage.getItem(k) || '{}');
-    return v.access_token || SUPA_KEY;
-  } catch { return SUPA_KEY; }
-}
-
-function apiFetch(path, params) {
-  const url = new URL(`${SUPA_URL}/rest/v1/${path}`);
-  Object.entries(params || {}).forEach(([k, v]) => url.searchParams.set(k, v));
-  return fetch(url.toString(), {
-    headers: { apikey: SUPA_KEY, Authorization: `Bearer ${authToken()}`, Accept: 'application/json' }
-  });
-}
-
-/* ── Lista sessioni ───────────────────────────────────── */
-async function carica() {
-  const lista     = document.getElementById('lista');
-  const empFilter = document.getElementById('f-emporio').value;
-
-  try {
-    const params = { select: 'id,emporio,operatore,note,created_at', order: 'created_at.desc' };
-    if (!isEmilio && user?.emporio) params['emporio'] = `eq.${user.emporio}`;
-    else if (empFilter) params['emporio'] = `eq.${empFilter}`;
-
-    const res  = await apiFetch('inventario_sessioni', params);
-    const body = await res.json();
-
-    if (!res.ok) {
-      lista.innerHTML = `<div style="text-align:center;padding:32px;color:#ef4444;font-size:13px;font-weight:600">
-        HTTP ${res.status}: ${body?.message || JSON.stringify(body)}<br>
-        <small style="color:#94a3b8;font-weight:400">${body?.code || ''}</small></div>`;
-      return;
-    }
-
-    const data = Array.isArray(body) ? body : [];
-
-  if (!data.length) {
-    lista.innerHTML = `<div style="text-align:center;padding:48px 20px;color:#94a3b8;font-size:14px">
-      <div style="font-size:36px;margin-bottom:12px">📦</div>
-      Nessuna sessione inventario.<br>Premi "Nuova sessione" per iniziare.</div>`;
-    return;
+async function init() {
+  await INV.caricaUtente();
+  const f = document.getElementById('f-emporio');
+  const lista = INV.isAdmin ? INV.EMPORI : [INV.emporio].filter(Boolean);
+  f.innerHTML = (INV.isAdmin ? '<option value="">Tutti gli empori</option>' : '') + lista.map(e => `<option>${INV.esc(e)}</option>`).join('');
+  f.disabled = !INV.isAdmin;
+  const empGestibili = INV.EMPORI.filter(e => INV.puoGestire(e));
+  document.getElementById('m-emporio').innerHTML = empGestibili.map(e => `<option>${INV.esc(e)}</option>`).join('');
+  document.getElementById('btn-nuovo').style.display = empGestibili.length ? '' : 'none';
+  const info = document.getElementById('ruolo-info');
+  if (!INV.isAdmin) {
+    info.style.display = '';
+    info.innerHTML = INV.isResp
+      ? `Sei il <b>responsabile inventario</b> di ${INV.esc(INV.emporio)}: puoi creare, chiudere, riaprire ed eliminare gli inventari del tuo emporio.`
+      : `Puoi contare la merce negli inventari aperti di ${INV.esc(INV.emporio || 'tuo emporio')}. Gli inventari li apre e li chiude il responsabile inventario.`;
   }
-
-  const ids = data.map(s => s.id).join(',');
-  const cRes   = await apiFetch('inventario_righe', { select: 'sessione_id', [`sessione_id`]: `in.(${ids})` });
-  const counts = cRes.ok ? (await cRes.json()) : [];
-  const cm = {};
-  (counts || []).forEach(r => { cm[r.sessione_id] = (cm[r.sessione_id] || 0) + 1; });
-
-  lista.innerHTML = data.map(s => {
-    const n = cm[s.id] || 0;
-    return `
-    <div class="sess-card" onclick="apri(${s.id})">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
-        <div style="flex:1;min-width:0">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span style="font-weight:800;color:#1e293b;font-size:14px">${s.emporio}</span>
-            <span style="font-size:11px;font-weight:700;color:#94a3b8">${fmtDate(s.created_at)}</span>
-            ${s.operatore ? `<span style="font-size:11px;color:#94a3b8">· ${s.operatore}</span>` : ''}
-          </div>
-          ${s.note ? `<div style="font-size:12px;color:#64748b;margin-top:3px;font-style:italic">${s.note}</div>` : ''}
-          <div style="font-size:12px;color:#64748b;margin-top:4px;font-weight:700">${n} ${n===1?'prodotto':'prodotti'}</div>
-        </div>
-        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-          ${isEmilio ? `<button class="btn-del" onclick="elimina(${s.id},event)" title="Elimina">
-            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-            </svg>
-          </button>` : ''}
-          <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#cbd5e1">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-          </svg>
-        </div>
-      </div>
-    </div>`;
-  }).join('');
-  } catch(e) {
-    lista.innerHTML = `<div style="text-align:center;padding:32px;color:#ef4444;font-size:13px;font-weight:600">Errore: ${e.message}</div>`;
-  }
-}
-
-function apri(id) { location.href = `sessione.html?id=${id}`; }
-
-async function elimina(id, event) {
-  event.stopPropagation();
-  if (!confirm('Eliminare questa sessione e tutti i prodotti?\nOperazione non reversibile.')) return;
-  const hdrs = { apikey: SUPA_KEY, Authorization: `Bearer ${authToken()}` };
-  await fetch(`${SUPA_URL}/rest/v1/inventario_righe?sessione_id=eq.${id}`, { method:'DELETE', headers:hdrs });
-  const r = await fetch(`${SUPA_URL}/rest/v1/inventario_sessioni?id=eq.${id}`, { method:'DELETE', headers:hdrs });
-  if (!r.ok) { alert('Errore: ' + r.status); return; }
   carica();
 }
 
-/* ── Modal nuova sessione ─────────────────────────────── */
-document.getElementById('f-emporio').addEventListener('change', carica);
-
-document.getElementById('btn-nuova').addEventListener('click', () => {
-  document.getElementById('m-note').value = '';
-  document.getElementById('modal').style.display = 'flex';
-  setTimeout(() => document.getElementById('m-note').focus(), 80);
-});
-
-function chiudiModal() { document.getElementById('modal').style.display = 'none'; }
-document.getElementById('modal').addEventListener('click', e => {
-  if (e.target === document.getElementById('modal')) chiudiModal();
-});
-
-async function creaSessione() {
-  const emporio = document.getElementById('m-emporio').value;
-  const note    = document.getElementById('m-note').value.trim();
-  if (!emporio) { alert('Seleziona un emporio.'); return; }
-
-  const btn = document.getElementById('btn-crea');
-  btn.disabled = true; btn.textContent = 'Creazione...';
-
-  const res = await fetch(`${SUPA_URL}/rest/v1/inventario_sessioni`, {
-    method: 'POST',
-    headers: {
-      apikey: SUPA_KEY, Authorization: `Bearer ${authToken()}`,
-      'Content-Type': 'application/json', Prefer: 'return=representation',
-    },
-    body: JSON.stringify({ emporio, note: note || null, operatore: user?.nome || user?.email || null }),
-  });
-  const body = await res.json();
-
-  btn.disabled = false; btn.textContent = 'Crea';
-  if (!res.ok) { alert('Errore: ' + (body?.message || res.status)); return; }
-  const id = Array.isArray(body) ? body[0]?.id : body?.id;
-  if (!id) { alert('Errore: ID non ricevuto'); return; }
-  chiudiModal();
-  location.href = `sessione.html?id=${id}`;
+async function carica() {
+  const el = document.getElementById('lista');
+  const emp = document.getElementById('f-emporio').value;
+  let q = INV.db.from('inventario_sessioni').select('*').order('created_at', { ascending: false });
+  if (emp) q = q.eq('emporio', emp);
+  const { data, error } = await q;
+  if (error) { el.innerHTML = `<div class="info" style="color:#dc2626">Errore: ${INV.esc(error.message)}</div>`; return; }
+  if (!data.length) {
+    el.innerHTML = `<div style="text-align:center;padding:48px 20px;color:var(--G);font-size:14px"><div style="font-size:36px;margin-bottom:12px">📦</div>Nessun inventario.${document.getElementById('btn-nuovo').style.display === '' ? '<br>Premi "Nuovo inventario" per iniziare.' : ''}</div>`;
+    return;
+  }
+  const ids = data.map(s => s.id);
+  const [{ data: righe }, { data: zl }] = await Promise.all([
+    INV.db.from('inventario_righe').select('sessione_id,quantita,prodotto_id,codice_barre,codice_articolo,descrizione').in('sessione_id', ids),
+    INV.db.from('inventario_zone_lavoro').select('sessione_id,stato').in('sessione_id', ids),
+  ]);
+  el.innerHTML = data.map(s => {
+    const r = (righe || []).filter(x => x.sessione_id === s.id);
+    const prodotti = new Set(r.map(x => x.prodotto_id || x.codice_barre || x.codice_articolo || x.descrizione)).size;
+    const pezzi = r.reduce((a, x) => a + (parseFloat(x.quantita) || 0), 0);
+    const z = (zl || []).filter(x => x.sessione_id === s.id);
+    const zc = z.filter(x => x.stato === 'completata').length;
+    const aperto = s.stato !== 'chiuso';
+    return `<div class="card" onclick="location.href='sessione.html?id=${s.id}'">
+      <div style="display:flex;align-items:flex-start;gap:10px">
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span style="font-weight:800;color:var(--S);font-size:15px">${INV.esc(s.titolo || s.note || 'Inventario')}</span>
+            <span class="badge ${aperto ? 'b-aperto' : 'b-chiuso'}">${aperto ? 'Aperto' : 'Chiuso'}</span>
+          </div>
+          <div class="meta">${INV.esc(s.emporio)} · iniziato il ${INV.data(s.created_at)}${!aperto && s.chiuso_at ? ' · chiuso il ' + INV.data(s.chiuso_at) : ''}${s.creato_da || s.operatore ? ' · ' + INV.esc(s.creato_da || s.operatore) : ''}</div>
+          <span class="stat">📦 ${prodotti} prodotti</span><span class="stat">🔢 ${INV.num(pezzi)} pezzi</span><span class="stat">🗺️ ${zc}/${z.length} zone completate</span>
+        </div>
+        ${INV.puoGestire(s.emporio) ? `<button class="btn-del" title="Elimina inventario" onclick="event.stopPropagation();elimina(${s.id},'${INV.esc(s.titolo || 'Inventario').replace(/'/g, "\\'")}')">🗑</button>` : ''}
+      </div>
+    </div>`;
+  }).join('');
 }
 
-/* ── Avvia ────────────────────────────────────────────── */
-carica();
+function apriNuovo() {
+  const oggi = new Date();
+  document.getElementById('m-titolo').value = `Inventario ${oggi.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}`;
+  document.getElementById('ov-nuovo').classList.add('open');
+  setTimeout(() => document.getElementById('m-titolo').select(), 50);
+}
+async function creaInventario() {
+  const emporio = document.getElementById('m-emporio').value;
+  const titolo = document.getElementById('m-titolo').value.trim() || 'Inventario';
+  if (!emporio || !INV.puoGestire(emporio)) return;
+  const btn = document.getElementById('btn-crea'); btn.disabled = true;
+  const { data, error } = await INV.db.from('inventario_sessioni')
+    .insert({ emporio, titolo, stato: 'aperto', creato_da: INV.nome, operatore: INV.nome }).select('id').single();
+  btn.disabled = false;
+  if (error) { alert('Errore: ' + error.message); return; }
+  location.href = 'sessione.html?id=' + data.id;
+}
+async function elimina(id, titolo) {
+  if (!confirm(`Eliminare "${titolo}" con tutti i suoi conteggi?\n\nL'operazione non si può annullare.`)) return;
+  const { error: e1 } = await INV.db.from('inventario_righe').delete().eq('sessione_id', id);
+  const { error } = await INV.db.from('inventario_sessioni').delete().eq('id', id);
+  if (error || e1) { alert('Errore: ' + (error || e1).message); return; }
+  carica();
+}
+init();
 </script>
 </body>
 </html>
