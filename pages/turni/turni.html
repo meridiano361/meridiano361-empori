@@ -592,6 +592,9 @@ tr.riga-giorno.festivo .giorno-numero { color: #B5453A; }
 .oggi-turno-box .ot-col.pom .ot-av { background: #c2410c; }
 .oggi-turno-box .ot-col.sera .ot-av { background: #4338ca; }
 .oggi-turno-box .ot-col.ass .ot-av { background: #94a3b8; }
+.oggi-turno-box .ot-av.ot-av-foto { background: #e2e8f0 !important; overflow: hidden; padding: 0; }
+.oggi-turno-box .ot-av.ot-av-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.oggi-turno-box .ot-col.ass .ot-av-foto img { filter: grayscale(1); opacity: .7; }
 .oggi-turno-box .ot-vuoto { font-size: 12px; color: #94a3b8; font-style: italic; }
 @media (max-width: 700px) { .oggi-turno-box { flex-direction: column; } .oggi-turno-box .ot-cols { flex-wrap: wrap; } .oggi-turno-box .ot-col { flex: 1 1 45%; } }
 .turni-cal-header {
@@ -3116,7 +3119,22 @@ function renderYear() {
 
 // ── MASTER RENDER ──────────────────────────────────────────────────────────
 // Riquadro "In turno oggi" nell'intestazione (sempre riferito a oggi, qualunque mese si stia guardando)
+// Foto profilo degli operatori (nome → foto_url), caricate una volta per il riquadro "In turno oggi"
+let _fotoOperatori = null, _fotoOperatoriLoading = false;
+async function _caricaFotoOperatori() {
+  if (_fotoOperatori || _fotoOperatoriLoading) return;
+  _fotoOperatoriLoading = true;
+  try {
+    const { data } = await db.from('operatori').select('nome,foto_url').not('foto_url', 'is', null);
+    _fotoOperatori = {};
+    (data || []).forEach(o => { if (o.nome && o.foto_url) _fotoOperatori[o.nome.trim().toLowerCase()] = o.foto_url; });
+  } catch (e) { _fotoOperatori = {}; }
+  _fotoOperatoriLoading = false;
+  try { renderOggiBox(); } catch (_) {}
+}
+
 function renderOggiBox() {
+  if (!_fotoOperatori) _caricaFotoOperatori();
   const box = document.getElementById('oggi-turno-box');
   if (!box || !currentEmporio) return;
   const t = new Date(), a = t.getFullYear(), m = t.getMonth() + 1, g = t.getDate();
@@ -3126,7 +3144,13 @@ function renderOggiBox() {
   if (!haDati) return;   // altro mese visualizzato e dati di oggi non caricati: lascia il riquadro com'era
   const esc = x => String(x||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const ini = n => String(n||'?').trim().split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase();
-  const persona = n => `<div class="ot-p" title="${esc(n)}"><span class="ot-av">${esc(ini(n))}</span>${esc(n)}</div>`;
+  const foto = n => (_fotoOperatori || {})[String(n||'').trim().toLowerCase()];
+  const persona = n => {
+    const f = foto(n);
+    const av = f ? `<span class="ot-av ot-av-foto"><img src="${esc(f)}" alt="" loading="lazy" onerror="this.parentNode.classList.remove('ot-av-foto');this.parentNode.textContent='${esc(ini(n))}'"></span>`
+                 : `<span class="ot-av">${esc(ini(n))}</span>`;
+    return `<div class="ot-p" title="${esc(n)}">${av}${esc(n)}</div>`;
+  };
   const col = (cls, ico, lbl, body) => `<div class="ot-col ${cls}"><div class="ot-col-h"><span class="ot-ico">${ico}</span>${lbl}</div><div class="ot-names">${body}</div></div>`;
   const cols = fasce.map(([f, lbl, ico, cls]) => {
     const tr = turniData[`${base}|${f}`];
