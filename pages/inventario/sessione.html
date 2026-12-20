@@ -708,10 +708,16 @@ async function cambiaStato(stato) {
 async function avviaCamera() {
   if (!controllaZona()) return;
   document.getElementById('cam-ov').classList.add('open');
-  if (!scanner) scanner = new Html5Qrcode('cam-preview');
-  const w = Math.min(window.innerWidth * 0.75, 300);
+  if (!scanner) {
+    const F = window.Html5QrcodeSupportedFormats;
+    const cfg = { experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false };
+    if (F) cfg.formatsToSupport = [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE].filter(x => x !== undefined);
+    scanner = new Html5Qrcode('cam-preview', cfg);
+  }
+  // riquadro di lettura largo: quasi tutta la larghezza dello schermo
+  const qrbox = (vw, vh) => { const w = Math.floor(Math.min(vw * 0.92, 520)); return { width: w, height: Math.floor(Math.min(vh * 0.5, w * 0.6)) }; };
   try {
-    await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: Math.floor(w), height: Math.floor(w * 0.45) } }, async t => {
+    await scanner.start({ facingMode: 'environment' }, { fps: 15, qrbox }, async t => {
       await chiudiCamera(); document.getElementById('q').value = t;
       const p = trovaEsatto(t); if (p) scegliProdotto(p.id); else { cerca(); prodottoNuovo(); }
     }, () => {});
