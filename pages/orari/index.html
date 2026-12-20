@@ -70,12 +70,26 @@
     #cartello .loghi{display:flex;align-items:center;justify-content:center;gap:14mm;height:32mm}
     #cartello .loghi img{max-height:100%;max-width:120mm;object-fit:contain}
     #print-area{display:none}
+    .fmt-ov{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;z-index:9999}
+    .fmt-ov.open{display:flex}
+    .fmt-box{background:#fff;border-radius:16px;padding:18px;width:min(520px,92vw);box-shadow:0 20px 50px rgba(0,0,0,.2)}
+    .fmt-box h3{margin:0 0 4px;font-size:16px;color:#1e293b}
+    .fmt-box p{margin:0 0 14px;font-size:12px;color:#64748b}
+    .fmt-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    .fmt-btn{border:1.5px solid #e2e8f0;border-radius:12px;background:#fff;cursor:pointer;padding:10px 8px;font-family:inherit;text-align:center}
+    .fmt-btn:hover{border-color:#B45050;background:#fff7f7}
+    .fmt-sheet{width:64px;height:46px;margin:0 auto 8px;border:1.5px solid #94a3b8;border-radius:3px;position:relative;background:#fff}
+    .fmt-sheet.port{width:40px;height:56px}
+    .fmt-sheet i{position:absolute;left:0;top:0;background:#B45050;border-radius:2px}
+    .fmt-btn b{display:block;font-size:13px;color:#1e293b}
+    .fmt-btn span{font-size:11px;color:#64748b}
     @media print{
       @page{size:A4 landscape;margin:0}
       html,body{margin:0!important;padding:0!important;background:#fff!important}
       body > *:not(#print-area){display:none!important}
       #print-area{display:block!important}
-      #print-area #cartello{page-break-inside:avoid;break-inside:avoid;height:209mm}
+      #print-area{overflow:hidden}
+      #print-area #cartello{page-break-inside:avoid;break-inside:avoid;height:209mm;transform-origin:top left}
     }
   </style>
 </head>
@@ -142,6 +156,19 @@
     </div>
   </div>
 </div>
+
+<div class="fmt-ov" id="fmt-ov" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="fmt-box">
+    <h3>Come vuoi stampare?</h3>
+    <p>Il foglio è sempre un A4: scegli quanto deve essere grande il cartello.</p>
+    <div class="fmt-grid">
+      <button class="fmt-btn" onclick="stampaFormato('A4')"><div class="fmt-sheet"><i style="width:100%;height:100%"></i></div><b>A4</b><span>pagina intera</span></button>
+      <button class="fmt-btn" onclick="stampaFormato('A5')"><div class="fmt-sheet port"><i style="width:100%;height:50%"></i></div><b>A5</b><span>metà pagina</span></button>
+      <button class="fmt-btn" onclick="stampaFormato('A6')"><div class="fmt-sheet"><i style="width:50%;height:50%"></i></div><b>A6</b><span>un quarto di pagina</span></button>
+    </div>
+  </div>
+</div>
+<style id="print-fmt"></style>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -303,7 +330,24 @@ async function salva() {
   if (error) { msg.style.color = '#dc2626'; msg.textContent = 'Errore: ' + error.message; return; }
   msg.style.color = '#16a34a'; msg.textContent = '✓ Salvato: lo ritrovi così la prossima volta';
 }
-async function stampa() {
+function stampa() { document.getElementById('fmt-ov').classList.add('open'); }
+// A4 = foglio A4 orizzontale intero; A5 = metà superiore di un A4 verticale; A6 = quarto in alto a sinistra di un A4 orizzontale
+const FORMATI = {
+  A4: { page: 'A4 landscape', scala: 1 },
+  A5: { page: 'A4 portrait',  scala: 210 / 297 },
+  A6: { page: 'A4 landscape', scala: 0.5 },
+};
+let _formato = 'A4';
+async function stampaFormato(f) {
+  _formato = f;
+  document.getElementById('fmt-ov').classList.remove('open');
+  const F = FORMATI[f];
+  document.getElementById('print-fmt').textContent =
+    `@media print{@page{size:${F.page};margin:0}#print-area #cartello{transform:scale(${F.scala})}` +
+    (F.scala < 1 ? `#print-area{width:${(297*F.scala).toFixed(1)}mm;height:${(210*F.scala).toFixed(1)}mm;outline:0.2mm dashed #bbb}` : '') + `}`;
+  await stampaVera();
+}
+async function stampaVera() {
   await salva();
   // aspetta il caricamento delle immagini prima di stampare
   await Promise.all([...document.querySelectorAll('#cartello img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
