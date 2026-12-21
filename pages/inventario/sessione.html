@@ -80,6 +80,9 @@
     .ic{background:none;border:none;cursor:pointer;color:var(--G);font-size:14px;padding:6px;border-radius:8px}
     .ic:hover{color:var(--R);background:var(--Rl)}
     .z-azioni{display:flex;gap:2px;margin-left:6px;flex-shrink:0;align-items:center}
+    .am{display:inline-block;margin-top:5px;font-size:12px;border-radius:8px;padding:3px 8px;border:1px solid}
+    .am-ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
+    .am-diff{background:#fff7ed;color:#9a3412;border-color:#fed7aa}
     .zchip{display:inline-block;font-size:10px;font-weight:700;background:#f1f5f9;color:#475569;border-radius:6px;padding:1px 6px;margin:2px 3px 0 0}
     /* overlay */
     .ov{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
@@ -334,8 +337,44 @@ async function ricarica() {
   ]);
   if (r1.data) inv = r1.data;
   if (!r2.error || r2.data) righe = r2.data || []; zone = r3.data || []; lavori = r4.data || [];
+  await caricaAmshop();
   if (zonaId && !zonaById(zonaId)) zonaId = null;
   renderTutto();
+}
+
+/* ── Giacenze Amshop (solo responsabile inventario / admin, se il file è stato importato) ── */
+let amshop = null, amshopAt = null;
+const UP = s => String(s || '').trim().toUpperCase();
+async function caricaAmshop() {
+  if (!inv || !inv.amshop_import_at || !gestore()) { amshop = null; amshopAt = null; return; }
+  if (amshop && amshopAt === inv.amshop_import_at) return;
+  const { data, error } = await INV.tutte(() => db.from('inventario_amshop').select('codice,barcode,giacenza').eq('sessione_id', ID).order('id'));
+  if (error && !data) return;
+  const byCod = new Map(), byBc = new Map();
+  (data || []).forEach(a => {
+    const g = parseFloat(a.giacenza) || 0;
+    if (a.codice) byCod.set(UP(a.codice), (byCod.get(UP(a.codice)) || 0) + g);
+    if (a.barcode && !byBc.has(UP(a.barcode))) byBc.set(UP(a.barcode), g);
+  });
+  amshop = { byCod, byBc }; amshopAt = inv.amshop_import_at;
+}
+// giacenza Amshop per codice/barcode (0 = non presente in Amshop); null se il file non è caricato
+function amshopQta(cod, bc) {
+  if (!amshop) return null;
+  const c = UP(cod), b = UP(bc);
+  for (const [m, k] of [[amshop.byCod, c], [amshop.byCod, b], [amshop.byBc, b], [amshop.byBc, c]]) if (k && m.has(k)) return m.get(k);
+  return 0;
+}
+// totale contato in tutte le zone per lo stesso prodotto
+function totContato(prodId, cod, bc) {
+  return righe.filter(r => prodId ? r.prodotto_id === prodId : (UP(r.codice_articolo) === UP(cod) && UP(r.codice_barre) === UP(bc)))
+    .reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
+}
+function amshopBadge(qAm, tot) {
+  if (qAm == null) return '';
+  const d = tot - qAm;
+  const cls = d === 0 ? 'am-ok' : 'am-diff';
+  return `<span class="am ${cls}" title="Giacenza in Amshop confrontata con il totale contato in tutte le zone">Amshop <b>${INV.num(qAm)}</b> · contati ${INV.num(tot)}${d ? ` <b>(${d > 0 ? '+' : ''}${INV.num(d)})</b>` : ' ✓'}</span>`;
 }
 
 /* ── Rendering ── */
@@ -385,6 +424,7 @@ function renderLista(flashId) {
           <div class="it-desc">${esc(nomeRiga(r))}${!r.prodotto_id ? '<span class="nuovo">NON IN APP</span>' : ''}</div>
           <div class="it-meta">${esc([r.codice_articolo, r.codice_barre].filter(Boolean).join(' · '))}${!zonaId && r.zona_id ? ' · ' + esc((zonaById(r.zona_id) || {}).nome || '') : ''}</div>
           <div class="it-meta">👤 ${esc(r.operatore || '—')} · ${INV.dataOra(r.created_at)}</div>
+          ${amshopBadge(amshopQta(r.codice_articolo, r.codice_barre), totContato(r.prodotto_id, r.codice_articolo, r.codice_barre))}
         </div>
         <div class="it-qty${puoModificare(r) ? ' it-qty-tap' : ''}"${puoModificare(r) ? ` onclick="apriEdit(${r.id})" title="Tocca per cambiare la quantità"` : ''}>${INV.num(r.quantita)}</div>
         ${puoModificare(r) ? `<button class="ic" onclick="apriEdit(${r.id})" title="Modifica">✏️</button>` : ''}
@@ -405,6 +445,7 @@ function renderLista(flashId) {
         <div class="it-desc">${esc(m.nome)}${m.nuovo ? '<span class="nuovo">NON IN APP</span>' : ''}</div>
         <div class="it-meta">${esc([m.cod, m.bc].filter(Boolean).join(' · '))}</div>
         <div>${Object.entries(m.zone).map(([z, q]) => `<span class="zchip">${esc(z)}: ${INV.num(q)}</span>`).join('')}</div>
+        ${amshopBadge(amshopQta(m.cod, m.bc), m.tot)}
       </div>
       <div class="it-qty">${INV.num(m.tot)}</div>
     </div>`).join('');
@@ -558,7 +599,8 @@ function scegliProdotto(id) {
   document.getElementById('res').classList.remove('open');
   document.getElementById('p-title').textContent = p.descrizione;
   const giaQui = righe.filter(r => r.prodotto_id === p.id && r.zona_id === zonaId).reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
-  document.getElementById('p-meta').textContent = [p.codice, p.barcode].filter(Boolean).join(' · ') + (giaQui ? ` · già contati qui: ${INV.num(giaQui)}` : '');
+  document.getElementById('p-meta').innerHTML = esc([p.codice, p.barcode].filter(Boolean).join(' · ') + (giaQui ? ` · già contati qui: ${INV.num(giaQui)}` : ''))
+    + (amshop ? '<br>' + amshopBadge(amshopQta(p.codice, p.barcode), totContato(p.id)) : '');
   document.getElementById('p-nuovo').style.display = 'none';
   apriPanel();
 }
