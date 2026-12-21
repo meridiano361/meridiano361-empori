@@ -145,7 +145,7 @@
   <div class="sheet">
     <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">Come esportare le giacenze da Amshop</b><button class="btn-s" onclick="document.getElementById('ov-help').classList.remove('open')">✕</button></div>
     <ol class="steps">
-      <li>Esporta dal computer dell'<b>emporio</b> il <b>listino</b> con la colonna <b>giacenza</b>, solo gli articoli con giacenza (file .txt).</li>
+      <li>Esporta dal computer dell'<b>emporio</b> il <b>listino</b> con la colonna <b>giacenza</b>, solo gli articoli con giacenza (file .txt): Amshop → <b>Cerca articoli</b> → spunta solo <b>giacenze in questo pdv</b> (togli <b>non eliminati</b>) → <b>Avvia ricerca</b> → <b>Stampa listino</b> → <b>Esporta su file di testo</b>.</li>
       <li>Fallo <b>a fine conteggio, a negozio chiuso</b>: le vendite fatte dopo l'esportazione falserebbero il confronto.</li>
       <li>Qui premi <b>Importa file giacenze Amshop</b> e scegli il file.</li>
     </ol>
@@ -302,23 +302,24 @@ function filtrate(q) {
   return voci.filter(v => (vista === 'tutti' || v.cat === vista) &&
     (!q || (v.descrizione || '').toLowerCase().includes(q) || (v.codice || '').toLowerCase().includes(q) || (v.barcode || '').toLowerCase().includes(q)));
 }
+const euro = n => (n == null || n === '' || isNaN(n)) ? '' : '€ ' + Number(n).toFixed(2).replace('.', ',');
 function rigaHtml(v) {
   const i = voci.indexOf(v);
   const tags = (!v.inAmshop ? '<span class="tag tag-n">non in Amshop</span>' : '') + (v.nonInApp ? '<span class="tag tag-n">non in app</span>' : '') + (v.zero ? '<span class="tag tag-z">0 confermato</span>' : '');
   const d = v.diff ? `<span class="diff ${v.diff > 0 ? 'd-piu' : 'd-meno'}">${v.diff > 0 ? '+' : ''}${INV.num(v.diff)}</span>` : '';
   let qty, azione = '';
   if (v.cat === 'ver') {
-    qty = `<span class="a">Amshop: <b>${INV.num(v.giacenza)}</b></span><span class="c">· contati: nessuno</span>`;
+    qty = `<span class="a">Amshop: <b>${INV.num(v.giacenza)}</b> | Inventario:</span><span class="c">nessuno</span>`;
     azione = `<button class="btn-zero" onclick="setZero(${i},true)">Confermo 0<br><span style="font-weight:600">non c'è</span></button>`;
   } else {
-    qty = `<span class="a">Amshop ${INV.num(v.giacenza)} →</span><span class="big">${INV.num(v.finale)}</span>${d}`;
+    qty = `<span class="a">Amshop: ${INV.num(v.giacenza)} | Inventario:</span><span class="big">${INV.num(v.finale)}</span>${d}`;
     if (v.cat === 'ins') azione = `<button class="chk${v.inserito ? ' on' : ''}" onclick="setInserito(${i},${!v.inserito})"><div class="box2">${v.inserito ? '✓' : ''}</div><span>${v.inserito ? 'Inserito' : 'Fatto in Amshop'}</span></button>`;
     if (v.zero && !v.inserito) azione = `<div style="display:flex;flex-direction:column;gap:6px;align-items:center">${azione}<button class="btn-undo" style="width:auto;padding:5px 8px;font-size:11px" onclick="setZero(${i},false)">↺ annulla 0</button></div>`;
   }
   return `<div class="row${v.cat === 'ins' && v.inserito ? ' fatto' : ''}">
     <div style="flex:1;min-width:0">
       <div class="desc">${esc(v.descrizione || '(senza descrizione)')}${tags}</div>
-      <div class="cod"><b>${esc(v.codice || '—')}</b>${v.barcode && U(v.barcode) !== U(v.codice) ? ' · ' + esc(v.barcode) : ''}</div>
+      <div class="cod"><b>${esc(v.codice || '—')}</b>${v.barcode && U(v.barcode) !== U(v.codice) ? ' · ' + esc(v.barcode) : ''}${euro(v.prezzo) ? ' · ' + euro(v.prezzo) : ''}</div>
       <div class="q">${qty}</div>
     </div>${azione}</div>`;
 }
@@ -436,14 +437,14 @@ function stampa() {
   const titolo = { ins: 'Da inserire in Amshop', ver: 'Da verificare', ok: 'Uguali', tutti: 'Tutti gli articoli' }[vista];
   document.getElementById('print-area').innerHTML = `<h2 style="font-size:16px;margin:0 0 4px">${esc(titolo)} — ${esc(inv.titolo || 'Inventario')} · ${esc(inv.emporio)}</h2>
     <div style="font-size:11px;margin-bottom:8px">Stampato il ${INV.data(new Date().toISOString())} · ${lista.length} righe</div>
-    <table><thead><tr><th>✓</th><th>Codice</th><th>Barcode</th><th>Descrizione</th><th>Amshop</th><th>Contato</th><th>Diff.</th></tr></thead><tbody>
-    ${lista.map(v => `<tr><td>${v.inserito ? '✓' : '☐'}</td><td>${esc(v.codice)}</td><td>${esc(v.barcode)}</td><td>${esc(v.descrizione)}</td><td>${INV.num(v.giacenza)}</td><td><b>${v.cat === 'ver' ? '?' : INV.num(v.finale)}</b></td><td>${v.cat === 'ver' ? '' : (v.diff > 0 ? '+' : '') + INV.num(v.diff)}</td></tr>`).join('')}
+    <table><thead><tr><th>✓</th><th>Codice</th><th>Barcode</th><th>Descrizione</th><th>Prezzo</th><th>Amshop</th><th>Inventario</th><th>Diff.</th></tr></thead><tbody>
+    ${lista.map(v => `<tr><td>${v.inserito ? '✓' : '☐'}</td><td>${esc(v.codice)}</td><td>${esc(v.barcode)}</td><td>${esc(v.descrizione)}</td><td>${euro(v.prezzo)}</td><td>${INV.num(v.giacenza)}</td><td><b>${v.cat === 'ver' ? '?' : INV.num(v.finale)}</b></td><td>${v.cat === 'ver' ? '' : (v.diff > 0 ? '+' : '') + INV.num(v.diff)}</td></tr>`).join('')}
     </tbody></table>`;
   window.print();
 }
 function esporta() {
   if (typeof XLSX === 'undefined') { alert('Riprova tra un attimo.'); return; }
-  const riga = v => ({ 'Codice': v.codice, 'Barcode': v.barcode, 'Descrizione': v.descrizione, 'Giacenza Amshop': v.giacenza, 'Contato': v.cat === 'ver' ? '' : v.finale, 'Differenza': v.cat === 'ver' ? '' : v.diff, 'Note': [v.zero ? '0 confermato' : '', !v.inAmshop ? 'non in Amshop' : '', v.nonInApp ? 'non in app' : ''].filter(Boolean).join(', '), 'Inserito in Amshop': v.inserito ? 'sì' : '' });
+  const riga = v => ({ 'Codice': v.codice, 'Barcode': v.barcode, 'Descrizione': v.descrizione, 'Prezzo': v.prezzo ?? '', 'Giacenza Amshop': v.giacenza, 'Inventario': v.cat === 'ver' ? '' : v.finale, 'Differenza': v.cat === 'ver' ? '' : v.diff, 'Note': [v.zero ? '0 confermato' : '', !v.inAmshop ? 'non in Amshop' : '', v.nonInApp ? 'non in app' : ''].filter(Boolean).join(', '), 'Inserito in Amshop': v.inserito ? 'sì' : '' });
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(voci.filter(v => v.cat === 'ins').map(riga)), 'Da inserire in Amshop');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(voci.filter(v => v.cat === 'ver').map(riga)), 'Da verificare');
