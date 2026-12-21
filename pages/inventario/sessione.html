@@ -80,6 +80,31 @@
     .ic{background:none;border:none;cursor:pointer;color:var(--G);font-size:14px;padding:6px;border-radius:8px}
     .ic:hover{color:var(--R);background:var(--Rl)}
     .z-azioni{display:flex;gap:2px;margin-left:6px;flex-shrink:0;align-items:center}
+    .col-sx,.col-dx{min-width:0}
+    .it-main{flex:1;min-width:0}
+    .exp-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+    .exp-lbl{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--G)}
+    .exp-sel{border:1px solid var(--Gl);border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;background:#fff;max-width:220px}
+    #print-area{display:none}
+    @media print{
+      body>*:not(#print-area){display:none!important}
+      #print-area{display:block!important;font-family:Arial,sans-serif;color:#000}
+      #print-area table{width:100%;border-collapse:collapse;font-size:11px}
+      #print-area th,#print-area td{border:1px solid #999;padding:4px 6px;text-align:left}
+      #print-area td.n{text-align:right;font-weight:700}
+    }
+    /* Computer: due colonne (conteggio a sinistra, elenco a destra) e righe compatte su tutta la larghezza */
+    @media (min-width:1100px){
+      .wrap{max-width:none;display:grid;grid-template-columns:minmax(380px,440px) 1fr;gap:18px;align-items:start;padding:14px 22px}
+      .col-sx{position:sticky;top:12px}
+      #lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr));gap:6px 10px;align-content:start}
+      #lista .it-main{display:flex;align-items:center;gap:10px}
+      #lista .it-txt{flex:1;min-width:0}
+      #lista .am,#lista span.am-op{flex-shrink:0;white-space:nowrap}
+      #lista>.muted{grid-column:1/-1}
+      #lista .it{margin-bottom:0;padding:7px 12px}
+      #lista .am,#lista .am-op{margin-top:3px}
+    }
     .am{display:inline-block;margin-top:5px;font-size:12px;border-radius:8px;padding:3px 8px;border:1px solid}
     .am-ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
     .am-diff{background:#fff7ed;color:#9a3412;border-color:#fed7aa}
@@ -199,6 +224,7 @@
 </div>
 
 <div class="wrap">
+ <div class="col-sx">
   <div id="err" class="err"></div>
   <div id="closed-bar" class="closed-bar" style="display:none">🔒 <span style="flex:1">Inventario <b>chiuso</b>: i conteggi sono in sola lettura.</span></div>
 
@@ -245,14 +271,25 @@
     </div>
   </div>
 
+ </div>
+ <div class="col-dx">
   <!-- Liste -->
   <div class="tabs">
     <button class="tab on" id="t-zona" onclick="setVista('zona')">Questa zona</button>
     <button class="tab" id="t-prod" onclick="setVista('prod')"><span class="lg">Totale per prodotto</span><span class="sm">Per prodotto</span></button>
     <button class="tab" id="t-zone" onclick="setVista('zone')"><span class="lg">Avanzamento zone</span><span class="sm">Tutte le zone</span></button>
   </div>
+  <div class="exp-bar" id="exp-bar">
+    <span class="exp-lbl">Esporta</span>
+    <select id="exp-zona" class="exp-sel" title="Zona da esportare"></select>
+    <button class="btn-s" onclick="esportaZona('pdf')" title="Apre la stampa: scegli 'Salva come PDF'">🖨 PDF / Stampa</button>
+    <button class="btn-s" onclick="esportaZona('xls')">⬇ Excel</button>
+    <button class="btn-s" onclick="esportaZona('txt')">⬇ TXT</button>
+  </div>
   <div id="lista"></div>
+ </div>
 </div>
+<div id="print-area"></div>
 
 <!-- Prodotto già contato: aggiungere o sostituire? -->
 <div id="ov-dup" class="ov">
@@ -420,6 +457,7 @@ function chiaveProdotto(r) { return r.prodotto_id ? 'p' + r.prodotto_id : 'n' + 
 function setVista(v) { vista = v; ['zona','prod','zone'].forEach(k => document.getElementById('t-' + k).classList.toggle('on', k === v)); renderLista(); }
 
 function renderLista(flashId) {
+  aggiornaExpZone();
   const el = document.getElementById('lista');
   const puoModificare = r => aperto() && (gestore() || r.operatore === INV.nome);
   if (vista === 'zona') {
@@ -427,10 +465,9 @@ function renderLista(flashId) {
     const tot = rr.reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
     el.innerHTML = `<div class="muted" style="margin:0 2px 8px">${zonaId ? 'In questa zona' : 'Tutti i conteggi'}: ${rr.length} registrazioni · ${INV.num(tot)} pezzi</div>` +
       (rr.length ? rr.map(r => `<div class="it${r.id === flashId ? ' flash' : ''}">
-        <div style="flex:1;min-width:0">
+        <div class="it-main"><div class="it-txt">
           <div class="it-desc">${esc(nomeRiga(r))}${!r.prodotto_id ? '<span class="nuovo">NON IN APP</span>' : ''}</div>
-          <div class="it-meta">${esc([r.codice_articolo, r.codice_barre].filter(Boolean).join(' · '))}${!zonaId && r.zona_id ? ' · ' + esc((zonaById(r.zona_id) || {}).nome || '') : ''}</div>
-          <div class="it-meta">👤 ${esc(r.operatore || '—')} · ${INV.dataOra(r.created_at)}</div>
+          <div class="it-meta">${esc([r.codice_articolo, r.codice_barre].filter(Boolean).join(' · '))}${!zonaId && r.zona_id ? ' · ' + esc((zonaById(r.zona_id) || {}).nome || '') : ''}<span class="it-chi"> · ${esc(r.operatore || '—')} · ${INV.dataOra(r.created_at)}</span></div></div>
           ${amshopBadge(amshopQta(r.codice_articolo, r.codice_barre), totContato(r.prodotto_id, r.codice_articolo, r.codice_barre))}
         </div>
         <div class="it-qty${puoModificare(r) ? ' it-qty-tap' : ''}"${puoModificare(r) ? ` onclick="apriEdit(${r.id})" title="Tocca per cambiare la quantità"` : ''}>${INV.num(r.quantita)}</div>
@@ -448,10 +485,10 @@ function renderLista(flashId) {
     });
     const arr = [...map.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
     el.innerHTML = `<div class="muted" style="margin:0 2px 8px">${arr.length} prodotti contati</div>` + arr.map(m => `<div class="it">
-      <div style="flex:1;min-width:0">
+      <div class="it-main"><div class="it-txt">
         <div class="it-desc">${esc(m.nome)}${m.nuovo ? '<span class="nuovo">NON IN APP</span>' : ''}</div>
         <div class="it-meta">${esc([m.cod, m.bc].filter(Boolean).join(' · '))}</div>
-        <div>${Object.entries(m.zone).map(([z, q]) => `<span class="zchip">${esc(z)}: ${INV.num(q)}</span>`).join('')}</div>
+        <div>${Object.entries(m.zone).map(([z, q]) => `<span class="zchip">${esc(z)}: ${INV.num(q)}</span>`).join('')}</div></div>
         ${amshopBadge(amshopQta(m.cod, m.bc), m.tot)}
       </div>
       <div class="it-qty">${INV.num(m.tot)}</div>
@@ -516,7 +553,7 @@ async function creaZona(nome) {
   scegliZona(data.id);
 }
 function scegliZona(id) {
-  zonaId = id; try { localStorage.setItem('inv_zona_' + ID, id); } catch (_) {}
+  zonaId = id; expScelta = null; try { localStorage.setItem('inv_zona_' + ID, id); } catch (_) {}
   chiudiZone(); setVista('zona'); renderTutto();
   setTimeout(() => document.getElementById('q')?.focus(), 80);
 }
@@ -806,6 +843,51 @@ function exportXLS() {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...tot.values()]), 'Totali per prodotto');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dettaglio), 'Conteggi per zona');
   XLSX.writeFile(wb, `inventario_${(inv.emporio || '').replace(/\W+/g, '_')}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+/* ── Esportazione di una singola zona (o di tutte) in PDF/stampa, Excel, TXT ── */
+let expScelta = null;   // null = segue la zona corrente
+function aggiornaExpZone() {
+  const sel = document.getElementById('exp-zona'); if (!sel) return;
+  const v = expScelta != null ? expScelta : (zonaId ? String(zonaId) : 'tutte');
+  sel.innerHTML = `<option value="tutte">Tutte le zone</option>` + zone.map(z => `<option value="${z.id}">${esc(z.nome)}</option>`).join('');
+  sel.value = [...sel.options].some(o => o.value === v) ? v : 'tutte';
+  sel.onchange = () => { expScelta = sel.value; };
+}
+function righeExport() {
+  const v = document.getElementById('exp-zona').value;
+  const nomeZ = v === 'tutte' ? 'Tutte le zone' : ((zonaById(parseInt(v)) || {}).nome || 'Zona');
+  const rr = righe.filter(r => v === 'tutte' || r.zona_id === parseInt(v)).slice().sort((a, b) =>
+    ((zonaById(a.zona_id) || {}).nome || '').localeCompare((zonaById(b.zona_id) || {}).nome || '', 'it') || nomeRiga(a).localeCompare(nomeRiga(b), 'it'));
+  return { nomeZ, rr };
+}
+function dataIt(d = new Date()) { return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`; }
+function esportaZona(fmt) {
+  const { nomeZ, rr } = righeExport();
+  if (!rr.length) { alert(`Nessun conteggio in "${nomeZ}".`); return; }
+  const tot = rr.reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
+  const file = `inventario_${(inv.emporio || '').replace(/\W+/g, '_')}_${nomeZ.replace(/\W+/g, '_')}_${dataIt()}`;
+  const col = r => ({ 'Zona': (zonaById(r.zona_id) || {}).nome || '', 'Descrizione': nomeRiga(r), 'Codice': r.codice_articolo || '', 'Barcode': r.codice_barre || '',
+    'Quantità': parseFloat(r.quantita) || 0, 'Operatore': r.operatore || '', 'Data e ora': INV.dataOra(r.created_at) });
+  if (fmt === 'xls') {
+    if (typeof XLSX === 'undefined') { alert('Riprova tra un attimo.'); return; }
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rr.map(col)), nomeZ.slice(0, 31).replace(/[\\/?*\[\]:]/g, ' '));
+    XLSX.writeFile(wb, file + '.xlsx');
+  } else if (fmt === 'txt') {
+    const head = ['Zona', 'Descrizione', 'Codice', 'Barcode', 'Quantità', 'Operatore', 'Data e ora'];
+    const lines = [head.join('\t'), ...rr.map(r => { const c = col(r); return head.map(h => String(c[h]).replace(/[\t\r\n]+/g, ' ')).join('\t'); })];
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file + '.txt';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  } else {
+    document.getElementById('print-area').innerHTML = `<h2 style="font-size:16px;margin:0 0 4px">${esc(inv.titolo || 'Inventario')} — ${esc(inv.emporio)} · ${esc(nomeZ)}</h2>
+      <div style="font-size:11px;margin-bottom:8px">Stampato il ${INV.data(new Date().toISOString())} · ${rr.length} conteggi · ${INV.num(tot)} pezzi</div>
+      <table><thead><tr>${nomeZ === 'Tutte le zone' ? '<th>Zona</th>' : ''}<th>Descrizione</th><th>Codice</th><th>Barcode</th><th>Q.tà</th><th>Operatore</th><th>Data e ora</th></tr></thead><tbody>
+      ${rr.map(r => `<tr>${nomeZ === 'Tutte le zone' ? `<td>${esc((zonaById(r.zona_id) || {}).nome || '')}</td>` : ''}<td>${esc(nomeRiga(r))}</td><td>${esc(r.codice_articolo || '')}</td><td>${esc(r.codice_barre || '')}</td><td class="n">${INV.num(r.quantita)}</td><td>${esc(r.operatore || '')}</td><td>${INV.dataOra(r.created_at)}</td></tr>`).join('')}
+      </tbody></table>`;
+    window.print();
+  }
 }
 
 function mostraErr(m) { const b = document.getElementById('err'); b.textContent = m; b.style.display = 'block'; }
