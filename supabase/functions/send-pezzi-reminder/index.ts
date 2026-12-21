@@ -62,13 +62,8 @@ Deno.serve(async (req) => {
     const titolo = rule.nome ?? "Compilazione settimanale";
     const corpo  = rule.descrizione ?? `Inserisci i pezzi e il venduto della settimana ${isoWeek} in Commerciale → Settimanale.`;
 
-    // Inserisci notifica in-app
-    await db.from("notifiche").insert({
-      titolo,
-      testo: corpo,
-      target: "tutti",
-      mittente: "sistema",
-    });
+    // Niente avviso in-app con target "tutti": lo vedevano tutti gli operatori.
+    // Il promemoria arriva solo ai destinatari della regola (push/email) tramite resolveAndSend.
 
     const r = await resolveAndSend(db, rule, vapid, log, {
       title: titolo,
