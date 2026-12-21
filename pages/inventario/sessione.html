@@ -443,14 +443,16 @@ function renderZone() {
     const l = lavoroDi(z.id); const n = righe.filter(r => r.zona_id === z.id).length;
     return `<div class="z-row${z.id === zonaId ? ' cur' : ''}" onclick="scegliZona(${z.id})">
       <div style="flex:1;min-width:0"><div class="z-name">${esc(z.nome)}</div>
-      <div class="z-meta">${l ? (l.stato === 'completata' ? 'Completata da ' + esc(l.completata_da || '—') : 'In corso · ' + esc(l.iniziata_da || '—')) : 'Da fare'} · ${n} conteggi</div></div>
+      <div class="z-meta">${l ? (l.stato === 'completata' ? 'Completata da ' + esc(l.completata_da || '—') : 'In corso · ' + esc(l.iniziata_da || '—')) : 'Da fare'} · ${n} conteggi${z.created_by ? ' · creata da ' + esc(z.created_by) : ''}</div></div>
       ${statoBadge(l)}
-      ${gestore() ? `<button class="ic" title="Rinomina" onclick="event.stopPropagation();rinominaZona(${z.id})">✏️</button>
-        <button class="ic" title="Unisci a un'altra zona" onclick="event.stopPropagation();unisciZona(${z.id})">🔀</button>
-        <button class="ic" title="Elimina" onclick="event.stopPropagation();eliminaZona(${z.id})">🗑</button>` : ''}
+      ${puoModificareZona(z) ? `<button class="ic" title="Rinomina" onclick="event.stopPropagation();rinominaZona(${z.id})">✏️</button>` : ''}
+      ${gestore() ? `<button class="ic" title="Unisci a un'altra zona" onclick="event.stopPropagation();unisciZona(${z.id})">🔀</button>` : ''}
+      ${puoModificareZona(z) ? `<button class="ic" title="Elimina" onclick="event.stopPropagation();eliminaZona(${z.id})">🗑</button>` : ''}
     </div>`;
   }).join('') : `<div class="muted" style="padding:14px;text-align:center">${q ? 'Nessuna zona con questo nome: creala con il pulsante qui sopra.' : 'Nessuna zona ancora: creane una.'}</div>`;
 }
+// Admin e responsabile inventario: tutte le zone. Operatore: solo rinominare/eliminare le zone create da lui/lei.
+function puoModificareZona(z) { return !!z && (gestore() || (!!z.created_by && z.created_by === INV.nome)); }
 function creaZonaDaInput() { const q = document.getElementById('z-q').value.trim(); const z = zone.find(x => nz(x.nome) === nz(q)); if (z) scegliZona(z.id); else if (q) creaZona(q); }
 async function creaZona(nome) {
   nome = nome.trim(); if (!nome) return;
@@ -486,12 +488,14 @@ async function riapriZona() {
   await ricarica();
 }
 async function rinominaZona(id) {
-  const z = zonaById(id); const nuovo = prompt('Nuovo nome della zona:', z.nome); if (!nuovo || !nuovo.trim()) return;
+  const z = zonaById(id); if (!puoModificareZona(z)) { alert('Puoi modificare solo le zone che hai creato tu.'); return; }
+  const nuovo = prompt('Nuovo nome della zona:', z.nome); if (!nuovo || !nuovo.trim()) return;
   const { error } = await db.from('inventario_zone').update({ nome: nuovo.trim() }).eq('id', id);
   if (error) { alert(error.message.includes('duplicate') ? 'Esiste già una zona con questo nome: usa 🔀 Unisci.' : 'Errore: ' + error.message); return; }
   await ricarica(); renderZone();
 }
 async function unisciZona(id) {
+  if (!gestore()) return;
   const z = zonaById(id); const altre = zone.filter(x => x.id !== id);
   const scelta = prompt(`Unisci "${z.nome}" in quale zona? Scrivi il nome esatto:\n\n` + altre.map(x => '• ' + x.nome).join('\n'));
   const dest = altre.find(x => nz(x.nome) === nz(scelta)); if (!dest) { if (scelta) alert('Zona non trovata.'); return; }
@@ -504,7 +508,7 @@ async function unisciZona(id) {
   await ricarica(); renderZone();
 }
 async function eliminaZona(id) {
-  const z = zonaById(id);
+  const z = zonaById(id); if (!puoModificareZona(z)) { alert('Puoi eliminare solo le zone che hai creato tu.'); return; }
   const { count } = await db.from('inventario_righe').select('id', { count: 'exact', head: true }).eq('zona_id', id);
   if (count) { alert(`"${z.nome}" ha ${count} conteggi (anche in altri inventari): per non perderli usa 🔀 Unisci.`); return; }
   if (!confirm(`Eliminare la zona "${z.nome}"?`)) return;
