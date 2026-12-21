@@ -81,6 +81,10 @@
     .ic:hover{color:var(--R);background:var(--Rl)}
     .z-azioni{display:flex;gap:2px;margin-left:6px;flex-shrink:0;align-items:center}
     .col-sx,.col-dx{min-width:0}
+    #box-dacreare{border:1.5px solid #fed7aa;background:#fffbf5}
+    .dc-sum{cursor:pointer;font-weight:800;color:#9a3412;font-size:14px}
+    .dc-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #fde6cc}
+    .dc-row .btn-s{text-decoration:none;flex-shrink:0}
     .it-main{flex:1;min-width:0}
     .exp-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px}
     .exp-lbl{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--G)}
@@ -294,6 +298,14 @@
 
  </div>
  <div class="col-dx">
+  <!-- Prodotti contati ma non presenti in anagrafica -->
+  <div class="box" id="box-dacreare" style="display:none">
+    <details>
+      <summary class="dc-sum">📦 Prodotti da creare in anagrafica (<span id="dc-n">0</span>)</summary>
+      <div class="muted" style="margin:6px 0 8px">Contati come "NON IN APP". Crea il prodotto: i conteggi si collegano da soli entro un minuto.</div>
+      <div id="dc-lista"></div>
+    </details>
+  </div>
   <!-- Liste -->
   <div class="tabs">
     <button class="tab on" id="t-zona" onclick="setVista('zona')">Questa zona</button>
@@ -380,13 +392,65 @@ async function init() {
   setInterval(ricarica, 20000);   // aggiornamento automatico: vedi i conteggi dei colleghi
 }
 
+let catalogoAt = 0;
 async function caricaCatalogo() {
+  const out = [];
   for (let o = 0; ; o += 1000) {
     const { data, error } = await db.from('prodotti_catalogo').select('id,codice,barcode,descrizione,marchio,fornitore,prezzo').order('id').range(o, o + 999);
-    if (error) break;
-    catalogo.push(...(data || []));
+    if (error) { if (!out.length) return; break; }
+    out.push(...(data || []));
     if (!data || data.length < 1000) break;
   }
+  catalogo = out; catalogoAt = Date.now();
+}
+
+/* ── Prodotti "NON IN APP": collegamento automatico quando il prodotto viene creato in anagrafica ── */
+let _collegando = false;
+async function collegaNonInApp() {
+  if (_collegando) return;
+  const orfani = righe.filter(r => !r.prodotto_id);
+  if (!orfani.length) return;
+  // il catalogo si ricarica al massimo una volta al minuto per vedere i prodotti appena creati
+  if (Date.now() - catalogoAt > 60000) await caricaCatalogo();
+  _collegando = true;
+  try {
+    for (const r of orfani) {
+      const p = trovaEsatto(r.codice_barre) || trovaEsatto(r.codice_articolo);
+      if (!p) continue;
+      const upd = { prodotto_id: p.id, descrizione: p.descrizione || r.descrizione, codice_articolo: p.codice || r.codice_articolo, codice_barre: p.barcode || r.codice_barre };
+      const { error } = await db.from('inventario_righe').update(upd).eq('id', r.id).is('prodotto_id', null);
+      if (!error) Object.assign(r, upd);
+    }
+  } finally { _collegando = false; }
+}
+
+/* ── Elenco "Prodotti da creare" (responsabile inventario / admin) ── */
+function daCreare() {
+  const m = new Map();
+  righe.filter(r => !r.prodotto_id).forEach(r => {
+    const k = up(r.codice_barre) + '|' + up(r.codice_articolo);
+    const x = m.get(k) || { cod: r.codice_articolo || '', bc: r.codice_barre || '', desc: r.descrizione || '', pz: 0, chi: new Set(), zone: new Set() };
+    x.pz += parseFloat(r.quantita) || 0; if (r.operatore) x.chi.add(r.operatore);
+    const zn = (zonaById(r.zona_id) || {}).nome; if (zn) x.zone.add(zn);
+    if (!x.desc && r.descrizione) x.desc = r.descrizione;
+    m.set(k, x);
+  });
+  return [...m.values()];
+}
+function renderDaCreare() {
+  const box = document.getElementById('box-dacreare'); if (!box) return;
+  const arr = gestore() ? daCreare() : [];
+  box.style.display = arr.length ? '' : 'none';
+  if (!arr.length) return;
+  document.getElementById('dc-n').textContent = arr.length;
+  document.getElementById('dc-lista').innerHTML = arr.map(x => {
+    const url = '/impostazioni.html?section=prodotti&nuovo=1&codice=' + encodeURIComponent(x.cod) + '&barcode=' + encodeURIComponent(x.bc) + '&descrizione=' + encodeURIComponent(x.desc);
+    return `<div class="dc-row">
+      <div style="flex:1;min-width:0"><div class="it-desc">${esc(x.desc || 'Senza descrizione')}</div>
+      <div class="it-meta">${esc([x.cod, x.bc].filter(Boolean).join(' · '))} · ${INV.num(x.pz)} pz · ${esc([...x.zone].join(', '))} · contato da ${esc([...x.chi].join(', '))}</div></div>
+      <a class="btn-s" href="${url}" target="_blank" rel="noopener">＋ Crea in anagrafica</a>
+    </div>`;
+  }).join('');
 }
 
 async function ricarica() {
@@ -399,6 +463,7 @@ async function ricarica() {
   if (r1.data) inv = r1.data;
   if (!r2.error || r2.data) righe = r2.data || []; zone = r3.data || []; lavori = r4.data || [];
   await caricaAmshop();
+  await collegaNonInApp();
   if (zonaId && !zonaById(zonaId)) zonaId = null;
   renderTutto();
 }
@@ -468,6 +533,7 @@ function renderTutto() {
   const haLavorato = z && (gestore() || (l && (l.completata_da === INV.nome || l.iniziata_da === INV.nome)) || righe.some(r => r.zona_id === z.id && r.operatore === INV.nome));
   document.getElementById('btn-riapri-zona').style.display = z && aperto() && l && l.stato === 'completata' && haLavorato ? '' : 'none';
   renderLista();
+  renderDaCreare();
 }
 function statoBadge(l) {
   if (!l) return '<span class="badge b-dafare">Da fare</span>';
