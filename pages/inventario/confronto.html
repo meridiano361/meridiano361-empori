@@ -85,6 +85,11 @@
     #print-area table{width:100%;border-collapse:collapse;font-size:11px}
     #print-area th,#print-area td{border:1px solid #999;padding:4px 6px;text-align:left}
     #print-area th{background:#eee}
+    #print-area tr{page-break-inside:avoid;break-inside:avoid}
+    #print-area td.bcc{padding:2px 4px;text-align:center;width:1%;white-space:nowrap}
+    #print-area td.bcc svg{display:block}
+    #print-area td.qn{font-size:16px;text-align:center}
+    #print-area td.ck{font-size:16px;text-align:center}
   </style>
 </head>
 <body>
@@ -431,16 +436,44 @@ async function confermaImport() {
 }
 
 /* ── Stampa ed Excel ── */
-function stampa() {
+// codice a barre stampabile: EAN-13 se il barcode è un EAN valido, altrimenti CODE128 (barcode o, se manca, codice Amshop)
+function eanValido(c) {
+  if (!/^\d{13}$/.test(c)) return false;
+  const d = c.split('').map(Number);
+  const s = d.slice(0, 12).reduce((a, x, i) => a + x * (i % 2 ? 3 : 1), 0);
+  return (10 - s % 10) % 10 === d[12];
+}
+function caricaJsBarcode() {
+  if (window.JsBarcode) return Promise.resolve(true);
+  return new Promise(res => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js';
+    sc.onload = () => res(true); sc.onerror = () => res(false);
+    document.head.appendChild(sc);
+  });
+}
+async function stampa() {
   const q = document.getElementById('q').value.trim().toLowerCase();
   const lista = filtrate(q);
   const titolo = { ins: 'Da inserire in Amshop', ver: 'Da verificare', ok: 'Uguali', tutti: 'Tutti gli articoli' }[vista];
+  const okBc = await caricaJsBarcode();
   document.getElementById('print-area').innerHTML = `<h2 style="font-size:16px;margin:0 0 4px">${esc(titolo)} — ${esc(inv.titolo || 'Inventario')} · ${esc(inv.emporio)}</h2>
-    <div style="font-size:11px;margin-bottom:8px">Stampato il ${INV.data(new Date().toISOString())} · ${lista.length} righe</div>
-    <table><thead><tr><th>✓</th><th>Codice</th><th>Barcode</th><th>Descrizione</th><th>Prezzo</th><th>Amshop</th><th>Inventario</th><th>Diff.</th></tr></thead><tbody>
-    ${lista.map(v => `<tr><td>${v.inserito ? '✓' : '☐'}</td><td>${esc(v.codice)}</td><td>${esc(v.barcode)}</td><td>${esc(v.descrizione)}</td><td>${euro(v.prezzo)}</td><td>${INV.num(v.giacenza)}</td><td><b>${v.cat === 'ver' ? '?' : INV.num(v.finale)}</b></td><td>${v.cat === 'ver' ? '' : (v.diff > 0 ? '+' : '') + INV.num(v.diff)}</td></tr>`).join('')}
+    <div style="font-size:11px;margin-bottom:8px">Stampato il ${INV.data(new Date().toISOString())} · ${lista.length} righe${okBc ? ' · in Amshop leggi il codice a barre col lettore e scrivi la quantità della colonna "Inventario"' : ''}</div>
+    <table class="pt"><thead><tr><th>✓</th>${okBc ? '<th>Codice a barre</th>' : ''}<th>Codice</th><th>Descrizione</th><th>Prezzo</th><th>Amshop</th><th>Inventario</th><th>Diff.</th></tr></thead><tbody>
+    ${lista.map((v, i) => {
+      const val = String(v.barcode || '').trim() || String(v.codice || '').trim();
+      return `<tr><td class="ck">${v.inserito ? '✓' : '☐'}</td>${okBc ? `<td class="bcc">${val ? `<svg id="pbc${i}"></svg>` : ''}</td>` : ''}<td>${esc(v.codice)}${v.barcode && v.barcode !== v.codice ? `<br><span style="font-size:9px">${esc(v.barcode)}</span>` : ''}</td><td>${esc(v.descrizione)}</td><td>${euro(v.prezzo)}</td><td>${INV.num(v.giacenza)}</td><td class="qn"><b>${v.cat === 'ver' ? '?' : INV.num(v.finale)}</b></td><td>${v.cat === 'ver' ? '' : (v.diff > 0 ? '+' : '') + INV.num(v.diff)}</td></tr>`;
+    }).join('')}
     </tbody></table>`;
-  window.print();
+  if (okBc) lista.forEach((v, i) => {
+    const el = document.getElementById('pbc' + i); if (!el) return;
+    const val = String(v.barcode || '').trim() || String(v.codice || '').trim();
+    try {
+      // margine bianco ai lati (zona di quiete) necessario perché il lettore legga bene
+      JsBarcode(el, val, { format: eanValido(val) ? 'EAN13' : 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 8, displayValue: true });
+    } catch (_) { el.outerHTML = '<span style="font-size:9px">' + esc(val) + '</span>'; }
+  });
+  setTimeout(() => window.print(), 150);
 }
 function esporta() {
   if (typeof XLSX === 'undefined') { alert('Riprova tra un attimo.'); return; }
