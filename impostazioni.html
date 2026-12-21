@@ -7391,6 +7391,28 @@
           motivo: `Parole in comune nello stesso settore (${shared.join(', ')})` + (extra.length ? ' · ' + extra.join(' · ') : '') });
       }
 
+      // ── Varianti di taglia (moda): stesso nome, cambia solo la taglia (M / XL…) → articoli distinti, mai da unificare.
+      // Si riconoscono dalla taglia nel nome, dal codice che cambia solo nel suffisso taglia (RIF066M / RIF066XL)
+      // oppure, per la moda, da codici diversi (ogni taglia/colore ha il suo codice e barcode).
+      const _TG = /^(XXS|XS|S|M|L|XL|XXL|XXXL|2XL|3XL|TU|UNICA)$/;
+      const _rawC = c => (c||'').toUpperCase().replace(/[\s\-_.]/g,'');
+      const _taglieDesc = x => new Set(_duplNorm(x).split(' ').filter(w => _TG.test(w)));
+      const _tagliaCod = c => { const m = _rawC(c).match(/^(.*?\d)(XXS|XS|XXXL|XXL|XL|S|M|L|TU)$/); return m ? m : null; };
+      const _variante = (a, b) => {
+        const ca = _rawC(a.codice), cb = _rawC(b.codice);
+        if (!ca || !cb || ca === cb) return false;
+        const ba = _rawC(a.barcode), bb = _rawC(b.barcode);
+        if (ba && bb && ba === bb) return false;                                     // stesso barcode = duplicato vero
+        const ta = _taglieDesc(a.descrizione), tb = _taglieDesc(b.descrizione);
+        if (ta.size && tb.size && ![...ta].some(t => tb.has(t))) return true;        // taglie diverse nel nome
+        const ka = _tagliaCod(ca), kb = _tagliaCod(cb);
+        if (ka && kb && ka[2] !== kb[2]) return true;                                 // codice con suffisso taglia diverso
+        const moda = s => (s||'').trim().toUpperCase() === 'MODA';
+        if (moda(a.settore) || moda(b.settore)) return true;                          // moda: codici diversi = articoli diversi
+        return false;
+      };
+      for (let i = coppie.length - 1; i >= 0; i--) if (_variante(coppie[i].a, coppie[i].b)) coppie.splice(i, 1);
+
       // Carica i "prodotti distinti" memorizzati e aggiungili allo skip
       try { JSON.parse(localStorage.getItem('dupl_distinti')||'[]').forEach(k => _duplSkip.add(k)); } catch(e) {}
 
