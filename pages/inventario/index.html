@@ -25,6 +25,7 @@
     .stat{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#475569;background:#f8fafc;border:1px solid var(--Gl);border-radius:8px;padding:2px 8px;margin-right:6px;margin-top:8px}
     .btn-del{background:none;border:none;cursor:pointer;color:#cbd5e1;padding:4px 6px;border-radius:8px;font-size:15px}
     .btn-del:hover{color:#ef4444;background:#fef2f2}
+    .btn-ren:hover{color:var(--S);background:#f1f5f9}
     .ov{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.4)}
     .ov.open{display:flex}
     .box{background:#fff;border-radius:20px;padding:22px;width:calc(100% - 32px);max-width:400px}
@@ -123,6 +124,7 @@ async function carica() {
           <div class="meta">${INV.esc(s.emporio)} · iniziato il ${INV.data(s.created_at)}${!aperto && s.chiuso_at ? ' · chiuso il ' + INV.data(s.chiuso_at) : ''}${s.creato_da || s.operatore ? ' · ' + INV.esc(s.creato_da || s.operatore) : ''}</div>
           <span class="stat">📦 ${prodotti} prodotti</span><span class="stat">🔢 ${INV.num(pezzi)} pezzi</span><span class="stat">🗺️ ${zc}/${z.length} zone completate</span>
         </div>
+        ${INV.puoGestire(s.emporio) ? `<button class="btn-del btn-ren" title="Rinomina inventario" onclick="event.stopPropagation();rinomina(${s.id},this)" data-titolo="${INV.esc(s.titolo || s.note || 'Inventario')}">✏️</button>` : ''}
         ${INV.puoGestire(s.emporio) ? `<button class="btn-del" title="Elimina inventario" onclick="event.stopPropagation();elimina(${s.id},'${INV.esc(s.titolo || 'Inventario').replace(/'/g, "\\'")}')">🗑</button>` : ''}
       </div>
     </div>`;
@@ -145,6 +147,14 @@ async function creaInventario() {
   btn.disabled = false;
   if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   location.href = 'sessione.html?id=' + data.id;
+}
+async function rinomina(id, btn) {
+  const vecchio = btn.dataset.titolo || '';
+  const nuovo = (prompt('Nuovo nome dell\'inventario:', vecchio) || '').trim();
+  if (!nuovo || nuovo === vecchio) return;
+  const { error } = await INV.db.from('inventario_sessioni').update({ titolo: nuovo }).eq('id', id);
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
+  carica();
 }
 async function elimina(id, titolo) {
   if (!confirm(`Eliminare "${titolo}" con tutti i suoi conteggi?\n\nL'operazione non si può annullare.`)) return;
