@@ -555,7 +555,7 @@ async function creaZona(nome) {
   nome = nome.trim(); if (!nome) return;
   const es = zone.find(z => nz(z.nome) === nz(nome)); if (es) { scegliZona(es.id); return; }
   const { data, error } = await db.from('inventario_zone').insert({ emporio: inv.emporio, nome, created_by: INV.nome }).select().single();
-  if (error) { alert('Errore: ' + error.message); return; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   zone.push(data); zone.sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
   scegliZona(data.id);
 }
@@ -574,14 +574,14 @@ async function fineZona() {
   if (!confirm(`Confermi di aver finito di contare "${z.nome}"?`)) return;
   await segnaInCorso(z.id);
   const { error } = await db.from('inventario_zone_lavoro').update({ stato: 'completata', completata_at: new Date().toISOString(), completata_da: INV.nome }).eq('sessione_id', ID).eq('zona_id', z.id);
-  if (error) { alert('Errore: ' + error.message); return; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   await ricarica();
 }
 async function riapriZona() {
   const z = zonaById(zonaId); if (!z) return;
   if (!confirm(`Riaprire "${z.nome}" per continuare a contare?`)) return;
   const { error } = await db.from('inventario_zone_lavoro').update({ stato: 'in_corso', completata_at: null, completata_da: null }).eq('sessione_id', ID).eq('zona_id', z.id);
-  if (error) { alert('Errore: ' + error.message); return; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   await ricarica();
 }
 async function rinominaZona(id) {
@@ -600,7 +600,7 @@ async function unisciZona(id) {
   await db.from('inventario_righe').update({ zona_id: dest.id }).eq('zona_id', id);
   await db.from('inventario_zone_lavoro').delete().eq('zona_id', id);
   const { error } = await db.from('inventario_zone').delete().eq('id', id);
-  if (error) { alert('Errore: ' + error.message); return; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   if (zonaId === id) zonaId = dest.id;
   await ricarica(); renderZone();
 }
@@ -610,7 +610,7 @@ async function eliminaZona(id) {
   if (count) { alert(`"${z.nome}" ha ${count} conteggi (anche in altri inventari): per non perderli usa 🔀 Unisci.`); return; }
   if (!confirm(`Eliminare la zona "${z.nome}"?`)) return;
   const { error } = await db.from('inventario_zone').delete().eq('id', id);
-  if (error) { alert('Errore: ' + error.message); return; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   if (zonaId === id) zonaId = null;
   await ricarica(); renderZone();
 }
@@ -731,7 +731,7 @@ async function registra(scansionaProssimo) {
   const { data, error } = await db.from('inventario_righe').insert({ ...riga, sessione_id: ID, zona_id: zonaId, quantita: qty, operatore: INV.nome }).select().single();
   _salvando = false;
   document.getElementById('btn-reg').disabled = false;
-  if (error) { mostraErr('Errore: ' + error.message); return; }
+  if (error) { if (!INV.erroreAccesso(error)) mostraErr('Errore: ' + error.message); return; }
   if (sel.tipo === 'nuovo') avvisaAdmin(riga, qty);
   righe.unshift(data); chiudiPanel();
   document.getElementById('q').value = ''; document.getElementById('res').classList.remove('open');
@@ -790,7 +790,7 @@ async function salvaEdit() {
   if (qty >= 100 && !confirm(`Quantità ${INV.num(qty)}: è corretta?`)) { qEl.focus(); qEl.select(); return; }
   const zid = parseInt(document.getElementById('e-zona').value) || null;
   const { error } = await db.from('inventario_righe').update({ quantita: qty, zona_id: zid }).eq('id', editId);
-  if (error) { alert('Errore: ' + error.message); return; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   document.getElementById('ov-edit').classList.remove('open'); await ricarica();
 }
 async function eliminaRiga(idDiretto) {
@@ -798,7 +798,7 @@ async function eliminaRiga(idDiretto) {
   const r = righe.find(x => x.id === id);
   if (!confirm(`Eliminare questo conteggio?${r ? `\n\n${nomeRiga(r)} · ${INV.num(r.quantita)} pz` : ''}`)) return;
   const { error } = await db.from('inventario_righe').delete().eq('id', id);
-  if (error) { alert('Errore: ' + error.message); return; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   document.getElementById('ov-edit').classList.remove('open'); await ricarica();
 }
 
@@ -809,7 +809,7 @@ async function cambiaStato(stato) {
   if (!confirm(msg)) return;
   const upd = stato === 'chiuso' ? { stato, chiuso_at: new Date().toISOString(), chiuso_da: INV.nome } : { stato, chiuso_at: null, chiuso_da: null };
   const { error } = await db.from('inventario_sessioni').update(upd).eq('id', ID);
-  if (error) { alert('Errore: ' + error.message); return; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   await ricarica();
 }
 

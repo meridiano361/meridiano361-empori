@@ -330,7 +330,7 @@ async function salvaStato(v, campi) {
   const prec = diffStato.get(v.chiave) || {};
   const rec = { sessione_id: ID, chiave: v.chiave, zero_confermato: !!prec.zero_confermato, inserito: !!prec.inserito, ...campi, updated_at: new Date().toISOString(), updated_by: INV.nome };
   const { error } = await db.from('inventario_diff').upsert(rec, { onConflict: 'sessione_id,chiave' });
-  if (error) { alert('Errore: ' + error.message); return false; }
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return false; }
   diffStato.set(v.chiave, rec);
   return true;
 }
@@ -352,7 +352,7 @@ async function zeroTutti() {
   const recs = lista.map(v => ({ sessione_id: ID, chiave: v.chiave, zero_confermato: true, inserito: false, updated_at: now, updated_by: INV.nome }));
   for (let o = 0; o < recs.length; o += 500) {
     const { error } = await db.from('inventario_diff').upsert(recs.slice(o, o + 500), { onConflict: 'sessione_id,chiave' });
-    if (error) { alert('Errore: ' + error.message); break; }
+    if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); break; }
   }
   await carica();
 }

@@ -18,10 +18,32 @@ const INV_SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
       if (x.startsWith('mantova')) return x.includes('d.') || x.endsWith(' d') ? 'Mantova D.' : 'Mantova U.';
       return EMPORI.find(v => norm(v) === x) || (e || '');
     },
+    // Accesso a Supabase scaduto (es. pagina aperta da ore): senza sessione valida il database
+    // rifiuta i salvataggi con "row-level security". Si torna al login e poi su questa pagina.
+    vaiAlLogin(msg) {
+      try { sessionStorage.setItem('m361_return_url', location.pathname + location.search + location.hash); } catch (_) {}
+      if (msg) alert(msg);
+      location.replace('/login.html');
+    },
+    async sessioneValida() {
+      try { const { data } = await db.auth.getSession(); return !!(data && data.session); } catch (_) { return false; }
+    },
+    // da usare sugli errori dei salvataggi: true se era un problema di accesso (e reindirizza al login)
+    erroreAccesso(error) {
+      const m = String((error && error.message) || error || '');
+      if (!/row-level security|JWT|not authenticated|permission denied/i.test(m)) return false;
+      INV.vaiAlLogin('La sessione è scaduta: rientra con le tue credenziali e riprova. Ti riporto alla pagina di accesso.');
+      return true;
+    },
     async caricaUtente() {
       let u = null;
       try { u = JSON.parse(sessionStorage.getItem('m361_impersonate') || 'null') || JSON.parse(localStorage.getItem('m361_user') || 'null'); } catch (_) {}
       if (!u) { location.replace('/login.html'); return; }
+      if (!sessionStorage.getItem('m361_impersonate') && !(await INV.sessioneValida())) {
+        INV.vaiAlLogin('La sessione è scaduta: rientra con le tue credenziali.'); return;
+      }
+      // quando si torna sulla pagina dopo un po', rinnova l'accesso prima di salvare
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') INV.sessioneValida(); });
       INV.utente = u;
       INV.nome = [u.nome, u.cognome].filter(Boolean).join(' ').trim() || u.nome || '';
       INV.emporio = INV.empNorm(u.emporio);
