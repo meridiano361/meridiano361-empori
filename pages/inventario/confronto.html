@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <link rel="icon" href="/faviconm361.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="../../assets/style/nav-style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Confronto Amshop</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    :root{--R:#B5453A;--S:#1e293b;--S3:#475569;--G:#94a3b8;--Gl:#e2e8f0;--bg:#f1f5f9;--V:#16a34a}
+    *{box-sizing:border-box}
+    html,body{overflow-x:hidden}
+    body{font-family:'CenturyGothic','Century Gothic',sans-serif;background:var(--bg);margin:0;padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+    button,input,select{font-family:inherit}
+    .toolbar{background:#fff;border-bottom:1px solid var(--Gl);padding:10px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .btn-back{background:none;border:none;cursor:pointer;color:var(--S3);font-size:26px;padding:0 6px 0 0;line-height:1}
+    .tb-title{font-weight:800;color:var(--S);font-size:16px;line-height:1.25}
+    .tb-sub{font-size:12px;color:#64748b;font-weight:600}
+    .wrap{max-width:900px;margin:0 auto;padding:12px 14px}
+    .box{background:#fff;border:1px solid var(--Gl);border-radius:16px;padding:14px;margin-bottom:12px}
+    .h{font-size:11px;font-weight:800;color:var(--G);text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+    .btn-p{background:var(--R);color:#fff;border:none;border-radius:11px;padding:12px 16px;font-size:14px;font-weight:800;cursor:pointer}
+    .btn-p:disabled{background:var(--G)}
+    .btn-s{background:#fff;border:1.5px solid var(--Gl);border-radius:10px;padding:9px 12px;font-size:13px;font-weight:800;cursor:pointer;color:var(--S3);white-space:nowrap}
+    .btn-s:hover{border-color:var(--R);color:var(--R)}
+    .muted{font-size:13px;color:#64748b;line-height:1.5}
+    .warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;margin-top:10px}
+    .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+    .tile{border:2px solid var(--Gl);background:#fff;border-radius:14px;padding:10px;cursor:pointer;text-align:left}
+    .tile.on{border-color:var(--S);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+    .tile .n{font-size:24px;font-weight:900;color:var(--S);line-height:1.1}
+    .tile .l{font-size:12px;font-weight:800;color:#475569;margin-top:2px}
+    .tile .s{font-size:11px;color:#64748b;margin-top:2px}
+    .t-ins .n{color:var(--R)} .t-ver .n{color:#b45309} .t-ok .n{color:var(--V)}
+    .bar{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:8px}
+    .bar > div{height:100%;background:var(--V);transition:width .3s}
+    .inp{width:100%;border:1.5px solid var(--Gl);border-radius:10px;padding:11px 13px;font-size:16px;color:var(--S);background:#f8fafc;outline:none}
+    .inp:focus{border-color:var(--R);background:#fff}
+    .row{background:#fff;border:1px solid var(--Gl);border-radius:14px;padding:12px;margin-bottom:8px;display:flex;gap:12px;align-items:center}
+    .row.fatto{background:#f0fdf4;border-color:#bbf7d0}
+    .row.fatto .desc{color:#64748b;text-decoration:line-through}
+    .desc{font-size:15px;font-weight:800;color:var(--S);line-height:1.3}
+    .cod{font-size:13px;color:#475569;margin-top:3px;font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+    .cod b{color:var(--S);font-size:14px}
+    .q{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+    .q .a{font-size:13px;color:#64748b}
+    .q .c{font-size:13px;color:#475569}
+    .q .big{font-size:22px;font-weight:900;color:var(--S);background:#fef2f2;border:2px solid var(--R);border-radius:10px;padding:2px 12px}
+    .diff{font-size:12px;font-weight:800;border-radius:7px;padding:2px 8px}
+    .d-piu{background:#dcfce7;color:#166534}.d-meno{background:#fee2e2;color:#991b1b}
+    .tag{font-size:10px;font-weight:800;border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:middle;text-transform:uppercase;letter-spacing:.04em}
+    .tag-n{background:#ffedd5;color:#9a3412}.tag-z{background:#e0e7ff;color:#3730a3}
+    .chk{flex-shrink:0;width:64px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;border:none;background:none;padding:0}
+    .chk .box2{width:38px;height:38px;border:2.5px solid #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:22px;color:#fff;background:#fff}
+    .chk.on .box2{background:var(--V);border-color:var(--V)}
+    .chk span{font-size:10px;font-weight:800;color:#64748b;text-align:center;line-height:1.1}
+    .btn-zero{flex-shrink:0;background:#eef2ff;color:#3730a3;border:1.5px solid #c7d2fe;border-radius:10px;padding:10px 10px;font-size:12px;font-weight:800;cursor:pointer;width:96px;line-height:1.2}
+    .btn-undo{flex-shrink:0;background:#fff;color:#64748b;border:1.5px solid var(--Gl);border-radius:10px;padding:10px;font-size:12px;font-weight:800;cursor:pointer;width:96px;line-height:1.2}
+    .empty{text-align:center;color:#64748b;padding:30px 10px;font-size:14px}
+    .steps{margin:6px 0 0 18px;padding:0;font-size:13px;color:#334155;line-height:1.6}
+    .ov{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px}
+    .ov.open{display:flex}
+    .sheet{background:#fff;border-radius:18px;padding:18px;width:100%;max-width:480px;max-height:85vh;overflow-y:auto}
+    @media (max-width:640px){
+      .wrap{padding:10px}
+      .box{padding:13px 12px}
+      .tiles{grid-template-columns:1fr 1fr}
+      .tile .n{font-size:22px}
+      .row{padding:11px 10px;gap:8px}
+      .desc{font-size:14px}
+    }
+    @media print{
+      body{padding:0;background:#fff}
+      #m361-header,#m361-bottom-nav,nav,header,.toolbar,.no-print{display:none!important}
+      .wrap{max-width:none;padding:0}
+      #print-area{display:block!important}
+      #lista,.box{display:none!important}
+      @page{size:A4;margin:12mm}
+    }
+    #print-area{display:none}
+    #print-area table{width:100%;border-collapse:collapse;font-size:11px}
+    #print-area th,#print-area td{border:1px solid #999;padding:4px 6px;text-align:left}
+    #print-area th{background:#eee}
+  </style>
+</head>
+<body>
+<script src="../../scripts/nav-script.js"></script>
+<script src="../../scripts/stato-pagina.js"></script>
+<script src="../../scripts/auth-fetch.js"></script>
+<script src="../../scripts/auth.js"></script>
+
+<div class="toolbar no-print">
+  <button class="btn-back" onclick="location.href='sessione.html?id='+ID">‹</button>
+  <div style="flex:1;min-width:0">
+    <div class="tb-title" id="tb-title">Confronto con Amshop</div>
+    <div class="tb-sub" id="tb-sub">Caricamento…</div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="no-perm" class="box" style="display:none"><div class="muted">Il confronto con Amshop è riservato al <b>responsabile inventario</b> dell'emporio e all'amministratore.</div></div>
+
+  <div id="main" style="display:none">
+    <!-- Import -->
+    <div class="box no-print">
+      <div class="h">Giacenze Amshop</div>
+      <div id="imp-info" class="muted"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="btn-p" onclick="document.getElementById('file').click()">📥 Importa file giacenze Amshop</button>
+        <button class="btn-s" onclick="document.getElementById('ov-help').classList.add('open')">❔ Come si esporta</button>
+      </div>
+      <input type="file" id="file" accept=".txt,.csv,.tsv,.xls,.xlsx,text/plain" style="display:none" onchange="leggiFile(this.files[0]);this.value=''">
+      <div id="imp-warn"></div>
+    </div>
+
+    <div id="conf" style="display:none">
+      <div class="tiles no-print" id="tiles"></div>
+      <div class="box no-print" style="margin-top:12px">
+        <div id="avanz" class="muted"></div>
+        <div class="bar"><div id="avanz-bar" style="width:0"></div></div>
+      </div>
+      <div class="box no-print" style="padding:10px">
+        <input class="inp" id="q" placeholder="Cerca per nome, codice o barcode…" oninput="render()">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
+          <label class="muted" style="display:flex;align-items:center;gap:6px;cursor:pointer" id="lbl-nascondi"><input type="checkbox" id="nascondi-fatti" onchange="render()" style="width:18px;height:18px"> Nascondi quelli già inseriti</label>
+          <div style="flex:1"></div>
+          <button class="btn-s" id="btn-zero-tutti" style="display:none" onclick="zeroTutti()">0️⃣ Conferma 0 per tutti</button>
+          <button class="btn-s" onclick="stampa()">🖨 Stampa</button>
+          <button class="btn-s" onclick="esporta()">⬇ Excel</button>
+        </div>
+        <div id="hint" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div id="lista"></div>
+    </div>
+  </div>
+  <div id="print-area"></div>
+</div>
+
+<!-- Aiuto export -->
+<div id="ov-help" class="ov" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="sheet">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">Come esportare le giacenze da Amshop</b><button class="btn-s" onclick="document.getElementById('ov-help').classList.remove('open')">✕</button></div>
+    <ol class="steps">
+      <li>Esporta dal computer dell'<b>emporio</b> il <b>listino</b> con la colonna <b>giacenza</b>, solo gli articoli con giacenza (file .txt).</li>
+      <li>Fallo <b>a fine conteggio, a negozio chiuso</b>: le vendite fatte dopo l'esportazione falserebbero il confronto.</li>
+      <li>Qui premi <b>Importa file giacenze Amshop</b> e scegli il file.</li>
+    </ol>
+    <div class="muted" style="margin-top:10px">Colonne lette: codice, barcode, descrizione, giacenza, prezzo. Va bene anche un file Excel con le stesse colonne.</div>
+    <div class="h" style="margin-top:14px">Dopo il confronto, in Amshop</div>
+    <ol class="steps">
+      <li>Magazzini → Gestione inventario → File → <b>Inizia nuovo inventario con giacenze attuali</b>.</li>
+      <li>Modalità <b>assoluta</b>: per ogni riga della lista "Da inserire" scrivi il codice e la <b>quantità contata</b>; qui spunta ✓.</li>
+      <li>Alla fine: Aggiorna magazzino → <b>Sostituisci quantità inventario al magazzino</b> (mai "Aggiungi").</li>
+    </ol>
+  </div>
+</div>
+
+<!-- Anteprima import -->
+<div id="ov-imp" class="ov">
+  <div class="sheet">
+    <b style="font-size:16px">Importare queste giacenze?</b>
+    <div id="imp-prev" class="muted" style="margin-top:10px"></div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="btn-s" style="flex:1;padding:13px" onclick="document.getElementById('ov-imp').classList.remove('open')">Annulla</button>
+      <button class="btn-p" id="btn-imp-ok" style="flex:2" onclick="confermaImport()">✓ Importa</button>
+    </div>
+  </div>
+</div>
+
+<script src="inventario-comune.js"></script>
+<script>
+const ID = parseInt(new URLSearchParams(location.search).get('id'));
+if (!ID) location.replace('index.html');
+const db = INV.db, esc = INV.esc;
+let inv = null, amshop = [], righe = [], diffStato = new Map(), voci = [], vista = 'ins', daImportare = null;
+
+const U = s => String(s ?? '').trim().toUpperCase();
+const n3 = x => Math.round((parseFloat(x) || 0) * 1000) / 1000;
+
+async function init() {
+  await INV.caricaUtente();
+  const { data } = await db.from('inventario_sessioni').select('*').eq('id', ID).maybeSingle();
+  if (!data) { document.getElementById('tb-sub').textContent = 'Inventario non trovato'; return; }
+  inv = data;
+  document.getElementById('tb-title').textContent = 'Confronto Amshop — ' + (inv.titolo || 'Inventario');
+  document.getElementById('tb-sub').textContent = inv.emporio + ' · iniziato il ' + INV.data(inv.created_at);
+  if (!INV.puoGestire(inv.emporio)) { document.getElementById('no-perm').style.display = ''; return; }
+  document.getElementById('main').style.display = '';
+  try { const v = sessionStorage.getItem('inv_conf_vista_' + ID); if (v) vista = v; } catch (_) {}
+  await carica();
+}
+
+async function carica() {
+  const [a, r, d, s] = await Promise.all([
+    INV.tutte(() => db.from('inventario_amshop').select('codice,barcode,descrizione,giacenza,prezzo').eq('sessione_id', ID).order('id')),
+    INV.tutte(() => db.from('inventario_righe').select('codice_articolo,codice_barre,descrizione,quantita,prodotto_id,created_at').eq('sessione_id', ID).order('id')),
+    INV.tutte(() => db.from('inventario_diff').select('*').eq('sessione_id', ID).order('id')),
+    db.from('inventario_sessioni').select('*').eq('id', ID).maybeSingle(),
+  ]);
+  if (a.error || r.error) { document.getElementById('imp-info').innerHTML = '<span style="color:#dc2626">Errore di caricamento: ' + esc((a.error || r.error).message) + '</span>'; return; }
+  if (s.data) inv = s.data;
+  amshop = a.data || []; righe = r.data || [];
+  diffStato = new Map((d.data || []).map(x => [x.chiave, x]));
+  calcola();
+  renderImport();
+  render();
+}
+
+/* ── Abbinamento conteggi ↔ Amshop ── */
+function calcola() {
+  const byCod = new Map(), byBc = new Map();
+  const map = new Map();
+  amshop.forEach(x => {
+    const k = 'A:' + U(x.codice || x.barcode);
+    const v = map.get(k) || { chiave: k, codice: x.codice || '', barcode: x.barcode || '', descrizione: x.descrizione || '', giacenza: 0, contato: 0, contati: 0, prezzo: x.prezzo, inAmshop: true };
+    v.giacenza = n3(v.giacenza + (parseFloat(x.giacenza) || 0));
+    map.set(k, v);
+    if (x.codice) byCod.set(U(x.codice), k);
+    if (x.barcode && !byBc.has(U(x.barcode))) byBc.set(U(x.barcode), k);
+  });
+  righe.forEach(r => {
+    const cod = U(r.codice_articolo), bc = U(r.codice_barre);
+    let k = (cod && byCod.get(cod)) || (bc && byBc.get(bc)) || (bc && byCod.get(bc)) || (cod && byBc.get(cod));
+    if (!k) {
+      k = 'C:' + (cod || bc || U(r.descrizione));
+      if (!map.has(k)) map.set(k, { chiave: k, codice: r.codice_articolo || '', barcode: r.codice_barre || '', descrizione: r.descrizione || '', giacenza: 0, contato: 0, contati: 0, inAmshop: false, nonInApp: !r.prodotto_id });
+    }
+    const v = map.get(k);
+    v.contato = n3(v.contato + (parseFloat(r.quantita) || 0));
+    v.contati++;
+    if (!v.descrizione && r.descrizione) v.descrizione = r.descrizione;
+  });
+  voci = [...map.values()].map(v => {
+    const st = diffStato.get(v.chiave) || {};
+    v.zero = !!st.zero_confermato; v.inserito = !!st.inserito;
+    if (v.contati > 0) v.cat = v.contato === v.giacenza ? 'ok' : 'ins';
+    else if (v.giacenza !== 0) v.cat = v.zero ? 'ins' : 'ver';
+    else v.cat = 'nulla';
+    v.finale = v.contati > 0 ? v.contato : 0;
+    v.diff = n3(v.finale - v.giacenza);
+    return v;
+  }).filter(v => v.cat !== 'nulla')
+    .sort((a, b) => (a.descrizione || '').localeCompare(b.descrizione || '', 'it'));
+}
+
+/* ── Rendering ── */
+function renderImport() {
+  const el = document.getElementById('imp-info');
+  if (!inv.amshop_import_at) {
+    el.innerHTML = 'Nessun file importato. Importa le giacenze esportate da Amshop per vedere le differenze con i conteggi.';
+    document.getElementById('conf').style.display = 'none';
+  } else {
+    const pz = amshop.reduce((a, x) => a + (parseFloat(x.giacenza) || 0), 0);
+    el.innerHTML = `📄 <b>${esc(inv.amshop_file || 'file Amshop')}</b> — ${amshop.length} articoli, ${INV.num(n3(pz))} pezzi<br>importato il ${INV.data(inv.amshop_import_at)} alle ${INV.ora(inv.amshop_import_at)}${inv.amshop_import_da ? ' da ' + esc(inv.amshop_import_da) : ''}`;
+    document.getElementById('conf').style.display = '';
+  }
+  // conteggi registrati dopo l'importazione: avviso
+  const dopo = inv.amshop_import_at ? righe.filter(r => r.created_at > inv.amshop_import_at).length : 0;
+  document.getElementById('imp-warn').innerHTML = dopo
+    ? `<div class="warn">⚠️ Dopo l'importazione sono stati registrati <b>${dopo}</b> conteggi. Va bene se il negozio era chiuso; se nel frattempo si è venduto, esporta di nuovo il file da Amshop e reimportalo.</div>` : '';
+}
+
+const CAT = {
+  ins: { t: 'Da inserire in Amshop', s: 'quantità diverse', cls: 't-ins' },
+  ver: { t: 'Da verificare', s: 'in Amshop ma non contati', cls: 't-ver' },
+  ok:  { t: 'Uguali', s: 'niente da fare', cls: 't-ok' },
+  tutti: { t: 'Tutti', s: 'articoli', cls: '' },
+};
+
+function render() {
+  if (!inv || !inv.amshop_import_at) return;
+  const cnt = { ins: 0, ver: 0, ok: 0, tutti: voci.length };
+  voci.forEach(v => cnt[v.cat]++);
+  document.getElementById('tiles').innerHTML = Object.entries(CAT).map(([k, c]) =>
+    `<button class="tile ${c.cls}${vista === k ? ' on' : ''}" onclick="setVista('${k}')"><div class="n">${cnt[k]}</div><div class="l">${c.t}</div><div class="s">${c.s}</div></button>`).join('');
+  const ins = voci.filter(v => v.cat === 'ins'), fatti = ins.filter(v => v.inserito).length;
+  document.getElementById('avanz').innerHTML = ins.length
+    ? `Inseriti in Amshop: <b>${fatti}</b> su <b>${ins.length}</b>${fatti === ins.length ? ' — ✅ tutto inserito' : ''}${cnt.ver ? ` · ancora <b>${cnt.ver}</b> da verificare` : ''}`
+    : (cnt.ver ? `Nessuna differenza da inserire per ora · <b>${cnt.ver}</b> da verificare` : '✅ Nessuna differenza: i conteggi coincidono con Amshop.');
+  document.getElementById('avanz-bar').style.width = (ins.length ? Math.round(fatti / ins.length * 100) : 0) + '%';
+  document.getElementById('lbl-nascondi').style.display = vista === 'ins' ? '' : 'none';
+  document.getElementById('btn-zero-tutti').style.display = vista === 'ver' && cnt.ver ? '' : 'none';
+  document.getElementById('hint').innerHTML = {
+    ins: 'In Amshop (modalità <b>assoluta</b>) scrivi il codice e la <b>quantità contata</b> evidenziata, poi spunta ✓ qui.',
+    ver: 'Prodotti che in Amshop risultano presenti ma <b>nessuno ha contato</b>. Cercali: se li trovi, contali normalmente in una zona; se non ci sono, premi <b>Confermo 0</b>.',
+    ok: 'La quantità contata coincide con Amshop: non serve fare nulla.',
+    tutti: '',
+  }[vista];
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const nasc = vista === 'ins' && document.getElementById('nascondi-fatti').checked;
+  const lista = filtrate(q).filter(v => !(nasc && v.inserito));
+  const el = document.getElementById('lista');
+  if (!lista.length) { el.innerHTML = `<div class="empty">${q ? 'Nessun risultato.' : 'Niente in questa lista.'}</div>`; return; }
+  const max = 300;
+  el.innerHTML = lista.slice(0, max).map(rigaHtml).join('') + (lista.length > max ? `<div class="empty">Altri ${lista.length - max}: usa la ricerca per trovarli.</div>` : '');
+}
+function filtrate(q) {
+  return voci.filter(v => (vista === 'tutti' || v.cat === vista) &&
+    (!q || (v.descrizione || '').toLowerCase().includes(q) || (v.codice || '').toLowerCase().includes(q) || (v.barcode || '').toLowerCase().includes(q)));
+}
+function rigaHtml(v) {
+  const i = voci.indexOf(v);
+  const tags = (!v.inAmshop ? '<span class="tag tag-n">non in Amshop</span>' : '') + (v.nonInApp ? '<span class="tag tag-n">non in app</span>' : '') + (v.zero ? '<span class="tag tag-z">0 confermato</span>' : '');
+  const d = v.diff ? `<span class="diff ${v.diff > 0 ? 'd-piu' : 'd-meno'}">${v.diff > 0 ? '+' : ''}${INV.num(v.diff)}</span>` : '';
+  let qty, azione = '';
+  if (v.cat === 'ver') {
+    qty = `<span class="a">Amshop: <b>${INV.num(v.giacenza)}</b></span><span class="c">· contati: nessuno</span>`;
+    azione = `<button class="btn-zero" onclick="setZero(${i},true)">Confermo 0<br><span style="font-weight:600">non c'è</span></button>`;
+  } else {
+    qty = `<span class="a">Amshop ${INV.num(v.giacenza)} →</span><span class="big">${INV.num(v.finale)}</span>${d}`;
+    if (v.cat === 'ins') azione = `<button class="chk${v.inserito ? ' on' : ''}" onclick="setInserito(${i},${!v.inserito})"><div class="box2">${v.inserito ? '✓' : ''}</div><span>${v.inserito ? 'Inserito' : 'Fatto in Amshop'}</span></button>`;
+    if (v.zero && !v.inserito) azione = `<div style="display:flex;flex-direction:column;gap:6px;align-items:center">${azione}<button class="btn-undo" style="width:auto;padding:5px 8px;font-size:11px" onclick="setZero(${i},false)">↺ annulla 0</button></div>`;
+  }
+  return `<div class="row${v.cat === 'ins' && v.inserito ? ' fatto' : ''}">
+    <div style="flex:1;min-width:0">
+      <div class="desc">${esc(v.descrizione || '(senza descrizione)')}${tags}</div>
+      <div class="cod"><b>${esc(v.codice || '—')}</b>${v.barcode && U(v.barcode) !== U(v.codice) ? ' · ' + esc(v.barcode) : ''}</div>
+      <div class="q">${qty}</div>
+    </div>${azione}</div>`;
+}
+function setVista(k) { vista = k; try { sessionStorage.setItem('inv_conf_vista_' + ID, k); } catch (_) {} render(); }
+
+/* ── Stato differenze ── */
+async function salvaStato(v, campi) {
+  const prec = diffStato.get(v.chiave) || {};
+  const rec = { sessione_id: ID, chiave: v.chiave, zero_confermato: !!prec.zero_confermato, inserito: !!prec.inserito, ...campi, updated_at: new Date().toISOString(), updated_by: INV.nome };
+  const { error } = await db.from('inventario_diff').upsert(rec, { onConflict: 'sessione_id,chiave' });
+  if (error) { alert('Errore: ' + error.message); return false; }
+  diffStato.set(v.chiave, rec);
+  return true;
+}
+async function setInserito(i, val) {
+  const v = voci[i]; if (!v) return;
+  if (await salvaStato(v, { inserito: val })) { v.inserito = val; render(); }
+}
+async function setZero(i, val) {
+  const v = voci[i]; if (!v) return;
+  if (val && !confirm(`"${v.descrizione}"\n\nConfermi che NON c'è (quantità 0)?\nIn Amshop la giacenza ${INV.num(v.giacenza)} andrà portata a 0.`)) return;
+  if (await salvaStato(v, { zero_confermato: val, inserito: val ? false : !!(diffStato.get(v.chiave) || {}).inserito })) { calcola(); render(); }
+}
+async function zeroTutti() {
+  const lista = filtrate(document.getElementById('q').value.trim().toLowerCase()).filter(v => v.cat === 'ver');
+  if (!lista.length) return;
+  if (!confirm(`Confermare quantità 0 per ${lista.length} prodotti da verificare?\n\nFallo solo dopo averli cercati tutti: andranno messi a 0 in Amshop.`)) return;
+  if (!confirm(`Sicuro? ${lista.length} prodotti verranno segnati come NON presenti.`)) return;
+  const now = new Date().toISOString();
+  const recs = lista.map(v => ({ sessione_id: ID, chiave: v.chiave, zero_confermato: true, inserito: false, updated_at: now, updated_by: INV.nome }));
+  for (let o = 0; o < recs.length; o += 500) {
+    const { error } = await db.from('inventario_diff').upsert(recs.slice(o, o + 500), { onConflict: 'sessione_id,chiave' });
+    if (error) { alert('Errore: ' + error.message); break; }
+  }
+  await carica();
+}
+
+/* ── Import file Amshop ── */
+function numIt(s) {
+  s = String(s ?? '').trim().replace(/"/g, '');
+  if (!s) return 0;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = parseFloat(s); return isNaN(n) ? 0 : n;
+}
+async function leggiFile(f) {
+  if (!f) return;
+  let tab;
+  try {
+    if (/\.xlsx?$/i.test(f.name)) {
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      tab = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+    } else {
+      const buf = await f.arrayBuffer();
+      let txt = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+      if (txt.includes('�')) txt = new TextDecoder('windows-1252').decode(buf);
+      const righeTxt = txt.split(/\r?\n/).filter(l => l.trim());
+      const sep = (righeTxt[0] || '').includes('\t') ? '\t' : ((righeTxt[0] || '').split(';').length > (righeTxt[0] || '').split(',').length ? ';' : ',');
+      tab = righeTxt.map(l => l.split(sep).map(c => c.trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"')));
+    }
+  } catch (e) { alert('Non riesco a leggere il file: ' + e.message); return; }
+  const hi = tab.findIndex(r => r.some(c => /^codice$/i.test(String(c).trim())) && r.some(c => /giacenz/i.test(c)));
+  if (hi < 0) { alert('Nel file non trovo le colonne "codice" e "giacenza".\nEsporta da Amshop il listino con la colonna giacenza.'); return; }
+  const H = tab[hi].map(c => String(c).trim().toLowerCase());
+  const col = re => H.findIndex(h => re.test(h));
+  const cC = col(/^codice$/), cB = col(/barcode|codice a barre|ean/), cD = col(/^descr/), cG = col(/giacenz/), cP = col(/^pr\.?\s*pub|^prezzo/);
+  const visti = new Map(); let doppi = 0;
+  tab.slice(hi + 1).forEach(r => {
+    const codice = String(r[cC] || '').trim(); if (!codice) return;
+    const k = codice.toUpperCase();
+    if (visti.has(k)) { doppi++; return; }
+    visti.set(k, { codice, barcode: cB >= 0 ? String(r[cB] || '').trim() : '', descrizione: cD >= 0 ? String(r[cD] || '').trim() : '', giacenza: n3(numIt(r[cG])), prezzo: cP >= 0 ? numIt(r[cP]) : null });
+  });
+  const art = [...visti.values()];
+  const conG = art.filter(x => x.giacenza !== 0);
+  if (!art.length) { alert('Il file non contiene articoli.'); return; }
+  daImportare = { file: f.name, art: conG };
+  const pz = conG.reduce((a, x) => a + x.giacenza, 0);
+  const neg = conG.filter(x => x.giacenza < 0).length;
+  document.getElementById('imp-prev').innerHTML =
+    `File: <b>${esc(f.name)}</b><br>Articoli con giacenza: <b>${conG.length}</b> · pezzi: <b>${INV.num(n3(pz))}</b>` +
+    (art.length - conG.length ? `<br>Articoli con giacenza 0 (ignorati): ${art.length - conG.length}` : '') +
+    (doppi ? `<br>Righe ripetute ignorate: ${doppi}` : '') +
+    (neg ? `<br>⚠️ Articoli con giacenza negativa: ${neg}` : '') +
+    (!conG.length ? '<div class="warn">⚠️ Tutte le giacenze sono 0: probabilmente il file non è quello giusto (serve il listino con le giacenze dell\'emporio).</div>' : '') +
+    (inv.amshop_import_at ? `<div class="warn">Sostituirà il file importato il ${INV.data(inv.amshop_import_at)} (${amshop.length} articoli). Le spunte già messe restano.</div>` : '') +
+    `<div style="margin-top:8px">Emporio: <b>${esc(inv.emporio)}</b> — controlla che il file sia di questo emporio.</div>`;
+  document.getElementById('btn-imp-ok').disabled = !conG.length;
+  document.getElementById('ov-imp').classList.add('open');
+}
+async function confermaImport() {
+  if (!daImportare) return;
+  const btn = document.getElementById('btn-imp-ok'); btn.disabled = true; btn.textContent = 'Importazione…';
+  try {
+    const { error: e1 } = await db.from('inventario_amshop').delete().eq('sessione_id', ID);
+    if (e1) throw e1;
+    const recs = daImportare.art.map(x => ({ ...x, sessione_id: ID }));
+    for (let o = 0; o < recs.length; o += 500) {
+      const { error } = await db.from('inventario_amshop').insert(recs.slice(o, o + 500));
+      if (error) throw error;
+    }
+    const { error: e2 } = await db.from('inventario_sessioni').update({ amshop_import_at: new Date().toISOString(), amshop_import_da: INV.nome, amshop_file: daImportare.file }).eq('id', ID);
+    if (e2) throw e2;
+    document.getElementById('ov-imp').classList.remove('open');
+    daImportare = null;
+    vista = 'ins';
+    await carica();
+  } catch (e) { alert('Errore durante l\'importazione: ' + e.message + '\nRiprova.'); }
+  btn.disabled = false; btn.textContent = '✓ Importa';
+}
+
+/* ── Stampa ed Excel ── */
+function stampa() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const lista = filtrate(q);
+  const titolo = { ins: 'Da inserire in Amshop', ver: 'Da verificare', ok: 'Uguali', tutti: 'Tutti gli articoli' }[vista];
+  document.getElementById('print-area').innerHTML = `<h2 style="font-size:16px;margin:0 0 4px">${esc(titolo)} — ${esc(inv.titolo || 'Inventario')} · ${esc(inv.emporio)}</h2>
+    <div style="font-size:11px;margin-bottom:8px">Stampato il ${INV.data(new Date().toISOString())} · ${lista.length} righe</div>
+    <table><thead><tr><th>✓</th><th>Codice</th><th>Barcode</th><th>Descrizione</th><th>Amshop</th><th>Contato</th><th>Diff.</th></tr></thead><tbody>
+    ${lista.map(v => `<tr><td>${v.inserito ? '✓' : '☐'}</td><td>${esc(v.codice)}</td><td>${esc(v.barcode)}</td><td>${esc(v.descrizione)}</td><td>${INV.num(v.giacenza)}</td><td><b>${v.cat === 'ver' ? '?' : INV.num(v.finale)}</b></td><td>${v.cat === 'ver' ? '' : (v.diff > 0 ? '+' : '') + INV.num(v.diff)}</td></tr>`).join('')}
+    </tbody></table>`;
+  window.print();
+}
+function esporta() {
+  if (typeof XLSX === 'undefined') { alert('Riprova tra un attimo.'); return; }
+  const riga = v => ({ 'Codice': v.codice, 'Barcode': v.barcode, 'Descrizione': v.descrizione, 'Giacenza Amshop': v.giacenza, 'Contato': v.cat === 'ver' ? '' : v.finale, 'Differenza': v.cat === 'ver' ? '' : v.diff, 'Note': [v.zero ? '0 confermato' : '', !v.inAmshop ? 'non in Amshop' : '', v.nonInApp ? 'non in app' : ''].filter(Boolean).join(', '), 'Inserito in Amshop': v.inserito ? 'sì' : '' });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(voci.filter(v => v.cat === 'ins').map(riga)), 'Da inserire in Amshop');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(voci.filter(v => v.cat === 'ver').map(riga)), 'Da verificare');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(voci.filter(v => v.cat === 'ok').map(riga)), 'Uguali');
+  const d = new Date();
+  XLSX.writeFile(wb, `Confronto_Amshop_${inv.emporio.replace(/\W+/g, '_')}_${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}.xlsx`);
+}
+
+init();
+</script>
+</body>
+</html>

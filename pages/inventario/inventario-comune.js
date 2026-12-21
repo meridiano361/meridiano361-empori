@@ -36,6 +36,17 @@ const INV_SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
     },
     // il responsabile inventario gestisce solo il proprio emporio; l'admin tutti
     puoGestire(emporio) { return INV.isAdmin || (INV.isResp && norm(emporio) === norm(INV.emporio)); },
+    // legge tutte le righe a blocchi da 1000 (Supabase ne restituisce al massimo 1000 per volta)
+    async tutte(crea) {
+      const out = [];
+      for (let o = 0; ; o += 1000) {
+        const { data, error } = await crea().range(o, o + 999);
+        if (error) return { data: out.length ? out : null, error };
+        out.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return { data: out, error: null };
+    },
     puoContare(emporio) { return INV.isAdmin || norm(emporio) === norm(INV.emporio); },
   };
   window.INV = INV;
