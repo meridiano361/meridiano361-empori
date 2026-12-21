@@ -805,12 +805,15 @@ async function registra(scansionaProssimo) {
   document.getElementById('btn-reg').disabled = true;
   await segnaInCorso(zonaId);
   let rimossi = [];
-  if (scelta === 'sostituisci') {
+  // "Aggiungi": una sola riga con la somma (prima si creava una seconda riga separata)
+  const giaPz = stessa.reduce((x, r) => x + (parseFloat(r.quantita) || 0), 0);
+  const qtyFinale = scelta === 'aggiungi' ? Math.round((giaPz + qty) * 1000) / 1000 : qty;
+  if (scelta === 'sostituisci' || scelta === 'aggiungi') {
     rimossi = stessa.map(r => ({ ...r }));
     await db.from('inventario_righe').delete().in('id', stessa.map(r => r.id));
     righe = righe.filter(r => !stessa.includes(r));
   }
-  const { data, error } = await db.from('inventario_righe').insert({ ...riga, sessione_id: ID, zona_id: zonaId, quantita: qty, operatore: INV.nome }).select().single();
+  const { data, error } = await db.from('inventario_righe').insert({ ...riga, sessione_id: ID, zona_id: zonaId, quantita: qtyFinale, operatore: INV.nome }).select().single();
   _salvando = false;
   document.getElementById('btn-reg').disabled = false;
   if (error) { if (!INV.erroreAccesso(error)) mostraErr('Errore: ' + error.message); return; }
@@ -818,7 +821,9 @@ async function registra(scansionaProssimo) {
   righe.unshift(data); chiudiPanel();
   document.getElementById('q').value = ''; document.getElementById('res').classList.remove('open');
   beep(); setVista('zona'); renderTutto(); renderLista(data.id);
-  mostraUndo(`Salvato: ${INV.num(qty)} × ${riga.descrizione || riga.codice_articolo}`, data.id, rimossi);
+  mostraUndo(scelta === 'aggiungi'
+    ? `Sommato: ${INV.num(giaPz)} + ${INV.num(qty)} = ${INV.num(qtyFinale)} × ${riga.descrizione || riga.codice_articolo}`
+    : `Salvato: ${INV.num(qty)} × ${riga.descrizione || riga.codice_articolo}`, data.id, rimossi);
   if (scansionaProssimo) avviaCamera(); else document.getElementById('q').focus();
 }
 // "Annulla" dopo ogni registrazione (8 secondi), per correggere subito un errore
