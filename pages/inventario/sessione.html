@@ -81,6 +81,11 @@
     .ic:hover{color:var(--R);background:var(--Rl)}
     .z-azioni{display:flex;gap:2px;margin-left:6px;flex-shrink:0;align-items:center}
     .col-sx,.col-dx{min-width:0}
+    .bcs-scelta{display:flex;flex-direction:column;gap:4px;margin:-2px 0 10px;font-size:13px;color:var(--S)}
+    .bcs-scelta label{display:flex;align-items:center;gap:8px;cursor:pointer;padding:3px 0}
+    .bcs-scelta input{width:17px;height:17px;accent-color:var(--R);margin:0}
+    #n-bc:disabled{background:#f1f5f9;color:#94a3b8}
+    .dc-warn{color:#c2410c;font-weight:700}
     .tempi .tp-tit{font-weight:900;color:var(--S);font-size:15px;margin-bottom:10px}
     .tp-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:8px}
     .tp-kpi>div{background:#f8fafc;border:1px solid var(--Gl);border-radius:12px;padding:10px 12px}
@@ -289,10 +294,15 @@
       <div class="p-title" id="p-title"></div>
       <div class="p-meta" id="p-meta"></div>
       <div id="p-nuovo" style="display:none">
-        <div style="font-size:12px;color:#9a3412;background:#fff7ed;border-radius:10px;padding:8px 10px;margin-bottom:8px">Prodotto non presente nell'app: registralo comunque. Codice e barcode sono obbligatori; l'amministratore riceverà una notifica per crearlo o sistemarlo.</div>
+        <div style="font-size:12px;color:#9a3412;background:#fff7ed;border-radius:10px;padding:8px 10px;margin-bottom:8px">Prodotto non presente nell'app: registralo comunque. Scrivi il <b>codice</b> e il <b>codice a barre</b> (i numeri sotto le barre dell'etichetta). Se il codice a barre non c'è, dichiaralo qui sotto. L'amministratore riceverà una notifica per creare il prodotto.</div>
         <div class="row2">
           <div><label class="lbl">Codice *</label><input class="inp" id="n-cod" autocomplete="off" oninput="this.value=this.value.toUpperCase()"></div>
-          <div><label class="lbl">Barcode *</label><input class="inp" id="n-bc" autocomplete="off" inputmode="numeric"></div>
+          <div><label class="lbl">Codice a barre *</label><input class="inp" id="n-bc" autocomplete="off" inputmode="numeric" placeholder="es. 8012345678901"></div>
+        </div>
+        <div class="bcs-scelta">
+          <label><input type="radio" name="n-bcs" value="" checked onchange="cambiaBcs()"> Ho scritto il codice a barre</label>
+          <label><input type="radio" name="n-bcs" value="non_trovato" onchange="cambiaBcs()"> Non lo trovo sull'etichetta</label>
+          <label><input type="radio" name="n-bcs" value="non_esiste" onchange="cambiaBcs()"> Il prodotto non ha codice a barre</label>
         </div>
         <div style="margin-bottom:8px"><label class="lbl">Descrizione</label><input class="inp" id="n-desc" autocomplete="off" placeholder="es. Sapone artigianale lavanda"></div>
       </div>
@@ -440,7 +450,7 @@ function daCreare() {
   const m = new Map();
   righe.filter(r => !r.prodotto_id).forEach(r => {
     const k = up(r.codice_barre) + '|' + up(r.codice_articolo);
-    const x = m.get(k) || { cod: r.codice_articolo || '', bc: r.codice_barre || '', desc: r.descrizione || '', pz: 0, chi: new Set(), zone: new Set() };
+    const x = m.get(k) || { cod: r.codice_articolo || '', bc: r.codice_barre || '', bcs: r.barcode_stato || '', desc: r.descrizione || '', pz: 0, chi: new Set(), zone: new Set() };
     x.pz += parseFloat(r.quantita) || 0; if (r.operatore) x.chi.add(r.operatore);
     const zn = (zonaById(r.zona_id) || {}).nome; if (zn) x.zone.add(zn);
     if (!x.desc && r.descrizione) x.desc = r.descrizione;
@@ -455,10 +465,14 @@ function renderDaCreare() {
   if (!arr.length) return;
   document.getElementById('dc-n').textContent = arr.length;
   document.getElementById('dc-lista').innerHTML = arr.map(x => {
-    const url = '/impostazioni.html?section=prodotti&nuovo=1&codice=' + encodeURIComponent(x.cod) + '&barcode=' + encodeURIComponent(x.bc) + '&descrizione=' + encodeURIComponent(x.desc);
+    // barcode uguale al codice = scritto per sbaglio: non lo passiamo all'anagrafica
+    const bcOk = x.bc && up(x.bc) !== up(x.cod) ? x.bc : '';
+    const url = '/impostazioni.html?section=prodotti&nuovo=1&codice=' + encodeURIComponent(x.cod) + '&barcode=' + encodeURIComponent(bcOk) + '&descrizione=' + encodeURIComponent(x.desc);
+    const bcInfo = bcOk ? esc(bcOk)
+      : `<span class="dc-warn">${x.bcs === 'non_esiste' ? 'senza codice a barre' : x.bcs === 'non_trovato' ? 'codice a barre non trovato' : 'codice a barre da verificare'}</span>`;
     return `<div class="dc-row">
       <div style="flex:1;min-width:0"><div class="it-desc">${esc(x.desc || 'Senza descrizione')}</div>
-      <div class="it-meta">${esc([x.cod, x.bc].filter(Boolean).join(' · '))} · ${INV.num(x.pz)} pz · ${esc([...x.zone].join(', '))} · contato da ${esc([...x.chi].join(', '))}</div></div>
+      <div class="it-meta">${esc(x.cod)} · ${bcInfo} · ${INV.num(x.pz)} pz · ${esc([...x.zone].join(', '))} · contato da ${esc([...x.chi].join(', '))}</div></div>
       <a class="btn-s" href="${url}" target="_blank" rel="noopener">＋ Crea in anagrafica</a>
     </div>`;
   }).join('');
@@ -813,8 +827,16 @@ function prodottoNuovo() {
   document.getElementById('n-bc').value = /^\d{6,}$/.test(v) ? v : '';
   document.getElementById('n-cod').value = /^\d{6,}$/.test(v) ? '' : up(v).slice(0, 40);
   document.getElementById('n-desc').value = '';
+  document.querySelector('input[name="n-bcs"][value=""]').checked = true; cambiaBcs();
   apriPanel();
   document.getElementById(document.getElementById('n-cod').value ? 'n-bc' : 'n-cod').focus();
+}
+function bcsScelto() { return (document.querySelector('input[name="n-bcs"]:checked') || {}).value || ''; }
+function cambiaBcs() {
+  const s = bcsScelto(), el = document.getElementById('n-bc');
+  el.disabled = !!s;
+  if (s) el.value = '';
+  el.placeholder = s === 'non_trovato' ? 'non trovato' : s === 'non_esiste' ? 'senza codice a barre' : 'es. 8012345678901';
 }
 function apriPanel() {
   document.getElementById('p-qty').value = '1';
@@ -853,10 +875,15 @@ async function registra(scansionaProssimo) {
   } else {
     const cod = up(document.getElementById('n-cod').value), bc = document.getElementById('n-bc').value.trim(), desc = document.getElementById('n-desc').value.trim();
     if (!cod) { alert('Il codice è obbligatorio.'); document.getElementById('n-cod').focus(); return; }
-    if (!bc) { alert('Il barcode è obbligatorio.'); document.getElementById('n-bc').focus(); return; }
-    const gia = trovaEsatto(bc) || trovaEsatto(cod);
+    const bcs = bcsScelto();
+    if (!bcs) {
+      if (!bc) { alert('Scrivi il codice a barre (i numeri sotto le barre).\n\nSe non c\'è, scegli "Non lo trovo sull\'etichetta" oppure "Il prodotto non ha codice a barre".'); document.getElementById('n-bc').focus(); return; }
+      if (up(bc) === cod) { alert('Il codice a barre non può essere uguale al codice.\n\nSono i numeri stampati sotto le barre (di solito 8 o 13 cifre). Se non c\'è, scegli una delle due opzioni qui sotto.'); document.getElementById('n-bc').focus(); return; }
+      if (!/^\d{8,14}$/.test(bc) && !confirm(`"${bc}" non sembra un codice a barre: di solito sono solo numeri, 8 o 13 cifre.\n\nSei sicuro che sia giusto?`)) { document.getElementById('n-bc').focus(); return; }
+    }
+    const gia = (bcs ? null : trovaEsatto(bc)) || trovaEsatto(cod);
     if (gia) { if (confirm(`Questo codice/barcode è già in anagrafica: "${gia.descrizione}". Usare quel prodotto?`)) { scegliProdotto(gia.id); qEl.value = qty; } return; }
-    riga = { prodotto_id: null, codice_articolo: cod, codice_barre: bc, descrizione: desc || null };
+    riga = { prodotto_id: null, codice_articolo: cod, codice_barre: bcs ? null : bc, barcode_stato: bcs || null, descrizione: desc || null };
   }
   // stesso prodotto già contato in questa zona → aggiungere o sostituire?
   const stessa = righe.filter(r => r.zona_id === zonaId && chiaveProdotto(r) === chiaveProdotto(riga));
@@ -915,9 +942,10 @@ async function avvisaAdmin(r, qty) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: INV_SUPA_KEY, Authorization: 'Bearer ' + INV_SUPA_KEY },
       body: JSON.stringify({
-        target: 'tutti', tipo: 'generali', operatore_ids: ids, url: '/impostazioni.html?section=prodotti&codice=' + encodeURIComponent(r.codice_articolo),
+        target: 'tutti', tipo: 'generali', operatore_ids: ids,
+        url: '/impostazioni.html?section=prodotti&nuovo=1&codice=' + encodeURIComponent(r.codice_articolo) + '&barcode=' + encodeURIComponent(r.codice_barre || '') + '&descrizione=' + encodeURIComponent(r.descrizione || ''),
         titolo: '📦 Inventario: prodotto da creare',
-        testo: `${INV.nome} (${inv.emporio}) ha contato un prodotto non presente nell'app: ${r.descrizione || 'senza descrizione'} · codice ${r.codice_articolo} · barcode ${r.codice_barre}. Crealo o sistemalo in Prodotti.`,
+        testo: `${INV.nome} (${inv.emporio}) ha contato un prodotto non presente nell'app: ${r.descrizione || 'senza descrizione'} · codice ${r.codice_articolo} · ${r.codice_barre ? 'barcode ' + r.codice_barre : r.barcode_stato === 'non_esiste' ? 'senza barcode' : 'barcode non trovato'}. Crealo o sistemalo in Prodotti.`,
       }),
     });
   } catch (_) {}
