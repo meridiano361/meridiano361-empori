@@ -79,6 +79,7 @@
     .nuovo{font-size:9px;font-weight:800;background:#ffedd5;color:#9a3412;border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:middle}
     .ic{background:none;border:none;cursor:pointer;color:var(--G);font-size:14px;padding:6px;border-radius:8px}
     .ic:hover{color:var(--R);background:var(--Rl)}
+    .z-azioni{display:flex;gap:2px;margin-left:6px;flex-shrink:0;align-items:center}
     .zchip{display:inline-block;font-size:10px;font-weight:700;background:#f1f5f9;color:#475569;border-radius:6px;padding:1px 6px;margin:2px 3px 0 0}
     /* overlay */
     .ov{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
@@ -414,7 +415,7 @@ function renderLista(flashId) {
       return `<div class="it" style="cursor:pointer" onclick="scegliZona(${z.id})">
         <div style="flex:1"><div class="it-desc">${esc(z.nome)} ${statoBadge(l)}</div>
         <div class="it-meta">${l ? (l.stato === 'completata' ? `Completata da ${esc(l.completata_da || '—')} · ${INV.dataOra(l.completata_at)}` : `Iniziata da ${esc(l.iniziata_da || '—')} · ${INV.dataOra(l.iniziata_at)}`) : 'Da fare'}</div></div>
-        <div class="it-qty" style="font-size:15px">${INV.num(n)} pz</div></div>`;
+        <div class="it-qty" style="font-size:15px">${INV.num(n)} pz</div>${zonaAzioni(z)}</div>`;
     }).join('');
   }
 }
@@ -445,14 +446,20 @@ function renderZone() {
       <div style="flex:1;min-width:0"><div class="z-name">${esc(z.nome)}</div>
       <div class="z-meta">${l ? (l.stato === 'completata' ? 'Completata da ' + esc(l.completata_da || '—') : 'In corso · ' + esc(l.iniziata_da || '—')) : 'Da fare'} · ${n} conteggi${z.created_by ? ' · creata da ' + esc(z.created_by) : ''}</div></div>
       ${statoBadge(l)}
-      ${puoModificareZona(z) ? `<button class="ic" title="Rinomina" onclick="event.stopPropagation();rinominaZona(${z.id})">✏️</button>` : ''}
-      ${gestore() ? `<button class="ic" title="Unisci a un'altra zona" onclick="event.stopPropagation();unisciZona(${z.id})">🔀</button>` : ''}
-      ${puoModificareZona(z) ? `<button class="ic" title="Elimina" onclick="event.stopPropagation();eliminaZona(${z.id})">🗑</button>` : ''}
+      ${zonaAzioni(z)}
     </div>`;
   }).join('') : `<div class="muted" style="padding:14px;text-align:center">${q ? 'Nessuna zona con questo nome: creala con il pulsante qui sopra.' : 'Nessuna zona ancora: creane una.'}</div>`;
 }
 // Admin e responsabile inventario: tutte le zone. Operatore: solo rinominare/eliminare le zone create da lui/lei.
 function puoModificareZona(z) { return !!z && (gestore() || (!!z.created_by && z.created_by === INV.nome)); }
+// Pulsanti Rinomina / Unisci / Elimina (usati in "Cambia zona" e in "Avanzamento zone")
+function zonaAzioni(z) {
+  const b = [];
+  if (puoModificareZona(z)) b.push(`<button class="ic" title="Rinomina" onclick="event.stopPropagation();rinominaZona(${z.id})">✏️</button>`);
+  if (gestore()) b.push(`<button class="ic" title="Unisci a un'altra zona" onclick="event.stopPropagation();unisciZona(${z.id})">🔀</button>`);
+  if (puoModificareZona(z)) b.push(`<button class="ic" title="Elimina" onclick="event.stopPropagation();eliminaZona(${z.id})">🗑</button>`);
+  return b.length ? `<div class="z-azioni">${b.join('')}</div>` : '';
+}
 function creaZonaDaInput() { const q = document.getElementById('z-q').value.trim(); const z = zone.find(x => nz(x.nome) === nz(q)); if (z) scegliZona(z.id); else if (q) creaZona(q); }
 async function creaZona(nome) {
   nome = nome.trim(); if (!nome) return;
