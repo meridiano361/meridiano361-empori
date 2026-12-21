@@ -81,6 +81,16 @@
     .ic:hover{color:var(--R);background:var(--Rl)}
     .z-azioni{display:flex;gap:2px;margin-left:6px;flex-shrink:0;align-items:center}
     .col-sx,.col-dx{min-width:0}
+    .tempi .tp-tit{font-weight:900;color:var(--S);font-size:15px;margin-bottom:10px}
+    .tp-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:8px}
+    .tp-kpi>div{background:#f8fafc;border:1px solid var(--Gl);border-radius:12px;padding:10px 12px}
+    .tp-kpi b{display:block;font-size:20px;color:var(--R)}
+    .tp-kpi span{font-size:11px;color:#64748b;line-height:1.35}
+    .tempi details{margin-top:6px}
+    .tempi summary{cursor:pointer;font-weight:800;font-size:13px;color:var(--S3);padding:4px 0}
+    .tp-tab{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}
+    .tp-tab th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--G);padding:4px 6px;border-bottom:1px solid var(--Gl)}
+    .tp-tab td{padding:5px 6px;border-bottom:1px solid #f1f5f9;color:var(--S)}
     #box-dacreare{border:1.5px solid #fed7aa;background:#fffbf5}
     .dc-sum{cursor:pointer;font-weight:800;color:#9a3412;font-size:14px}
     .dc-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #fde6cc}
@@ -319,6 +329,7 @@
     <button class="btn-s" onclick="esportaZona('xls')">⬇ Excel</button>
     <button class="btn-s" onclick="esportaZona('txt')">⬇ TXT</button>
   </div>
+  <div id="tempi"></div>
   <div id="lista"></div>
  </div>
 </div>
@@ -507,6 +518,59 @@ function amshopBadge(qAm, tot, esteso) {
   return `<span class="am ${cls}" title="Giacenza in Amshop confrontata con il totale contato in tutte le zone">Amshop <b>${INV.num(qAm)}</b> · contati ${INV.num(tot)}${d ? ` <b>(${d > 0 ? '+' : ''}${INV.num(d)})</b>` : ' ✓'}</span>`;
 }
 
+/* ── Tempi dell'inventario (dai conteggi: ogni registrazione ha data e ora) ── */
+const PAUSA_MIN = 15;   // oltre 15 minuti senza conteggi = pausa, non si conta come lavoro
+function durata(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 1) return '< 1 min';
+  const h = Math.floor(m / 60), r = m % 60;
+  return h ? `${h} h${r ? ' ' + r + ' min' : ''}` : `${r} min`;
+}
+// tempo di lavoro effettivo da una lista di orari: somma gli intervalli fra conteggi consecutivi
+// se sono vicini (≤ 15 min); a ogni ripresa dopo una pausa aggiunge 1 minuto per il primo conteggio
+function tempoAttivo(tempi) {
+  const t = tempi.map(x => new Date(x).getTime()).filter(x => !isNaN(x)).sort((a, b) => a - b);
+  if (!t.length) return 0;
+  let tot = 60000;
+  for (let i = 1; i < t.length; i++) { const g = t[i] - t[i - 1]; tot += g <= PAUSA_MIN * 60000 ? g : 60000; }
+  return tot;
+}
+function tempiHtml() {
+  if (!righe.length) return '';
+  const ts = righe.map(r => new Date(r.created_at).getTime()).filter(x => !isNaN(x));
+  const primo = Math.min(...ts), ultimo = Math.max(...ts);
+  const pezzi = righe.reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
+  const giorni = new Set(righe.map(r => INV.data(r.created_at))).size;
+  // per persona
+  const perOp = new Map();
+  righe.forEach(r => { const k = r.operatore || '—'; const x = perOp.get(k) || { t: [], n: 0, pz: 0 }; x.t.push(r.created_at); x.n++; x.pz += parseFloat(r.quantita) || 0; perOp.set(k, x); });
+  const ops = [...perOp.entries()].map(([nome, x]) => ({ nome, att: tempoAttivo(x.t), n: x.n, pz: x.pz })).sort((a, b) => b.att - a.att);
+  const orePersona = ops.reduce((a, o) => a + o.att, 0);
+  // per zona
+  const zz = zone.map(z => {
+    const rr = righe.filter(r => r.zona_id === z.id); if (!rr.length) return null;
+    const l = lavoroDi(z.id) || {};
+    const inizio = l.iniziata_at || rr.map(r => r.created_at).sort()[0];
+    const fine = l.stato === 'completata' && l.completata_at ? l.completata_at : null;
+    return { nome: z.nome, att: tempoAttivo(rr.map(r => r.created_at)), n: rr.length, pz: rr.reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0), fine, durata: fine ? new Date(fine) - new Date(inizio) : null };
+  }).filter(Boolean).sort((a, b) => b.att - a.att);
+  const ritmo = (pz, ms) => ms >= 5 * 60000 ? Math.round(pz / (ms / 3600000)) + ' pz/h' : '—';
+  return `<div class="box tempi">
+    <div class="tp-tit">⏱ Tempi dell'inventario</div>
+    <div class="tp-kpi">
+      <div><b>${durata(orePersona)}</b><span>lavoro effettivo<br>(somma di tutte le persone)</span></div>
+      <div><b>${ops.length}</b><span>persone</span></div>
+      <div><b>${giorni}</b><span>giorn${giorni === 1 ? 'o' : 'i'} di conta<br>${INV.data(new Date(primo).toISOString())}${giorni > 1 ? ' → ' + INV.data(new Date(ultimo).toISOString()) : ''}</span></div>
+      <div><b>${ritmo(pezzi, orePersona)}</b><span>ritmo medio<br>${INV.num(pezzi)} pezzi, ${righe.length} conteggi</span></div>
+    </div>
+    <details><summary>Per persona</summary><table class="tp-tab"><tr><th>Persona</th><th>Tempo</th><th>Conteggi</th><th>Pezzi</th><th>Ritmo</th></tr>
+      ${ops.map(o => `<tr><td>${esc(o.nome)}</td><td>${durata(o.att)}</td><td>${o.n}</td><td>${INV.num(o.pz)}</td><td>${ritmo(o.pz, o.att)}</td></tr>`).join('')}</table></details>
+    <details><summary>Per zona</summary><table class="tp-tab"><tr><th>Zona</th><th>Tempo di lavoro</th><th>Dall'inizio alla fine</th><th>Pezzi</th></tr>
+      ${zz.map(z => `<tr><td>${esc(z.nome)}</td><td>${durata(z.att)}</td><td>${z.durata != null ? durata(z.durata) : '<span class="muted">non finita</span>'}</td><td>${INV.num(z.pz)}</td></tr>`).join('')}</table></details>
+    <div class="muted" style="margin-top:8px">Calcolato dagli orari dei conteggi: le pause di oltre ${PAUSA_MIN} minuti senza conteggi non vengono contate. Il tempo prima del primo conteggio (preparazione) non è incluso.</div>
+  </div>`;
+}
+
 /* ── Rendering ── */
 function renderTutto() {
   document.title = 'Inventario ' + inv.emporio;
@@ -547,6 +611,7 @@ function setVista(v) { vista = v; ['zona','prod','zone'].forEach(k => document.g
 
 function renderLista(flashId) {
   aggiornaExpZone();
+  document.getElementById('tempi').innerHTML = vista === 'zone' && gestore() ? tempiHtml() : '';
   const el = document.getElementById('lista');
   const puoModificare = r => aperto() && (gestore() || r.operatore === INV.nome);
   if (vista === 'zona') {
