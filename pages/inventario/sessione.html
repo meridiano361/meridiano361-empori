@@ -83,6 +83,8 @@
     .am{display:inline-block;margin-top:5px;font-size:12px;border-radius:8px;padding:3px 8px;border:1px solid}
     .am-ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
     .am-diff{background:#fff7ed;color:#9a3412;border-color:#fed7aa}
+    .am-op{display:inline-block;margin-top:5px;font-size:12px;color:#475569;line-height:1.45}
+    div.am-op{display:block;background:#f8fafc;border-radius:8px;padding:6px 9px}
     .zchip{display:inline-block;font-size:10px;font-weight:700;background:#f1f5f9;color:#475569;border-radius:6px;padding:1px 6px;margin:2px 3px 0 0}
     /* overlay */
     .ov{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
@@ -192,6 +194,7 @@
     <button class="btn-s" id="btn-riapri" style="display:none" onclick="cambiaStato('aperto')">🔓 Riapri</button>
     <button class="btn-s" id="btn-confronto" style="display:none" onclick="location.href='confronto.html?id='+ID">📊 Confronto Amshop</button>
     <button class="btn-s" onclick="exportXLS()">⬇ Excel</button>
+    <button class="btn-s" onclick="location.href='istruzioni.html'">❔ Istruzioni</button>
   </div>
 </div>
 
@@ -346,7 +349,7 @@ async function ricarica() {
 let amshop = null, amshopAt = null;
 const UP = s => String(s || '').trim().toUpperCase();
 async function caricaAmshop() {
-  if (!inv || !inv.amshop_import_at || !gestore()) { amshop = null; amshopAt = null; return; }
+  if (!inv || !inv.amshop_import_at) { amshop = null; amshopAt = null; return; }
   if (amshop && amshopAt === inv.amshop_import_at) return;
   const { data, error } = await INV.tutte(() => db.from('inventario_amshop').select('codice,barcode,giacenza').eq('sessione_id', ID).order('id'));
   if (error && !data) return;
@@ -370,8 +373,12 @@ function totContato(prodId, cod, bc) {
   return righe.filter(r => prodId ? r.prodotto_id === prodId : (UP(r.codice_articolo) === UP(cod) && UP(r.codice_barre) === UP(bc)))
     .reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
 }
-function amshopBadge(qAm, tot) {
+function amshopBadge(qAm, tot, esteso) {
   if (qAm == null) return '';
+  // Operatori: solo un riferimento discreto in grigio, senza differenze né colori
+  if (!gestore()) return esteso
+    ? `<div class="am-op">ℹ︎ Amshop indica <b>${INV.num(qAm)}</b> pz in tutto il negozio. È solo un riferimento: possono esserci vendite, errori o pezzi in altre zone. <b>Scrivi quello che conti tu.</b></div>`
+    : `<span class="am-op">Amshop ${INV.num(qAm)} · solo riferimento</span>`;
   const d = tot - qAm;
   const cls = d === 0 ? 'am-ok' : 'am-diff';
   return `<span class="am ${cls}" title="Giacenza in Amshop confrontata con il totale contato in tutte le zone">Amshop <b>${INV.num(qAm)}</b> · contati ${INV.num(tot)}${d ? ` <b>(${d > 0 ? '+' : ''}${INV.num(d)})</b>` : ' ✓'}</span>`;
@@ -600,7 +607,7 @@ function scegliProdotto(id) {
   document.getElementById('p-title').textContent = p.descrizione;
   const giaQui = righe.filter(r => r.prodotto_id === p.id && r.zona_id === zonaId).reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
   document.getElementById('p-meta').innerHTML = esc([p.codice, p.barcode].filter(Boolean).join(' · ') + (giaQui ? ` · già contati qui: ${INV.num(giaQui)}` : ''))
-    + (amshop ? '<br>' + amshopBadge(amshopQta(p.codice, p.barcode), totContato(p.id)) : '');
+    + (amshop ? '<br>' + amshopBadge(amshopQta(p.codice, p.barcode), totContato(p.id), true) : '');
   document.getElementById('p-nuovo').style.display = 'none';
   apriPanel();
 }
