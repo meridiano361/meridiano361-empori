@@ -310,6 +310,7 @@
 <body class="pb-32">
     <script src="scripts/nav-script.js"></script>
 <script src="scripts/stato-pagina.js"></script>
+<script src="scripts/orari-settimana.js"></script>
 <script src="scripts/auth-fetch.js"></script>
 
     <!-- ACCESSO NEGATO -->
@@ -8378,6 +8379,8 @@
                 Variabili: <code style="background:#f1f5f9;padding:1px 4px;border-radius:3px">{nome}</code>
                 <code style="background:#f1f5f9;padding:1px 4px;border-radius:3px;margin-left:4px">{prodotto}</code>
                 <code style="background:#f1f5f9;padding:1px 4px;border-radius:3px;margin-left:4px">{emporio}</code>
+                <code style="background:#f1f5f9;padding:1px 4px;border-radius:3px;margin-left:4px" title="Orari di apertura dell'emporio da oggi a domenica, presi da Turni → Orari e dai turni della settimana">{orari}</code>
+                <div style="margin-top:4px">{orari} = orari di apertura dell'emporio da oggi a domenica (da Turni → Orari e dai turni della settimana), un giorno per riga.</div>
               </div>
               <div class="msg-actions">
                 <button class="btn btn-outline btn-sm" onclick="iOpenOrdineRitiroMsgModal()"><i class="fas fa-pen"></i> Modifica</button>
@@ -8843,12 +8846,13 @@ function _waPhone(tel){
       return '';
     }
 
-    function iEseguiProvaWa() {
+    async function iEseguiProvaWa() {
       const telInput = document.getElementById('i-prova-tel');
       const tel = (telInput?.value || '').replace(/\D/g,'');
       if (!tel || tel.length < 9) { showToast('Inserisci un numero valido', 'err'); return; }
       localStorage.setItem('m361_prova_tel', telInput.value.trim());
-      const testo = _iBuildProvaMsgTesto(_iProvaWaTipo);
+      let testo = _iBuildProvaMsgTesto(_iProvaWaTipo);
+      if (testo && window.M361Orari) testo = await M361Orari.compila(db, testo, currentUser?.emporio || 'Cremona');
       if (!testo) { showToast('Messaggio non disponibile', 'err'); return; }
       window.open(_iWaUrl(tel, testo), '_blank');
       document.getElementById('i-prova-wa-panel').style.display = 'none';

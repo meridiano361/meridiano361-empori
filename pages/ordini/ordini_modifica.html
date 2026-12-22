@@ -875,7 +875,15 @@
             wa.style.display = tel ? '' : 'none';
             if (tel) wa.href = _linkWaPronta(null);              // link pronto subito (testo predefinito)
             document.getElementById('modal-merce-pronta').style.display = 'flex';
-            if (tel) _caricaTplPronta().then(tpl => { if (tpl) wa.href = _linkWaPronta(tpl); });   // poi, se c'è, il testo personalizzato
+            if (tel) _caricaTplPronta().then(async tpl => {   // poi, se c'è, il testo personalizzato (con gli orari della settimana)
+                if (!tpl) return;
+                wa.href = _linkWaPronta(tpl);
+                if (/\{orari\}/i.test(tpl) && window.M361Orari) {
+                    const orari = await M361Orari.testo(_supabase, document.getElementById('select-emporio')?.value || '');
+                    wa.href = _linkWaPronta(tpl, orari);
+                    if (!orari) wa.onclick = () => { alert('Gli orari di questo emporio non sono impostati in Turni → Orari.\n\nNel messaggio WhatsApp scrivili a mano prima di inviare.'); };
+                }
+            });
         }
         function chiudiPopupPronta() { document.getElementById('modal-merce-pronta').style.display = 'none'; }
         async function popupProntaAvvisato() {
@@ -891,11 +899,11 @@
                 return data?.testo || null;
             } catch (_) { return null; }
         }
-        function _linkWaPronta(tpl) {
+        function _linkWaPronta(tpl, orari) {
             const def = _isSpedizione()
                 ? `Ciao {nome}! 👋\nLa tua merce{prodotto} è pronta e verrà spedita a breve. Ti faremo sapere quando parte. A presto!`
                 : `Ciao {nome}! 👋\nLa tua merce{prodotto} è pronta per il ritiro da Meridiano 361 - {emporio}. Puoi venire quando preferisci. A presto!`;
-            const msg = (tpl || def).replace(/\{nome\}/gi, _nomeCliente()).replace(/\{prodotto\}/gi, '').replace(/\{emporio\}/gi, document.getElementById('select-emporio')?.value || '');
+            const msg = (tpl || def).replace(/\{nome\}/gi, _nomeCliente()).replace(/\{prodotto\}/gi, '').replace(/\{emporio\}/gi, document.getElementById('select-emporio')?.value || '').replace(/\{orari\}/gi, orari || '[orari]');
             const s2 = String(_telCliente()).trim(); let d = s2.replace(/\D/g, '');
             if (d.startsWith('00')) d = d.slice(2); else if (!s2.startsWith('+') && !(d.startsWith('39') && d.length >= 11)) d = '39' + d;
             return `whatsapp://send?phone=${d}&text=${encodeURIComponent(msg)}`;
@@ -2198,6 +2206,7 @@
         }
     </script>
 
+    <script src="../../scripts/orari-settimana.js"></script>
     <script src="../../scripts/ui-helpers.js"></script>
     <script src="../../scripts/auth.js"></script>
     <script src="../../scripts/nav-script.js"></script>
