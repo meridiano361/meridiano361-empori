@@ -2070,7 +2070,7 @@ function updateWaField() {
 
 // ── WA buttons ────────────────────────────────────────────────────────────────
 function renderWaButtons(cliente) {
-  const phone = (cliente.telefono || '').replace(/[^\d]/g,'');
+  const phone = (cliente.telefono || '').replace(/[^\d+]/g,'');
   const wrap = document.getElementById('wa-btn-list');
   if (!phone) {
     wrap.innerHTML = '<div style="font-size:13px;color:#94a3b8">Nessun numero per aprire WA</div>';
@@ -2198,7 +2198,7 @@ function _getConsentMsgTesto() {
 }
 
 function sendConsentWa() {
-  const phone = (document.getElementById('f-telefono')?.value || '').replace(/[^\d]/g,'');
+  const phone = (document.getElementById('f-telefono')?.value || '').replace(/[^\d+]/g,'');
   if (!phone) { showToast('Nessun numero di telefono'); return; }
   const nome = (document.getElementById('f-nome')?.value || '').trim();
   const url = _consentUrl();
@@ -3074,14 +3074,14 @@ function _bdWaUrlByTipo(c, tipo) {
   const testo = _decodeTplText(allMsgTemplates.find(m => m.tipo === tipo)?.testo || '');
   const nome = titleCase(c.nome || c.cognome || '');
   const testoFinal = testo.replace(/\{nome\}/gi, () => nome);
-  const tel = (c.telefono || '').replace(/[^\d]/g, '');
+  const tel = (c.telefono || '').replace(/[^\d+]/g, '');
   return _waUrl(tel, testoFinal);
 }
 function _bdSendWA(c, tipo) {
   const testo = _decodeTplText(allMsgTemplates.find(m => m.tipo === tipo)?.testo || '');
   const nome = titleCase(c.nome || c.cognome || '');
   const testoFinal = testo.replace(/\{nome\}/gi, () => nome);
-  const tel = (c.telefono || '').replace(/[^\d]/g, '');
+  const tel = (c.telefono || '').replace(/[^\d+]/g, '');
   _openWADirect(tel, testoFinal);
 }
 function _bdWaUrl(c) {
@@ -4172,7 +4172,7 @@ function renderTessereTab() {
            <i class="fas fa-rotate"></i> Rinnova
          </button>`
       : '';
-    const tel = (c?.telefono||'').replace(/\D/g,'');
+    const tel = (c?.telefono||'').replace(/[^\d+]/g,'');
     const digCartaUrl = (t.slug ? `${location.origin}/tessera/${t.slug}` : t.token ? `${location.origin}/pages/tessere/carta.html?t=${t.token}` : '');
     const digitaleBtn = (!t.ha_carta_digitale && isAttiva && c)
       ? `<button class="btn btn-sm" onclick="event.stopPropagation();avviaConversioneRiga('${t.cliente_id}','${t.id}')"
@@ -5384,7 +5384,7 @@ function renderDigitale() {
              </div>`)
       : '';
 
-    const tel = (c.telefono || '').replace(/\D/g,'');
+    const tel = (c.telefono || '').replace(/[^\d+]/g,'');
     const cartaUrl = t.slug
       ? `${location.origin}/tessera/${t.slug}`
       : `${location.origin}/pages/tessere/carta.html?t=${t.token || ''}`;
@@ -5644,7 +5644,7 @@ function rinviaLinkWA(clienteId, tesseraId) {
   const c = allClienti.find(x => String(x.id) === String(clienteId));
   const t = allTessere.find(x => x.id === tesseraId);
   if (!c || !t) return;
-  const tel = (c.telefono||'').replace(/\D/g,'');
+  const tel = (c.telefono||'').replace(/[^\d+]/g,'');
   if (!tel) { alert('Nessun numero di telefono per questo cliente.'); return; }
   const cartaUrl = t.slug
     ? `${location.origin}/tessera/${t.slug}`
@@ -5825,7 +5825,7 @@ async function inviaWADopoConversione() {
   const importo   = conSpesa ? (parseFloat(document.getElementById('converti-spesa-importo').value) || 0) : 0;
   const t = allTessere.find(x => x.id === _convertiTesseraId);
   const c = allClienti.find(x => String(x.id) === String(_convertiClienteId));
-  const tel = _converti_waData?.tel || (c?.telefono||'').replace(/\D/g,'');
+  const tel = _converti_waData?.tel || (c?.telefono||'').replace(/[^\d+]/g,'');
 
   if (conSpesa && importo <= 0) { showToast('Inserisci l\'importo della spesa','err'); document.getElementById('converti-spesa-importo').focus(); return; }
   if (conSpesa && importo > 0 && t) {
@@ -5994,7 +5994,7 @@ async function confermaConversione() {
     }
 
     // Prepara dati WA (inviato solo se l'operatore clicca il pulsante nello step 3)
-    const tel = (c?.telefono||'').replace(/\D/g,'');
+    const tel = (c?.telefono||'').replace(/[^\d+]/g,'');
     const cartaUrl = `${location.origin}/tessera/${slug}`;
     const testoWaBase = _getDigLinkMsgTesto().replace(/{nome}/g, c.nome||'').replace(/{url}/g, cartaUrl);
     _converti_waData = tel ? { tel, testo: testoWaBase, cartaUrl } : null;
@@ -6427,7 +6427,7 @@ async function aggiungiTimbroOmaggio(tesseraId) {
   await setTimbriOmaggio(tesseraId, (t.timbri_attuali || 0) + 1);
   const tUpd = allTessere.find(x => x.id === tesseraId);
   const c    = allClienti.find(x => x.id === t.cliente_id);
-  const tel  = (c?.telefono || '').replace(/\D/g, '');
+  const tel  = (c?.telefono || '').replace(/[^\d+]/g, '');
   if (!tel || !(tUpd?.token || tUpd?.slug)) return;
   const nome = c ? `${c.nome||''} ${c.cognome||''}`.trim() : '';
   const timbriNuovi = tUpd?.timbri_attuali || 0;
@@ -6545,7 +6545,7 @@ function salvaSpesa() {
   const cMap = new Map(allClienti.map(x => [x.id, x]));
   const t = tMap.get(_digSpesaTesseraId);
   const c = t ? cMap.get(t.cliente_id) : null;
-  const tel = (c?.telefono || '').replace(/\D/g,'');
+  const tel = (c?.telefono || '').replace(/[^\d+]/g,'');
 
   const tipo           = t.tipo || 'standard';
   const euroTimbro     = digEuroTimbro(tipo);
