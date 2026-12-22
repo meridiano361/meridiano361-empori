@@ -164,6 +164,16 @@
     .btn-sec:hover { background:#f8fafc; }
     .btn-pri { background:#B5453A; color:white; font-weight:800; padding:10px 20px; border-radius:10px; font-size:14px; display:flex; align-items:center; gap:6px; flex:1; justify-content:center; }
 
+    /* ── Cartelle per giro di verifica ── */
+    .cps-cartella{margin-bottom:14px}
+    .cps-cartella>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;font-weight:800;color:#1e293b}
+    .cps-cartella>summary::-webkit-details-marker{display:none}
+    .cps-cartella>summary i{color:#B5453A;font-size:16px}
+    .cps-cartella[open]>summary{border-color:#B5453A;margin-bottom:10px}
+    .cps-c-tit{font-size:15px}
+    .cps-c-n{font-size:12px;font-weight:700;color:#64748b;background:#f1f5f9;border-radius:999px;padding:2px 10px}
+    .cps-c-sedi{font-size:12px;font-weight:600;color:#94a3b8;margin-left:auto}
+    .cps-c-body{padding-left:6px}
     /* ── Firma ── */
     #firma-wrap { border:1.5px solid #e2e8f0; border-radius:10px; overflow:hidden; position:relative; height:90px; background:#fafafa; }
     #firma-canvas { display:block; width:100%; height:100%; cursor:crosshair; touch-action:none; }
@@ -718,7 +728,7 @@ function renderVerifiche(list){
     return;
   }
   const isIncaricato = !!_currentUser?.is_incaricato_primo_soccorso;
-  el.innerHTML = list.map((v)=>{
+  const card = (v)=>{
     const items = Array.isArray(v.items) ? v.items : [];
     const getIt = id => items.find(i=>i.id===id);
     const itemDefs = getItemsForLocation(v.location);
@@ -752,6 +762,7 @@ function renderVerifiche(list){
           ${v.is_bozza ? `<span style="background:#f1f5f9;border:1px solid #cbd5e1;color:#64748b;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;white-space:nowrap"><i class="fas fa-pencil" style="margin-right:4px"></i>Bozza</span>` : ''}
           ${firmaMancante ? `<button title="Manca la firma dell'incaricato di primo soccorso: clicca per firmare." onclick="event.stopPropagation();apriFirmaIncaricato(${v.id})" style="background:#fef9c3;border:1px solid #fde68a;color:#92400e;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit"><i class="fas fa-signature" style="margin-right:4px"></i>Manca firma incaricato P.S.</button>` : ''}
           ${stato}
+          <button onclick="event.stopPropagation();esportaPdfVerifica(${v.id})" title="Esporta questa verifica in PDF" style="background:#fff;border:1px solid #cbd5e1;color:#334155;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit"><i class="fas fa-file-pdf" style="margin-right:4px;color:#B5453A"></i>PDF</button>
           ${isIncaricato ? `<button onclick="event.stopPropagation();modificaVerifica(${v.id})" style="background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit"><i class="fas fa-pencil" style="margin-right:4px"></i>Modifica</button>` : ''}
           <button onclick="event.stopPropagation();eliminaVerifica(${v.id})" class="vc-del"><i class="fas fa-trash"></i></button>
         </div>
@@ -760,7 +771,40 @@ function renderVerifiche(list){
         <div class="check-list">${renderItemsReadonly(items, itemDefs)}</div>
       </div>
     </div>`;
+  };
+  // Cartelle per giro di verifica (ogni 3 mesi: marzo, giugno, settembre, dicembre).
+  // Ogni verifica va nella cartella del mese di giro più vicino (es. 22/12/2026 e 10/01/2027 → Dicembre 2026).
+  const cartelle = new Map();
+  list.forEach(v => {
+    const k = _cartellaVerifica(v.data_verifica);
+    if(!cartelle.has(k.key)) cartelle.set(k.key, { ...k, items: [] });
+    cartelle.get(k.key).items.push(v);
+  });
+  const ordinate = [...cartelle.values()].sort((x, y) => y.key.localeCompare(x.key));
+  el.innerHTML = ordinate.map((c, i) => {
+    const aperta = _cartelleAperte.has(c.key) || (!_cartelleAperte.size && i === 0);
+    const sedi = [...new Set(c.items.map(v => EMPORIO_LABEL[v.emporio] || v.emporio).filter(Boolean))].join(' · ');
+    return `<details class="cps-cartella" data-k="${c.key}" ${aperta ? 'open' : ''} ontoggle="_toggleCartella(this)">
+      <summary><i class="fas fa-folder${aperta ? '-open' : ''}"></i><span class="cps-c-tit">${c.titolo}</span>
+        <span class="cps-c-n">${c.items.length} verific${c.items.length === 1 ? 'a' : 'he'}</span><span class="cps-c-sedi">${esc(sedi)}</span></summary>
+      <div class="cps-c-body">${c.items.map(card).join('')}</div>
+    </details>`;
   }).join('');
+}
+const _MESI_CPS = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+function _cartellaVerifica(data){
+  const d = new Date((data || today()) + 'T12:00:00');
+  // mese di giro più vicino: 3, 6, 9, 12 (gennaio torna a dicembre dell'anno prima)
+  let m = d.getMonth() + 1, y = d.getFullYear();
+  let giro = Math.round(m / 3) * 3;
+  if(giro === 0){ giro = 12; y -= 1; }
+  return { key: `${y}-${String(giro).padStart(2,'0')}`, titolo: `${_MESI_CPS[giro - 1]} ${y}` };
+}
+const _cartelleAperte = new Set();
+function _toggleCartella(el){
+  const k = el.dataset.k;
+  if(el.open) _cartelleAperte.add(k); else _cartelleAperte.delete(k);
+  const ic = el.querySelector('summary i'); if(ic) ic.className = 'fas fa-folder' + (el.open ? '-open' : '');
 }
 
 
@@ -1080,7 +1124,77 @@ function chiudiModal(){
   _editingVerificaId = null;
 }
 
-async function modificaVerifica(id){
+// ── PDF di una verifica salvata, direttamente dall'elenco ──
+// Carica la verifica nel modulo (senza aprirlo) e stampa con le firme SALVATE nella verifica,
+// non con quella di chi sta guardando.
+let _firmeStampa = null;
+async function esportaPdfVerifica(id){
+  const v = _verificheCache.find(x=>x.id===id);
+  if(!v) return;
+  const editPrima = _editingVerificaId;
+  await modificaVerifica(id, true);
+  _editingVerificaId = editPrima;
+  _firmeStampa = {
+    inc: v.firma || null,
+    del: v.firma_delegato || null,
+    compilatore: v.incaricato || '',
+    incNome: v.firma_incaricato_nome || (v.firma_delegato ? '' : (v.incaricato || '')),
+  };
+  document.getElementById('st-data').value  = v.data_verifica || today();
+  document.getElementById('st-luogo').value = v.location || '';
+  try { await _eseguiStampa(); } finally { _firmeStampa = null; }
+}
+
+// ── Controfirma dell'incaricato P.S. su una verifica salvata (bottone "Manca firma incaricato P.S.") ──
+let _firmaAddId = null, _firmaAddDrawing = false;
+function _nomeUtente(){ return [_currentUser?.nome, _currentUser?.cognome].filter(Boolean).join(' ').trim() || _currentUser?.email || ''; }
+async function apriFirmaIncaricato(id){
+  const v = _verificheCache.find(x=>x.id===id);
+  if(!v) return;
+  if(!(_currentUser?.is_incaricato_primo_soccorso || (typeof isAdmin === 'function' && isAdmin()))){
+    alert('La verifica deve essere firmata da un incaricato di primo soccorso.');
+    return;
+  }
+  _firmaAddId = id;
+  const firmaProfilo = _currentUser?.firma_url && !_currentUser.firma_url.match(/\.pdf(\?|$)/i) ? _currentUser.firma_url : null;
+  if(firmaProfilo){
+    const ok = await _confirmCustom(`Firmare la verifica del ${fmtDate(v.data_verifica)} (${v.incaricato||''}) con la firma salvata nel tuo profilo?`, 'Sì, firma', 'Annulla');
+    if(!ok) return;
+    await _registraFirmaIncaricato(firmaProfilo);
+    return;
+  }
+  // nessuna firma nel profilo: si firma a mano
+  document.getElementById('modal-firma-inc-bg').style.display = 'flex';
+  setTimeout(_initFirmaAdd, 50);
+}
+function _initFirmaAdd(){
+  const c = document.getElementById('firma-add-canvas'); if(!c) return;
+  const ctx = c.getContext('2d');
+  ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.strokeStyle = '#1e293b';
+  c.onpointerdown = e => { _firmaAddDrawing = true; c.setPointerCapture(e.pointerId); const p = _firmaPos(c,e); ctx.beginPath(); ctx.moveTo(p.x,p.y); };
+  c.onpointermove = e => { if(!_firmaAddDrawing) return; const p = _firmaPos(c,e); ctx.lineTo(p.x,p.y); ctx.stroke(); };
+  c.onpointerup = c.onpointercancel = () => { _firmaAddDrawing = false; };
+}
+function _clearFirmaAdd(){
+  const c = document.getElementById('firma-add-canvas'); if(!c) return;
+  c.getContext('2d').clearRect(0,0,c.width,c.height);
+}
+async function _salvaFirmaIncaricato(){
+  const c = document.getElementById('firma-add-canvas');
+  if(!c || _firmaVuota2(c)){ alert('Disegna la firma nel riquadro.'); return; }
+  await _registraFirmaIncaricato(c.toDataURL('image/png'));
+  document.getElementById('modal-firma-inc-bg').style.display = 'none';
+  _clearFirmaAdd();
+}
+async function _registraFirmaIncaricato(firma){
+  if(!_firmaAddId) return;
+  const { error } = await db.from('cassetta_verifiche').update({ firma, firma_incaricato_nome: _nomeUtente() }).eq('id', _firmaAddId);
+  if(error){ alert('Errore: ' + error.message); return; }
+  _firmaAddId = null;
+  await loadVerifiche();
+}
+
+async function modificaVerifica(id, soloCarica){
   const v = _verificheCache.find(x=>x.id===id);
   if(!v) return;
   _editingVerificaId = id;
@@ -1144,6 +1258,8 @@ async function modificaVerifica(id){
     }
     _scadCheck(item.id);
   });
+
+  if(soloCarica) return;   // usato per il PDF dall'elenco: il modulo resta chiuso
 
   // Firma: mostra come nuova verifica (ruolo-dipendente)
   _aggiornaFirmaModal();
@@ -1330,17 +1446,21 @@ async function _eseguiStampa(){
   const logoSrc  = logoFile ? `${origin}/assets/images/${logoFile}.png` : '';
 
   // Firma incaricato (con crop in-memory)
+  const _noPdf = u => u && !String(u).match(/\.pdf(\?|$)/i) ? u : null;
+  const ov = _firmeStampa;   // stampa dall'elenco: firme salvate nella verifica
   const firmaProfileRaw = _currentUser?.firma_url || null;
-  const firmaIncRaw  = firmaProfileRaw && !firmaProfileRaw.match(/\.pdf(\?|$)/i) ? firmaProfileRaw : null;
+  const firmaIncRaw  = ov ? _noPdf(ov.inc) : _noPdf(firmaProfileRaw);
   const firmaIncUrl  = await _cropFirmaForPDF(firmaIncRaw);
 
   // Firma delegato (con crop in-memory)
   const delSel  = document.getElementById('nv-delegato');
   const delVal  = delSel?.value||'';
-  const delNome = delVal ? (delSel.selectedOptions[0]?.text?.replace(/ ✓$/,'').trim()||'') : '';
+  let delNome = delVal ? (delSel.selectedOptions[0]?.text?.replace(/ ✓$/,'').trim()||'') : '';
   const delOp   = delVal ? _operatoriConFirma.find(o=>String(o.id)===String(delVal)) : null;
-  const delFirmaRaw = delOp?.firma_url && !delOp.firma_url.match(/\.pdf(\?|$)/i) ? delOp.firma_url : null;
+  let delFirmaRaw = delOp?.firma_url && !delOp.firma_url.match(/\.pdf(\?|$)/i) ? delOp.firma_url : null;
+  if(ov){ delNome = ov.del ? ov.compilatore : ''; delFirmaRaw = _noPdf(ov.del); }
   const firmaDelUrl = await _cropFirmaForPDF(delFirmaRaw);
+  const nomeIncaricato = ov ? ov.incNome : incari;
 
   // Helper: firma HTML box — firma larga quanto la linea sottostante
   const firmaBox = (url, nome, label) => {
@@ -1360,7 +1480,7 @@ async function _eseguiStampa(){
     <div style="margin-top:28px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px">
       <div style="font-size:11px;font-weight:700;color:#1e293b">${sedData}</div>
       <div style="display:flex;gap:32px;align-items:flex-end">
-        ${firmaBox(firmaIncUrl, incari, 'Firma incaricato')}
+        ${firmaBox(firmaIncUrl, nomeIncaricato, 'Firma incaricato')}
         ${delNome ? firmaBox(firmaDelUrl, delNome, 'Firma delegato') : ''}
       </div>
     </div>`;
