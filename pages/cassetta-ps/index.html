@@ -586,6 +586,22 @@ function _onLocTipoChange(){
   renderTabellaForm();
 }
 
+// Riga "Sede · Luogo · Indirizzo" sotto l'intestazione del PDF
+function _infoLuogoPdf(empKey, emp){
+  const e = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  let tipo = document.getElementById('nv-loc-tipo')?.value || '';
+  let det  = (document.getElementById('nv-loc-detail')?.value || '').trim();
+  if(!tipo && !det){   // verifiche vecchie: luogo salvato come "Tipo — dettaglio"
+    const loc = (document.getElementById('nv-location')?.value || '').trim();
+    const i = loc.indexOf(' — ');
+    if(i >= 0){ tipo = loc.slice(0, i); det = loc.slice(i + 3); } else tipo = loc;
+  }
+  if(!det && tipo === 'Emporio') det = EMPORIO_ADDR[empKey] || '';
+  const campo = (lbl, val) => val ? `<div><span style="font-size:8px;font-weight:700;color:#94a3b8;letter-spacing:.06em;text-transform:uppercase;margin-right:6px">${lbl}</span><strong style="font-size:11px;color:#1e293b">${e(val)}</strong></div>` : '';
+  const html = campo('Sede', emp) + campo('Luogo', tipo) + campo(tipo === 'Automezzo' ? 'Targa' : 'Indirizzo', det);
+  return html ? `<div style="display:flex;flex-wrap:wrap;gap:6px 28px;align-items:baseline;margin:-4px 0 16px;padding-bottom:10px;border-bottom:1px solid #e2e8f0">${html}</div>` : '';
+}
+
 function _buildLocation(){
   const tipo = document.getElementById('nv-loc-tipo').value;
   const det  = (document.getElementById('nv-loc-detail')?.value||'').trim();
@@ -1360,7 +1376,8 @@ async function _eseguiStampa(){
         <div style="font-size:13px;font-weight:900;color:#1e293b;letter-spacing:.04em;text-transform:uppercase">VERIFICA CASSETTA PRONTO SOCCORSO</div>
         ${note?`<div style="font-size:10px;color:#64748b;margin-top:4px">Note: <strong style="color:#1e293b">${note}</strong></div>`:''}
       </div>
-    </div>`;
+    </div>
+    ${_infoLuogoPdf(empKey, emp)}`;
 
   // Costruisce righe per gruppo
   const buildRows = (obbl) => {
