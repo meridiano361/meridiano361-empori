@@ -357,7 +357,7 @@
             <img id="firma-inc-img" src="" alt="Firma" style="max-height:70px;max-width:100%;object-fit:contain;display:block;margin:0 auto">
           </div>
           <div id="firma-inc-mancante" style="display:none;font-size:13px;color:#92400e;background:#fef9c3;border:1px solid #fde68a;border-radius:10px;padding:12px;line-height:1.6">
-            <i class="fas fa-triangle-exclamation" style="margin-right:6px"></i>Non hai ancora caricato la firma.<br>
+            <i class="fas fa-triangle-exclamation" style="margin-right:6px"></i>La firma dell'incaricato è <b>obbligatoria</b> e non l'hai ancora caricata: senza firma puoi salvare solo una bozza.<br>
             <a href="../../pages/profilo/profilo.html" style="color:#B5453A;font-weight:700">Vai al tuo profilo</a> per caricarla.
           </div>
         </div>
@@ -1503,6 +1503,16 @@ async function salvaVerifica(){
   const isDelegato   = !!_currentUser?.is_delegato_cassetta_ps && !isIncaricato;
   const firmaProfileUrl = _currentUser?.firma_url && !(_currentUser.firma_url.match(/\.pdf(\?|$)/i))
                           ? _currentUser.firma_url : null;
+
+  // La firma dell'incaricato è obbligatoria: senza firma nel profilo si può salvare solo come bozza
+  if(!isDelegato && !isBozza && !firmaProfileUrl){
+    const ok = await _confirmCustom(
+      'La firma dell\'incaricato è obbligatoria, ma non l\'hai ancora caricata nel tuo profilo.\n\nVuoi salvare la verifica come BOZZA?\nDopo aver caricato la firma (Profilo → Firma) riaprila e salvala.',
+      'Sì, salva bozza', 'No, torna indietro'
+    );
+    if(!ok) return;
+    isBozza = true;
+  }
 
   const payload = {
     data_verifica: dataVal,
