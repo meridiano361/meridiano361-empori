@@ -4,13 +4,16 @@
      con giorni chiusi e serali;
    - turni pianificati (tabella turni): se per un giorno il turno di mattina o pomeriggio è segnato "chiuso",
      quella mezza giornata non viene indicata.
-   Periodo: da oggi a domenica; se mancano meno di 3 giorni, fino alla domenica successiva.
+   Periodo: da oggi alla domenica della settimana prossima. I giorni di chiusura non vengono scritti;
+   giorni consecutivi con lo stesso orario diventano una riga sola ("da martedì 22 a giovedì 24 dicembre dalle … alle …").
+   Settimane senza turni pianificati: valgono solo gli orari, domenica chiusa.
    Restituisce '' se per l'emporio non ci sono orari in Turni → Orari. */
 (function () {
-  const GG = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
+  const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
   const norm = s => String(s || '').trim().toLowerCase();
-  const ora = t => { if (!t) return ''; const [h, m] = String(t).split(':'); return parseInt(h, 10) + (m && m !== '00' ? ':' + m : ''); };
-  const due = n => String(n).padStart(2, '0');
+  // sempre con i minuti: 9:15, 13:00
+  const ora = t => { if (!t) return ''; const [h, m] = String(t).split(':'); return parseInt(h, 10) + ':' + String(m || '00').padStart(2, '0'); };
   const cache = {};
 
   function lunedi(d) {
@@ -37,8 +40,7 @@
     if (cache[chiave] !== undefined) return cache[chiave];
 
     const dow = oggi.getDay();
-    let n = dow === 0 ? 1 : 8 - dow;   // giorni fino a domenica compresa
-    if (n < 3) n += 7;
+    const n = (dow === 0 ? 1 : 8 - dow) + 7;   // da oggi alla domenica della settimana prossima
     const giorni = Array.from({ length: n }, (_, i) => { const d = new Date(oggi); d.setDate(d.getDate() + i); return d; });
     const anni = [...new Set(giorni.map(d => d.getFullYear()))];
     const mesi = [...new Set(giorni.map(d => d.getMonth() + 1))];
@@ -56,19 +58,39 @@
     const delGiorno = d => turni.filter(t => t.anno === d.getFullYear() && t.mese === d.getMonth() + 1 && t.giorno === d.getDate());
     // se i turni del periodo sono pianificati, è aperta solo la mezza giornata con il turno "aperto"
     // (i giorni senza turni, es. le domeniche, sono chiusi); se non c'è nessun turno valgono solo gli orari
-    const turniPianificati = giorni.some(d => delGiorno(d).length);
-    const righe = giorni.map(d => {
-      const etichetta = `${GG[d.getDay()]} ${due(d.getDate())}/${due(d.getMonth() + 1)}`;
+    // la pianificazione si guarda settimana per settimana (lunedì → domenica)
+    const settimana = d => { const m = lunedi(d); return m.anno + '-' + m.mese + '-' + m.giorno; };
+    const pianificate = new Set(giorni.filter(d => delGiorno(d).length).map(settimana));
+    // orario di ogni giorno ('' = chiuso)
+    const orarioDi = d => {
       const { r, gio } = effettivo(orari, d);
-      if (!r || r.giorno_chiuso) return `${etichetta}: chiuso`;
-      const tg = delGiorno(d);
-      const turnoAperto = nome => { if (!turniPianificati) return true; const t = tg.find(x => x.turno === nome); return !!t && t.aperto !== false; };
+      if (!r || r.giorno_chiuso) return '';
+      const tg = delGiorno(d), pian = pianificate.has(settimana(d));
+      // settimana senza turni: si usano solo gli orari, domenica chiusa
+      if (!pian && d.getDay() === 0) return '';
+      const turnoAperto = nome => { if (!pian) return true; const t = tg.find(x => x.turno === nome); return !!t && t.aperto !== false; };
       const fasce = [];
-      if (r.mattina_apertura && r.mattina_chiusura && turnoAperto('mattina')) fasce.push(`${ora(r.mattina_apertura)}-${ora(r.mattina_chiusura)}`);
-      if (r.pomeriggio_apertura && r.pomeriggio_chiusura && turnoAperto('pomeriggio')) fasce.push(`${ora(r.pomeriggio_apertura)}-${ora(r.pomeriggio_chiusura)}`);
-      if (gio && gio.sera_apertura && gio.sera_chiusura) fasce.push(`${ora(gio.sera_apertura)}-${ora(gio.sera_chiusura)}`);
-      return `${etichetta}: ${fasce.length ? fasce.join(' e ') : 'chiuso'}`;
+      if (r.mattina_apertura && r.mattina_chiusura && turnoAperto('mattina')) fasce.push(`dalle ${ora(r.mattina_apertura)} alle ${ora(r.mattina_chiusura)}`);
+      if (r.pomeriggio_apertura && r.pomeriggio_chiusura && turnoAperto('pomeriggio')) fasce.push(`dalle ${ora(r.pomeriggio_apertura)} alle ${ora(r.pomeriggio_chiusura)}`);
+      if (gio && gio.sera_apertura && gio.sera_chiusura) fasce.push(`dalle ${ora(gio.sera_apertura)} alle ${ora(gio.sera_chiusura)}`);
+      return fasce.join(' e ');
+    };
+    // giorni consecutivi con lo stesso orario → un'unica riga; i giorni di chiusura non si scrivono
+    const gruppi = [];
+    giorni.forEach(d => {
+      const o = orarioDi(d);
+      const ult = gruppi[gruppi.length - 1];
+      if (!o) { if (ult) ult.chiuso = true; return; }
+      if (ult && !ult.chiuso && ult.o === o) ult.a = d;
+      else gruppi.push({ da: d, a: d, o });
     });
+    const giornoTxt = (d, conMese) => `${GIORNI[d.getDay()]} ${d.getDate()}${conMese ? ' ' + MESI[d.getMonth()] : ''}`;
+    const righe = gruppi.map(g => {
+      if (g.da.getTime() === g.a.getTime()) return `${giornoTxt(g.da, true)} ${g.o}`;
+      const stessoMese = g.da.getMonth() === g.a.getMonth();
+      return `da ${giornoTxt(g.da, !stessoMese)} a ${giornoTxt(g.a, true)} ${g.o}`;
+    });
+    if (!righe.length) { cache[chiave] = ''; return ''; }
     const out = '\n' + righe.join('\n');
     cache[chiave] = out;
     return out;
