@@ -81,6 +81,12 @@
     .ic:hover{color:var(--R);background:var(--Rl)}
     .z-azioni{display:flex;gap:2px;margin-left:6px;flex-shrink:0;align-items:center}
     .col-sx,.col-dx{min-width:0}
+    .rete{border-radius:14px;padding:10px 14px;margin-bottom:10px;font-size:13px;line-height:1.45}
+    .rete span{font-size:12px;opacity:.85}
+    .rete-off{background:#fff7ed;border:2px solid #fdba74;color:#9a3412}
+    .rete-invio{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af}
+    .da-inviare{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;color:#c2410c;background:#fff7ed;border-radius:6px;padding:0 6px}
+    @media (min-width:1100px){ #rete{grid-column:1 / -1} }
     .bcs-scelta{display:flex;flex-direction:column;gap:4px;margin:-2px 0 10px;font-size:13px;color:var(--S)}
     .bcs-scelta label{display:flex;align-items:center;gap:8px;cursor:pointer;padding:3px 0}
     .bcs-scelta input{width:17px;height:17px;accent-color:var(--R);margin:0}
@@ -267,6 +273,7 @@
   <div id="closed-bar" class="closed-bar" style="display:none">🔒 <span style="flex:1">Inventario <b>chiuso</b>: i conteggi sono in sola lettura.</span></div>
 
   <!-- Zona corrente -->
+  <div id="rete" style="display:none"></div>
   <div class="box" id="box-zona">
     <div class="zona-lbl">Sto contando in</div>
     <div class="zona-bar" style="margin-top:4px">
@@ -429,7 +436,7 @@ async function caricaCatalogo() {
 let _collegando = false;
 async function collegaNonInApp() {
   if (_collegando) return;
-  const orfani = righe.filter(r => !r.prodotto_id);
+  const orfani = righe.filter(r => !r.prodotto_id && r.id > 0);
   if (!orfani.length) return;
   // il catalogo si ricarica al massimo una volta al minuto per vedere i prodotti appena creati
   if (Date.now() - catalogoAt > 60000) await caricaCatalogo();
@@ -479,6 +486,7 @@ function renderDaCreare() {
 }
 
 async function ricarica() {
+  await inviaCoda();
   const [r1, r2, r3, r4] = await Promise.all([
     db.from('inventario_sessioni').select('*').eq('id', ID).maybeSingle(),
     INV.tutte(() => db.from('inventario_righe').select('*').eq('sessione_id', ID).order('created_at', { ascending: false }).order('id', { ascending: false })),
@@ -486,7 +494,11 @@ async function ricarica() {
     db.from('inventario_zone_lavoro').select('*').eq('sessione_id', ID),
   ]);
   if (r1.data) inv = r1.data;
-  if (!r2.error || r2.data) righe = r2.data || []; zone = r3.data || []; lavori = r4.data || [];
+  // senza rete le letture falliscono: si tengono i dati già in memoria
+  if (!r2.error) righe = applicaCoda(r2.data || []);
+  if (!r3.error && r3.data) zone = r3.data;
+  if (!r4.error && r4.data) lavori = r4.data;
+  if (r1.error || r2.error) segnaOffline(r1.error || r2.error); else if (!coda.length) { offline = false; aggiornaRete(); }
   await caricaAmshop();
   await collegaNonInApp();
   if (zonaId && !zonaById(zonaId)) zonaId = null;
@@ -635,7 +647,7 @@ function renderLista(flashId) {
       (rr.length ? rr.map(r => `<div class="it${r.id === flashId ? ' flash' : ''}">
         <div class="it-main"><div class="it-txt">
           <div class="it-desc">${esc(nomeRiga(r))}${!r.prodotto_id ? '<span class="nuovo">NON IN APP</span>' : ''}</div>
-          <div class="it-meta">${esc([r.codice_articolo, r.codice_barre].filter(Boolean).join(' · '))}${!zonaId && r.zona_id ? ' · ' + esc((zonaById(r.zona_id) || {}).nome || '') : ''}<span class="it-chi"> · ${esc(r.operatore || '—')} · ${INV.dataOra(r.created_at)}</span></div></div>
+          <div class="it-meta">${esc([r.codice_articolo, r.codice_barre].filter(Boolean).join(' · '))}${!zonaId && r.zona_id ? ' · ' + esc((zonaById(r.zona_id) || {}).nome || '') : ''}<span class="it-chi"> · ${esc(r.operatore || '—')} · ${INV.dataOra(r.created_at)}</span>${r._coda ? '<span class="da-inviare">⏳ sul telefono, da inviare</span>' : ''}</div></div>
           ${amshopBadge(amshopQta(r.codice_articolo, r.codice_barre), totContato(r.prodotto_id, r.codice_articolo, r.codice_barre))}
         </div>
         <div class="it-qty${puoModificare(r) ? ' it-qty-tap' : ''}"${puoModificare(r) ? ` onclick="apriEdit(${r.id})" title="Tocca per cambiare la quantità"` : ''}>${INV.num(r.quantita)}</div>
@@ -860,6 +872,88 @@ function chiediDuplicato(nome, gia, qty) {
     ov.classList.add('open');
   });
 }
+/* ── Conteggi senza connessione (es. in cantina) ──
+   Ogni conteggio va prima in una coda salvata sul telefono (localStorage) e poi viene inviato.
+   Se la rete manca resta in coda e parte da solo quando torna (controllo ogni 20 secondi e all'evento "online").
+   client_uid (univoco nel database) evita doppioni se l'invio si interrompe a metà. */
+const CODA_KEY = 'm361_inv_coda_' + ID;
+let coda = [];
+try { coda = JSON.parse(localStorage.getItem(CODA_KEY) || '[]') || []; } catch (_) { coda = []; }
+let offline = !navigator.onLine, _invio = false;
+const idReali = {};
+function salvaCoda() { try { localStorage.setItem(CODA_KEY, JSON.stringify(coda)); } catch (_) {} aggiornaRete(); }
+function erroreRete(e) { const m = String((e && (e.message || e.details)) || e || ''); return !navigator.onLine || /fetch|network|load failed|timeout|timed out|abort|offline/i.test(m); }
+function segnaOffline(e) { if (erroreRete(e)) { offline = true; aggiornaRete(); } }
+function rigaDaOp(o) { return { ...o.riga, id: o.tmp, _coda: true }; }
+function applicaCoda(server) {
+  const via = new Set(coda.flatMap(o => o.del));
+  const uids = new Set(server.map(r => r.client_uid).filter(Boolean));
+  return [...coda.filter(o => !o.soloDel && !uids.has(o.riga.client_uid)).map(rigaDaOp).reverse(), ...server.filter(r => !via.has(r.id))];
+}
+function nuovoUid() {
+  try { if (crypto.randomUUID) return crypto.randomUUID(); } catch (_) {}
+  return 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+async function inviaCoda() {
+  if (_invio) return;
+  if (!coda.length) { aggiornaRete(); return; }
+  _invio = true; let inviati = 0;
+  try {
+    while (coda.length) {
+      const o = coda[0];
+      if (o.del.length) {
+        const { error } = await db.from('inventario_righe').delete().in('id', o.del);
+        if (error) throw error;
+        o.del = []; salvaCoda();
+      }
+      if (o.soloDel) { coda = coda.filter(x => x !== o); salvaCoda(); continue; }
+      const ins = await db.from('inventario_righe').upsert(o.riga, { onConflict: 'client_uid', ignoreDuplicates: true }).select();
+      if (ins.error) throw ins.error;
+      let data = ins.data && ins.data[0];
+      if (!data) {   // già arrivato al database in un tentativo precedente
+        const r = await db.from('inventario_righe').select('*').eq('client_uid', o.riga.client_uid).maybeSingle();
+        if (r.error) throw r.error;
+        data = r.data;
+      }
+      if (!coda.includes(o)) {   // annullato o sostituito mentre era in invio
+        if (data) await db.from('inventario_righe').delete().eq('id', data.id);
+        continue;
+      }
+      // modificato mentre era in invio
+      if (data && (parseFloat(data.quantita) !== parseFloat(o.riga.quantita) || data.zona_id !== o.riga.zona_id)) {
+        const u = await db.from('inventario_righe').update({ quantita: o.riga.quantita, zona_id: o.riga.zona_id }).eq('id', data.id).select().single();
+        if (!u.error && u.data) data = u.data;
+      }
+      coda = coda.filter(x => x !== o); salvaCoda(); inviati++;
+      if (data) {
+        idReali[o.tmp] = data.id;
+        const loc = righe.find(r => r.id === o.tmp);
+        if (loc) { Object.keys(loc).forEach(k => delete loc[k]); Object.assign(loc, data); }
+        if (!data.prodotto_id && o.nuovo) avvisaAdmin(data);
+      }
+    }
+    offline = false;
+  } catch (e) {
+    if (erroreRete(e)) offline = true;
+    else if (!INV.erroreAccesso(e)) mostraErr('Invio dei conteggi non riuscito: ' + (e.message || e) + '. Restano salvati su questo telefono: riprovo tra poco.');
+  } finally {
+    _invio = false; aggiornaRete();
+    if (inviati) renderTutto();
+  }
+}
+function aggiornaRete() {
+  const el = document.getElementById('rete'); if (!el) return;
+  const n = coda.length, off = offline || !navigator.onLine;
+  if (!n && !off) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  el.className = 'rete ' + (off ? 'rete-off' : 'rete-invio');
+  el.innerHTML = off
+    ? `<b>📡 Senza connessione</b> — puoi continuare a contare: ${n ? `<b>${n} conteggi${n === 1 ? 'o' : ''}</b> salvat${n === 1 ? 'o' : 'i'} su questo telefono, verranno inviati da soli quando torna la rete.` : 'i conteggi restano salvati su questo telefono.'}<br><span>Non ricaricare la pagina finché non torna la connessione.</span>`
+    : `<b>⏳ Invio in corso</b> di ${n} conteggi${n === 1 ? 'o' : ''} salvat${n === 1 ? 'o' : 'i'} sul telefono…`;
+}
+window.addEventListener('online', () => { offline = false; aggiornaRete(); ricarica(); });
+window.addEventListener('offline', () => { offline = true; aggiornaRete(); });
+
 let _salvando = false;
 async function registra(scansionaProssimo) {
   if (!sel || !aperto() || _salvando) return;
@@ -894,41 +988,60 @@ async function registra(scansionaProssimo) {
     if (!scelta) return;
   }
   _salvando = true;
-  document.getElementById('btn-reg').disabled = true;
-  await segnaInCorso(zonaId);
-  let rimossi = [];
+  segnaInCorso(zonaId).catch(() => {});   // non blocca il conteggio se manca la rete
   // "Aggiungi": una sola riga con la somma (prima si creava una seconda riga separata)
   const giaPz = stessa.reduce((x, r) => x + (parseFloat(r.quantita) || 0), 0);
   const qtyFinale = scelta === 'aggiungi' ? Math.round((giaPz + qty) * 1000) / 1000 : qty;
+  const tmp = -(Date.now() * 1000 + Math.floor(Math.random() * 1000));
+  const op = { tmp, del: [], nuovo: sel.tipo === 'nuovo',
+    riga: { ...riga, sessione_id: ID, zona_id: zonaId, quantita: qtyFinale, operatore: INV.nome, created_at: new Date().toISOString(), client_uid: nuovoUid() } };
+  let rimossi = [], opsRimosse = [];
   if (scelta === 'sostituisci' || scelta === 'aggiungi') {
     rimossi = stessa.map(r => ({ ...r }));
-    await db.from('inventario_righe').delete().in('id', stessa.map(r => r.id));
+    stessa.forEach(r => {
+      if (r.id < 0) {   // conteggio ancora sul telefono: lo sostituisce direttamente
+        const o = coda.find(x => x.tmp === r.id);
+        if (o) { opsRimosse.push(o); op.del.push(...o.del); coda = coda.filter(x => x !== o); }
+      } else op.del.push(r.id);
+    });
     righe = righe.filter(r => !stessa.includes(r));
   }
-  const { data, error } = await db.from('inventario_righe').insert({ ...riga, sessione_id: ID, zona_id: zonaId, quantita: qtyFinale, operatore: INV.nome }).select().single();
+  coda.push(op); salvaCoda();
+  righe.unshift(rigaDaOp(op));
   _salvando = false;
-  document.getElementById('btn-reg').disabled = false;
-  if (error) { if (!INV.erroreAccesso(error)) mostraErr('Errore: ' + error.message); return; }
-  if (sel.tipo === 'nuovo') avvisaAdmin(riga, qty);
-  righe.unshift(data); chiudiPanel();
+  chiudiPanel();
   document.getElementById('q').value = ''; document.getElementById('res').classList.remove('open');
-  beep(); setVista('zona'); renderTutto(); renderLista(data.id);
+  beep(); setVista('zona'); renderTutto(); renderLista(tmp);
   mostraUndo(scelta === 'aggiungi'
     ? `Sommato: ${INV.num(giaPz)} + ${INV.num(qty)} = ${INV.num(qtyFinale)} × ${riga.descrizione || riga.codice_articolo}`
-    : `Salvato: ${INV.num(qty)} × ${riga.descrizione || riga.codice_articolo}`, data.id, rimossi);
+    : `Salvato: ${INV.num(qty)} × ${riga.descrizione || riga.codice_articolo}`, tmp, rimossi, opsRimosse);
   if (scansionaProssimo) avviaCamera(); else document.getElementById('q').focus();
+  inviaCoda();
 }
 // "Annulla" dopo ogni registrazione (8 secondi), per correggere subito un errore
 let _undoTimer = null;
-function mostraUndo(txt, idNuovo, rimossi) {
+function mostraUndo(txt, idNuovo, rimossi, opsRimosse = []) {
   const t = document.getElementById('toast');
   document.getElementById('toast-txt').textContent = txt;
   t.style.display = 'flex';
   clearTimeout(_undoTimer); _undoTimer = setTimeout(() => t.style.display = 'none', 8000);
   document.getElementById('toast-undo').onclick = async () => {
     t.style.display = 'none';
-    await db.from('inventario_righe').delete().eq('id', idNuovo);
-    if (rimossi.length) await db.from('inventario_righe').insert(rimossi.map(({ id, ...r }) => r));
+    const o = coda.find(x => x.tmp === idNuovo);
+    if (o && !_invio) {   // non ancora inviato: si annulla sul telefono
+      coda = coda.filter(x => x !== o);
+      coda.push(...opsRimosse);
+      righe = righe.filter(r => r.id !== idNuovo);
+      righe.push(...rimossi.filter(r => r.id > 0), ...opsRimosse.map(rigaDaOp));
+      righe.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      salvaCoda(); renderTutto(); inviaCoda();
+      return;
+    }
+    if (o) { await new Promise(r => setTimeout(r, 1500)); if (coda.includes(o)) { alert('Il conteggio si sta inviando: riprova tra qualche secondo, oppure correggilo con la matita.'); return; } }
+    const idReale = idReali[idNuovo] || idNuovo;
+    const del = await db.from('inventario_righe').delete().eq('id', idReale);
+    if (del.error) { alert(erroreRete(del.error) ? 'Senza connessione non posso annullare questo conteggio: correggilo con la matita quando torna la rete.' : 'Errore: ' + del.error.message); return; }
+    if (rimossi.length) await db.from('inventario_righe').insert(rimossi.map(({ id, _coda, client_uid, ...r }) => r));
     await ricarica();
   };
 }
@@ -969,15 +1082,33 @@ async function salvaEdit() {
   if (qty === 0 && !confirm('Quantità 0: confermi che questo prodotto non c\'è?')) { qEl.focus(); return; }
   if (qty >= 100 && !confirm(`Quantità ${INV.num(qty)}: è corretta?`)) { qEl.focus(); qEl.select(); return; }
   const zid = parseInt(document.getElementById('e-zona').value) || null;
+  const o = coda.find(x => x.tmp === editId);
+  if (o) {   // conteggio non ancora inviato: si corregge sul telefono
+    o.riga.quantita = qty; o.riga.zona_id = zid; salvaCoda();
+    const loc = righe.find(r => r.id === editId); if (loc) { loc.quantita = qty; loc.zona_id = zid; }
+    document.getElementById('ov-edit').classList.remove('open'); renderTutto(); inviaCoda(); return;
+  }
   const { error } = await db.from('inventario_righe').update({ quantita: qty, zona_id: zid }).eq('id', editId);
+  if (error && erroreRete(error)) { alert('Senza connessione non puoi modificare un conteggio già inviato. Riprova quando torna la rete.'); return; }
   if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   document.getElementById('ov-edit').classList.remove('open'); await ricarica();
 }
 async function eliminaRiga(idDiretto) {
   const id = typeof idDiretto === 'number' ? idDiretto : editId;
+  if (_invio && coda.some(x => x.tmp === id)) { alert('Questo conteggio si sta inviando proprio ora: riprova tra qualche secondo.'); return; }
   const r = righe.find(x => x.id === id);
   if (!confirm(`Eliminare questo conteggio?${r ? `\n\n${nomeRiga(r)} · ${INV.num(r.quantita)} pz` : ''}`)) return;
+  const o = coda.find(x => x.tmp === id);
+  if (o) {   // non ancora inviato: si elimina dal telefono (se era in invio, inviaCoda lo cancella dal database)
+    coda = coda.filter(x => x !== o); salvaCoda();
+    if (o.del.length) {   // aveva sostituito conteggi già inviati: si eliminano comunque
+      coda.unshift({ tmp: o.tmp, del: o.del, riga: { ...o.riga, quantita: 0 }, soloDel: true });
+    }
+    righe = righe.filter(r => r.id !== id);
+    document.getElementById('ov-edit').classList.remove('open'); renderTutto(); return;
+  }
   const { error } = await db.from('inventario_righe').delete().eq('id', id);
+  if (error && erroreRete(error)) { alert('Senza connessione non puoi eliminare un conteggio già inviato. Riprova quando torna la rete.'); return; }
   if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   document.getElementById('ov-edit').classList.remove('open'); await ricarica();
 }
