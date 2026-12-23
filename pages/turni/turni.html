@@ -581,6 +581,10 @@ tr.riga-giorno.festivo .giorno-numero { color: #B5453A; }
 .oggi-turno-box .ot-kicker { font-size: 9px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; opacity: .85; }
 .oggi-turno-box .ot-giorno { font-size: 14px; font-weight: 800; line-height: 1.25; margin-top: 3px; white-space: nowrap; }
 .oggi-turno-box .ot-giorno::first-letter { text-transform: uppercase; }
+.oggi-turno-box .ot-nav { display:flex; gap:6px; margin-top:8px; align-items:center; }
+.oggi-turno-box .ot-nav button { background:rgba(255,255,255,.18); color:#fff; border:1px solid rgba(255,255,255,.35); border-radius:8px; min-width:34px; height:28px; font-size:17px; font-weight:800; line-height:1; cursor:pointer; font-family:inherit; padding:0 8px; }
+.oggi-turno-box .ot-nav button:hover { background:rgba(255,255,255,.3); }
+.oggi-turno-box .ot-nav .ot-nav-oggi { font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
 .oggi-turno-box .ot-data { font-size: 11px; opacity: .85; }
 .oggi-turno-box .ot-cols { flex: 1; display: flex; min-width: 0; }
 .oggi-turno-box .ot-col { flex: 1 1 0; min-width: 0; padding: 9px 14px; border-left: 1px solid #f1e7e7; }
@@ -3134,15 +3138,40 @@ async function _caricaFotoOperatori() {
   try { renderOggiBox(); } catch (_) {}
 }
 
+// Frecce sotto la data: giorno prima / giorno dopo (0 = oggi)
+let _oggiOffset = 0;
+const _oggiExtra = {};   // turni di giorni fuori dal mese caricato, letti al bisogno dal database
+function spostaOggiBox(delta) { _oggiOffset = delta === 0 ? 0 : _oggiOffset + delta; renderOggiBox(); }
+async function _caricaGiornoExtra(base, a, m, g) {
+  if (_oggiExtra[base]) return;
+  _oggiExtra[base] = { loading: true, righe: [] };
+  try {
+    const { data } = await db.from('turni').select('*').eq('emporio', currentEmporio).eq('anno', a).eq('mese', m).eq('giorno', g);
+    _oggiExtra[base] = { righe: data || [] };
+  } catch (e) { _oggiExtra[base] = { righe: [] }; }
+  renderOggiBox();
+}
+
 function renderOggiBox() {
   if (!_fotoOperatori) _caricaFotoOperatori();
   const box = document.getElementById('oggi-turno-box');
   if (!box || !currentEmporio) return;
-  const t = new Date(), a = t.getFullYear(), m = t.getMonth() + 1, g = t.getDate();
+  const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + _oggiOffset);
+  const a = t.getFullYear(), m = t.getMonth() + 1, g = t.getDate();
   const base = `${currentEmporio}|${a}|${m}|${g}`;
   const fasce = [['mattina','Mattina','☀️','mat'],['pomeriggio','Pomeriggio','🌤️','pom'],['sera','Sera','🌙','sera']];
-  const haDati = fasce.some(([f]) => turniData[`${base}|${f}`] !== undefined) || (currentAnno === a && currentMese === m - 1);
-  if (!haDati) return;   // altro mese visualizzato e dati di oggi non caricati: lascia il riquadro com'era
+  const meseCaricato = currentAnno === a && currentMese === m - 1;
+  const haDati = fasce.some(([f]) => turniData[`${base}|${f}`] !== undefined) || meseCaricato;
+  // giorno di un mese non caricato: turni e assenze letti direttamente dal database
+  let turnoDi = f => turniData[`${base}|${f}`];
+  let assenzeKeys = Object.keys(typeof assenzeData !== 'undefined' ? assenzeData : {});
+  if (!haDati) {
+    const ex = _oggiExtra[base];
+    if (!ex) { _caricaGiornoExtra(base, a, m, g); return; }
+    if (ex.loading) return;
+    turnoDi = f => ex.righe.find(r => r.turno === f);
+    assenzeKeys = ex.righe.flatMap(r => Object.keys(r.assenze || {}));
+  }
   const esc = x => String(x||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const ini = n => String(n||'?').trim().split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase();
   const foto = n => (_fotoOperatori || {})[String(n||'').trim().toLowerCase()];
@@ -3156,17 +3185,23 @@ function renderOggiBox() {
   };
   const col = (cls, ico, lbl, body) => `<div class="ot-col ${cls}"><div class="ot-col-h"><span class="ot-ico">${ico}</span>${lbl}</div><div class="ot-names">${body}</div></div>`;
   const cols = fasce.map(([f, lbl, ico, cls]) => {
-    const tr = turniData[`${base}|${f}`];
+    const tr = turnoDi(f);
     const ops = tr && tr.aperto !== false ? (tr.operatori || []).filter(o => !o.rimosso).map(o => o.nome) : [];
     if (f === 'sera' && !ops.length) return '';
     const body = tr && tr.aperto === false ? '<span class="ot-vuoto">Chiuso</span>'
                : ops.length ? ops.map(persona).join('') : '<span class="ot-vuoto">Nessuno</span>';
     return col(cls, ico, lbl, body);
   }).filter(Boolean);
-  const assenti = Object.keys(typeof assenzeData !== 'undefined' ? assenzeData : {}).filter(k => k.startsWith(base + '|')).map(k => k.split('|').slice(4).join('|'));
+  const assenti = [...new Set(assenzeKeys.filter(k => k.startsWith(base + '|')).map(k => k.split('|').slice(4).join('|')))];
   if (assenti.length) cols.push(col('ass', '🚫', 'Assenti', assenti.map(persona).join('')));
   const dataEstesa = t.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });   // "domenica 20 dicembre 2026"
-  box.innerHTML = `<div class="ot-head"><div class="ot-kicker">In turno oggi</div><div class="ot-giorno">${esc(dataEstesa)}</div></div><div class="ot-cols">${cols.join('')}</div>`;
+  const kicker = _oggiOffset === 0 ? 'In turno oggi' : _oggiOffset === -1 ? 'In turno ieri' : _oggiOffset === 1 ? 'In turno domani' : 'In turno';
+  const nav = `<div class="ot-nav">
+      <button type="button" onclick="spostaOggiBox(-1)" title="Giorno prima">‹</button>
+      ${_oggiOffset !== 0 ? `<button type="button" class="ot-nav-oggi" onclick="spostaOggiBox(0)">Oggi</button>` : ''}
+      <button type="button" onclick="spostaOggiBox(1)" title="Giorno dopo">›</button>
+    </div>`;
+  box.innerHTML = `<div class="ot-head"><div class="ot-kicker">${kicker}</div><div class="ot-giorno">${esc(dataEstesa)}</div>${nav}</div><div class="ot-cols">${cols.join('')}</div>`;
   box.style.display = '';
 }
 
