@@ -571,6 +571,20 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
         <option value="sconto">Con sconto</option>
         <option value="wa">Con WhatsApp</option>
       </select>
+      <select id="dig-filter-dati" onchange="renderDigitale()" style="font-size:12px;font-weight:700;padding:5px 10px;border:1.5px solid #e2e8f0;border-radius:10px;background:#fff;color:#334155;cursor:pointer;font-family:inherit">
+        <option value="">Dati: tutti</option>
+        <optgroup label="Mancanti">
+          <option value="no-tel">Senza cellulare</option>
+          <option value="no-email">Senza email</option>
+          <option value="no-nascita">Senza data nascita</option>
+          <option value="no-citta">Senza città</option>
+          <option value="no-privacy">Senza consenso privacy</option>
+          <option value="qualcosa-manca">Qualcosa manca</option>
+        </optgroup>
+        <optgroup label="Presenti">
+          <option value="completo">Dati completi</option>
+        </optgroup>
+      </select>
     </div>
     <div id="dig-grid"></div>
   </div>
@@ -5278,7 +5292,17 @@ function _digFilters() {
     emp:    document.getElementById('dig-filter-emp')?.value   || '',
     timbri: document.getElementById('dig-filter-timbri')?.value|| '',
     extra:  document.getElementById('dig-filter-extra')?.value || '',
+    dati:   document.getElementById('dig-filter-dati')?.value  || '',
   };
+}
+// stesso criterio del filtro "Tutti i dati" della pagina Iscritti
+function _filtroDatiCliente(c, f) {
+  if (!f) return true;
+  const tel = !!(c.telefono || '').trim(), em = !!(c.email || '').trim(), nas = !!(c.data_nascita || '').trim(),
+        cit = !!(c.citta || '').trim(), pri = c.consenso_privacy === true;
+  const completo = tel && em && nas && cit && pri;
+  return ({ 'no-tel': !tel, 'no-email': !em, 'no-nascita': !nas, 'no-citta': !cit, 'no-privacy': !pri,
+            'qualcosa-manca': !completo, 'completo': completo })[f] ?? true;
 }
 // Regole per tipo: Standard €25→€20, Ambassador €30→€25
 function digEuroTimbro(tipo) { return _tesseraConfig[tipo]?.euro_per_timbro ?? (tipo === 'ambassador' ? 30 : 25); }
@@ -5314,7 +5338,7 @@ function renderDigitale() {
   const cMap = new Map(allClienti.map(c => [c.id, c]));
   const tessereAttive = allTessere.filter(t => t.attiva !== false && t.ha_carta_digitale);
 
-  const { tipo, emp, timbri: fTimbri, extra } = _digFilters();
+  const { tipo, emp, timbri: fTimbri, extra, dati } = _digFilters();
   let righe = tessereAttive
     .map(t => ({ t, c: cMap.get(t.cliente_id) }))
     .filter(({ t, c }) => {
@@ -5336,6 +5360,7 @@ function renderDigitale() {
       }
       if (extra === 'sconto' && !((t.saldo_sconto || 0) > 0)) return false;
       if (extra === 'wa'     && !c.wa)                        return false;
+      if (!_filtroDatiCliente(c, dati))                       return false;
       return true;
     })
     .sort((a, b) => `${a.c.cognome}${a.c.nome}`.localeCompare(`${b.c.cognome}${b.c.nome}`));
