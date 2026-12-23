@@ -4345,6 +4345,25 @@ const _CITTA_PROV = {
   'iglesias':'SU','carbonia':'SU',
 };
 
+// Elenco completo dei comuni italiani (ISTAT) → sigla provincia, caricato al primo uso.
+// Prima si guarda _CITTA_PROV (copre anche nomi brevi come "Reggio Emilia"), poi l'elenco completo.
+let _comuniProvP = null;
+function _caricaComuniProv() {
+  if (!_comuniProvP) _comuniProvP = fetch('/assets/data/comuni-provincia.json').then(r => r.ok ? r.json() : {}).catch(() => ({}));
+  return _comuniProvP;
+}
+function _chiaveComune(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’\-\/]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+async function provinciaDaCitta(citta) {
+  const c = String(citta || '').trim().toLowerCase();
+  if (!c) return '';
+  if (_CITTA_PROV[c]) return _CITTA_PROV[c];
+  const m = await _caricaComuniProv();
+  return m[_chiaveComune(citta)] || '';
+}
+
 function _capFirstLetters(el) {
   const pos = el.selectionStart;
   el.value = (el.value || '').replace(/\b\w/g, c => c.toUpperCase());
@@ -4358,7 +4377,7 @@ function _capitalizzaCitta(s) {
   return (s || '').replace(/\b\w/g, c => c.toUpperCase());
 }
 
-function autoProvincia(sourceId) {
+async function autoProvincia(sourceId) {
   const cittaId = sourceId || 'f-citta';
   const provId  = cittaId === 'f-citta' ? 'f-provincia' : 'scheda-provincia';
   const cittaEl = document.getElementById(cittaId);
@@ -4371,7 +4390,9 @@ function autoProvincia(sourceId) {
   if (!provEl || provEl.value.trim()) return; // non sovrascrivere se già compilata
   const citta = cap.toLowerCase();
   if (!citta) return;
-  const prov = _CITTA_PROV[citta];
+  const prov = _CITTA_PROV[citta] || await provinciaDaCitta(cap);
+  // nel frattempo l'utente potrebbe aver cambiato città o scritto la provincia
+  if (provEl.value.trim() || (cittaEl.value || '').toLowerCase() !== citta) return;
   if (prov) {
     provEl.value = prov;
     provEl.style.borderColor = '#16a34a';
@@ -5088,6 +5109,21 @@ function _renderMergeBody() {
       </label>
     </div>
   `;
+  _mergeAutoProvincia();
+}
+
+// Unisci clienti: se la provincia finale è vuota, la ricava dalla città finale
+async function _mergeAutoProvincia() {
+  const ci = document.getElementById('mf-result-citta');
+  const pr = document.getElementById('mf-result-provincia');
+  if (!ci || !pr || pr.value.trim()) return;
+  const citta = ci.value.trim();
+  const prov = await provinciaDaCitta(citta);
+  if (!prov || pr.value.trim() || ci.value.trim() !== citta) return;
+  pr.value = prov;
+  _onMergeResultEdit('provincia', prov);
+  pr.style.borderColor = '#16a34a';
+  pr.title = 'Provincia ricavata dal comune';
 }
 
 function setMergeSel(field, side) {
@@ -5105,6 +5141,7 @@ function setMergeSel(field, side) {
     const inp = document.getElementById('mf-result-' + field);
     if (inp) inp.value = dVal || '';
   }
+  if (field === 'citta' || field === 'provincia') _mergeAutoProvincia();
 }
 function _onMergeResultEdit(field, value) {
   const f = MERGE_FIELDS.find(x => x.key === field);
@@ -5119,6 +5156,7 @@ function _onMergeResultEdit(field, value) {
   }
   const inp = document.getElementById('mf-result-' + field);
   if (inp) inp.style.borderColor = _mergeOverrides[field] !== undefined ? '#7c3aed' : '#e2e8f0';
+  if (field === 'citta') _mergeAutoProvincia();
 }
 function setMergeRecord(side) { _mergeRecord = side; _renderMergeBody(); }
 function _toggleMergeContatto(tipo, idx, checked) {
