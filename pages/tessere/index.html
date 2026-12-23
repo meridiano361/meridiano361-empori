@@ -1311,6 +1311,8 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
       <button id="btn-nuova-tessera" class="btn btn-outline btn-sm" style="margin-top:10px;display:none" onclick="nuovaTessera()">
         <i class="fas fa-plus"></i> Nuova tessera
       </button>
+      <!-- Tessera cointestata (es. marito e moglie): timbri condivisi -->
+      <div id="cointest-box" style="margin-top:12px"></div>
     </div>
 
     <!-- Storico tessere -->
@@ -1588,7 +1590,7 @@ async function loadAll() {
   // provincia/campi_privacy caricati on-demand in openClienteModal (risparmio ~30% payload)
   const C_COLS = 'id,cognome,nome,telefono,wa,email,data_nascita,citta,emporio,consenso_privacy';
   // ha_whatsapp/vuole_news_whatsapp/in_lista_broadcast_whatsapp/messaggio_benvenuto_inviato caricati on-demand in openClienteModal
-  const T_COLS = 'id,cliente_id,tipo,emporio,codice_tessera,data_emissione,data_rinnovo,attiva,timbri_attuali,timbri_omaggio,timbri_cartacea,note,created_at,motivo_rinnovo,token,totale_spesa,saldo_sconto,slug,ha_carta_fisica,ha_carta_digitale,cicli_completati,sconto_compleanno_anno,sconti_compleanno_totali';
+  const T_COLS = 'id,cliente_id,tipo,emporio,codice_tessera,data_emissione,data_rinnovo,attiva,timbri_attuali,timbri_omaggio,timbri_cartacea,note,created_at,motivo_rinnovo,token,totale_spesa,saldo_sconto,slug,ha_carta_fisica,ha_carta_digitale,cicli_completati,sconto_compleanno_anno,sconti_compleanno_totali,cointestatario_id';
 
   // Se c'è una cache fresca → render immediato, poi aggiorna in background
   const cached = _loadCache();
@@ -2031,9 +2033,11 @@ function openClienteModal(clienteId) {
 
     renderWaButtons(c);
     renderStoricoTessere(clienteId);
+    renderCointestatario(clienteId);
     _editingConsentToken = null; // aggiornato dal fetch lazy
     renderPrivacySection(c);   // ri-renderizzato dal fetch lazy con dati completi
   } else {
+    const _cb = document.getElementById('cointest-box'); if (_cb) _cb.innerHTML = '';
     document.getElementById('detail-mode').textContent = '';
     document.getElementById('detail-title').textContent = 'Nuovo cliente';
     document.getElementById('detail-tipo-badge').innerHTML = '';
@@ -3882,6 +3886,110 @@ function selectMotivo(e) {
   btn.style.pointerEvents = 'auto';
 }
 
+// ── Tessera cointestata (es. marito e moglie) ────────────────────────────────
+// Una tessera, timbri condivisi: tessere.cliente_id = titolare, tessere.cointestatario_id = l'altra persona.
+function _nomeCliente(c) { return c ? `${titleCase(c.nome || '')} ${titleCase(c.cognome || '')}`.trim() : ''; }
+function _cointestatarioDi(t) { return t?.cointestatario_id ? allClienti.find(x => String(x.id) === String(t.cointestatario_id)) : null; }
+// tessera attiva in cui il cliente è cointestatario
+function _tesseraCointestata(clienteId) {
+  return allTessere.find(t => t.attiva !== false && t.cointestatario_id && String(t.cointestatario_id) === String(clienteId));
+}
+function renderCointestatario(clienteId) {
+  const box = document.getElementById('cointest-box'); if (!box) return;
+  const t = editingTesseraId ? allTessere.find(x => x.id === editingTesseraId) : null;
+  const stile = 'background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:10px 12px;font-size:13px;color:#4c1d95';
+  // il cliente è cointestatario della tessera di un altro
+  const tc = _tesseraCointestata(clienteId);
+  if (tc && (!t || t.attiva === false)) {
+    const tit = allClienti.find(x => String(x.id) === String(tc.cliente_id));
+    box.innerHTML = `<div style="${stile}"><i class="fas fa-user-group" style="margin-right:6px"></i>Cointestatario della tessera <b>N° ${esc(tc.codice_tessera || '—')}</b> di <b>${esc(_nomeCliente(tit))}</b>: i timbri sono in comune.
+      <div style="margin-top:8px"><button type="button" class="btn btn-outline btn-sm" onclick="openClienteModal('${tc.cliente_id}')">Apri la tessera</button></div></div>`;
+    return;
+  }
+  if (!t) { box.innerHTML = ''; return; }
+  const co = _cointestatarioDi(t);
+  if (co) {
+    box.innerHTML = `<div style="${stile}"><i class="fas fa-user-group" style="margin-right:6px"></i>Tessera <b>cointestata</b> con <b>${esc(_nomeCliente(co))}</b>${co.telefono ? ' · ' + esc(co.telefono) : ''}: timbri e sconti in comune.
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-outline btn-sm" onclick="openClienteModal('${co.id}')">Apri ${esc(titleCase(co.nome || ''))}</button>
+        <button type="button" class="btn btn-sm" style="background:#fee2e2;color:#991b1b;border:1px solid #fca5a5" onclick="scollegaCointestatario()">Scollega</button>
+      </div></div>`;
+    return;
+  }
+  box.innerHTML = `<button type="button" class="btn btn-outline btn-sm" onclick="_mostraCercaCointest()"><i class="fas fa-user-plus"></i> Aggiungi cointestatario</button>
+    <div id="cointest-cerca" style="display:none;margin-top:8px">
+      <input class="field-input" id="cointest-q" placeholder="Cerca il cliente da aggiungere: nome, cognome o telefono…" oninput="_cercaCointest()" autocomplete="off">
+      <div id="cointest-ris" style="margin-top:6px"></div>
+      <div style="font-size:11px;color:#94a3b8;margin-top:4px">Se non è ancora cliente, crealo prima con "+ Nuova" (senza tessera) e poi collegalo qui.</div>
+    </div>`;
+}
+function _mostraCercaCointest() {
+  const w = document.getElementById('cointest-cerca'); if (!w) return;
+  w.style.display = ''; setTimeout(() => document.getElementById('cointest-q')?.focus(), 50);
+}
+function _cercaCointest() {
+  const q = (document.getElementById('cointest-q')?.value || '').trim().toLowerCase();
+  const out = document.getElementById('cointest-ris'); if (!out) return;
+  if (q.length < 2) { out.innerHTML = ''; return; }
+  const t = allTessere.find(x => x.id === editingTesseraId); if (!t) return;
+  const qd = q.replace(/\D/g, '');
+  const ris = allClienti.filter(c => String(c.id) !== String(t.cliente_id)).filter(c => {
+    const n = `${c.nome || ''} ${c.cognome || ''} ${c.cognome || ''} ${c.nome || ''}`.toLowerCase();
+    return n.includes(q) || (qd.length >= 4 && (c.telefono || '').replace(/\D/g, '').includes(qd));
+  }).slice(0, 8);
+  out.innerHTML = ris.length ? ris.map(c => `<div onclick="collegaCointestatario('${c.id}')" style="cursor:pointer;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:4px;font-size:13px">
+      <b>${esc(_nomeCliente(c))}</b> <span style="color:#94a3b8">${esc([c.telefono, c.citta].filter(Boolean).join(' · '))}</span></div>`).join('')
+    : '<div style="font-size:12px;color:#94a3b8">Nessun cliente trovato</div>';
+}
+async function collegaCointestatario(coId) {
+  const t = allTessere.find(x => x.id === editingTesseraId); if (!t) return;
+  const co = allClienti.find(x => String(x.id) === String(coId));
+  const tit = allClienti.find(x => String(x.id) === String(t.cliente_id));
+  const giaSua = allTessere.find(x => String(x.cliente_id) === String(coId) && x.attiva !== false);
+  const giaCo = _tesseraCointestata(coId);
+  let msg = `Cointestare la tessera N° ${t.codice_tessera || '—'} di ${_nomeCliente(tit)} con ${_nomeCliente(co)}?\n\nI timbri e gli sconti saranno in comune.`;
+  if (giaSua) msg += `\n\nAttenzione: ${_nomeCliente(co)} ha già una sua tessera attiva (N° ${giaSua.codice_tessera || '—'}): resterà separata.`;
+  if (giaCo && giaCo.id !== t.id) msg += `\n\nAttenzione: è già cointestatario di un'altra tessera (N° ${giaCo.codice_tessera || '—'}).`;
+  if (!confirm(msg)) return;
+  const { error } = await _sb.from('tessere').update({ cointestatario_id: Number(coId) }).eq('id', t.id);
+  if (error) { showToast('Errore: ' + error.message, 'err'); return; }
+  t.cointestatario_id = Number(coId);
+  showToast('Tessera cointestata con ' + _nomeCliente(co));
+  renderCointestatario(t.cliente_id);
+  if (typeof renderTessereTab === 'function') renderTessereTab();
+}
+async function scollegaCointestatario() {
+  const t = allTessere.find(x => x.id === editingTesseraId); if (!t) return;
+  const co = _cointestatarioDi(t);
+  if (!confirm(`Togliere ${_nomeCliente(co)} dalla tessera? I timbri restano sulla tessera del titolare.`)) return;
+  const { error } = await _sb.from('tessere').update({ cointestatario_id: null }).eq('id', t.id);
+  if (error) { showToast('Errore: ' + error.message, 'err'); return; }
+  t.cointestatario_id = null;
+  renderCointestatario(t.cliente_id);
+  if (typeof renderTessereTab === 'function') renderTessereTab();
+}
+// WhatsApp anche al cointestatario (se ha un numero diverso): dopo il primo invio compare un pulsante per il secondo
+function _waAncheCointestatario(t, testo, telGiaUsato) {
+  const co = _cointestatarioDi(t);
+  const tel = co?.telefono || '';
+  const d = s => String(s || '').replace(/\D/g, '').slice(-9);
+  if (!tel || d(tel) === d(telGiaUsato)) return;
+  let el = document.getElementById('wa-co-box');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'wa-co-box';
+    el.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:9600;background:#1e293b;color:#fff;border-radius:14px;padding:10px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px;max-width:92vw';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<span>Tessera cointestata:</span>
+    <button type="button" style="background:#25D366;color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:800;cursor:pointer;font-family:inherit">💬 Invia anche a ${esc(titleCase(co.nome || ''))}</button>
+    <button type="button" style="background:none;border:none;color:#94a3b8;font-size:18px;cursor:pointer" title="Chiudi">✕</button>`;
+  const [btnInvia, btnChiudi] = el.querySelectorAll('button');
+  // testo: stringa, oppure funzione nome → testo (così il messaggio inizia col nome del cointestatario)
+  btnInvia.onclick = () => { window.open(_waUrl(tel, typeof testo === 'function' ? testo(co.nome || '') : testo), '_blank'); el.remove(); };
+  btnChiudi.onclick = () => el.remove();
+  clearTimeout(el._t); el._t = setTimeout(() => el.remove(), 60000);
+}
+
 function nuovaTessera() {
   if (!editingClienteId) return;
   _selectedMotivo = null;
@@ -4093,6 +4201,12 @@ function renderTessereTab() {
       if ((t.codice_tessera||'').toLowerCase().includes(q)) return true;
       const c = _getClientiMap().get(String(t.cliente_id));
       if (!c) return false;
+      // tessera cointestata: si trova anche con nome o telefono del cointestatario
+      const co = t.cointestatario_id ? _getClientiMap().get(String(t.cointestatario_id)) : null;
+      if (co) {
+        if (`${co.nome||''} ${co.cognome||''} ${co.cognome||''} ${co.nome||''}`.toLowerCase().includes(q)) return true;
+        if (qDigits.length >= 4 && (co.telefono||'').replace(/\D/g,'').includes(qDigits)) return true;
+      }
       if ((c.cognome||'').toLowerCase().includes(q)) return true;
       if ((c.nome||'').toLowerCase().includes(q))    return true;
       const _nc = ((c.nome||'')+' '+(c.cognome||'')).toLowerCase().trim();
@@ -4223,7 +4337,7 @@ function renderTessereTab() {
         : '';
     return `<tr onclick="${c?`openClienteModal(${cid})`:''}" style="${c?'':'opacity:.5'}">
       <td><strong style="color:var(--amb);font-size:14px">${esc(t.codice_tessera||'—')}</strong></td>
-      <td>${nome}${c&&c.citta?`<div style="font-size:11px;color:#94a3b8">${esc(c.citta)}</div>`:''}</td>
+      <td>${nome}${_cointestatarioDi(t)?`<div style="font-size:11px;color:#6d28d9;font-weight:700"><i class="fas fa-user-group" style="margin-right:3px"></i>+ ${esc(_nomeCliente(_cointestatarioDi(t)))}</div>`:''}${c&&c.citta?`<div style="font-size:11px;color:#94a3b8">${esc(c.citta)}</div>`:''}</td>
       <td style="color:#64748b;font-size:12px">${empLab[t.emporio]||esc(capEmporio(t.emporio)||'–')}</td>
       <td><span class="tipo-badge tipo-${t.tipo==='ambassador'?'ambassador':'standard'}" style="font-size:9px">${t.tipo==='ambassador'?'Amb':'Std'}</span></td>
       <td>${attivBadge}</td>
@@ -4759,8 +4873,11 @@ function _levenshtein(a, b) {
 function _findDuplicates(clienti) {
   const found = new Map(); // pairKey → {a, b, reasons, confidenza, key}
 
+  // coppie con tessera cointestata (es. marito e moglie): non sono duplicati
+  const _coppie = new Set(allTessere.filter(t => t.cointestatario_id).map(t => [t.cliente_id, t.cointestatario_id].map(String).sort().join('|')));
   const addPair = (a, b, reason, conf) => {
     const key = [a.id, b.id].sort().join('|');
+    if (_coppie.has([a.id, b.id].map(String).sort().join('|'))) return;
     if (!found.has(key)) found.set(key, { a, b, reasons: [], confidenza: 'media', key });
     const p = found.get(key);
     if (!p.reasons.includes(reason)) p.reasons.push(reason);
@@ -5366,9 +5483,10 @@ function renderDigitale() {
     .filter(({ t, c }) => {
       if (!c) return false;
       if (q) {
-        const hay = `${c.nome} ${c.cognome} ${c.cognome} ${c.nome} ${t.codice_tessera || ''} ${c.email || ''}`.toLowerCase();
+        const co = _cointestatarioDi(t);
+        const hay = `${c.nome} ${c.cognome} ${c.cognome} ${c.nome} ${t.codice_tessera || ''} ${c.email || ''} ${co ? `${co.nome} ${co.cognome} ${co.cognome} ${co.nome}` : ''}`.toLowerCase();
         const qDigits = q.replace(/\D/g, '');
-        const tel = (c.telefono || '').replace(/\D/g, '');
+        const tel = (c.telefono || '').replace(/\D/g, '') + ' ' + (co?.telefono || '').replace(/\D/g, '');
         const telOk = qDigits.length >= 4 && tel.includes(qDigits);
         if (!hay.includes(q) && !telOk) return false;
       }
@@ -5485,7 +5603,7 @@ function renderDigitale() {
         <div class="dig-dot" style="background:${t.tipo === 'ambassador' ? '#1e293b' : '#B45050'}"></div>
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:6px">
-            <div class="dig-name" onclick="event.stopPropagation();apriSchedaCliente('${t.cliente_id}')" style="cursor:pointer;text-decoration:underline;text-decoration-color:#e2e8f0">${esc(nomeCompleto)}</div>
+            <div class="dig-name" onclick="event.stopPropagation();apriSchedaCliente('${t.cliente_id}')" style="cursor:pointer;text-decoration:underline;text-decoration-color:#e2e8f0">${esc(nomeCompleto)}</div>${_cointestatarioDi(t) ? `<div style="font-size:11px;color:#6d28d9;font-weight:700"><i class="fas fa-user-group" style="margin-right:3px"></i>+ ${esc(_nomeCliente(_cointestatarioDi(t)))}</div>` : ''}
             <button onclick="apriVediTessera(event,'${cartaUrl}')" title="Vedi tessera digitale" style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;background:#f1f5f9;color:#64748b;font-size:11px;font-weight:700;cursor:pointer;flex-shrink:0;border:1px solid #e2e8f0;white-space:nowrap;font-family:inherit" tabindex="-1"><i class="fas fa-arrow-up-right-from-square"></i> Vedi tessera</button>
           </div>
           <div class="dig-sub">${t.tipo === 'ambassador' ? 'Ambassador' : 'Standard'} · ${timbri}/${DIG_TIMBRI_MAX}${completa ? ' 🎉' : ''}</div>
@@ -5738,6 +5856,7 @@ function rinviaLinkWA(clienteId, tesseraId) {
     : `${location.origin}/pages/tessere/carta.html?t=${t.token||''}`;
   const testo = _getDigLinkMsgTesto().replace(/{nome}/g, c.nome||'').replace(/{url}/g, cartaUrl);
   window.open(_waUrl(tel, testo), '_blank');
+  _waAncheCointestatario(t, n => _getDigLinkMsgTesto().replace(/{nome}/g, n).replace(/{url}/g, cartaUrl), tel);
 }
 
 function avviaConversioneRiga(clienteId, tesseraId) {
@@ -5931,6 +6050,7 @@ async function inviaWADopoConversione() {
     const waMsg = _buildConvSpesaMsg({ nome, importo, timbriSpesa, timbriRaw, cicliNuovi, timbriResto, scontoGen, cartaUrl, salvaUrl });
 
     if (tel) window.open(_waUrl(tel, waMsg), '_blank');
+    _waAncheCointestatario(t, n => _buildConvSpesaMsg({ nome: n, importo, timbriSpesa, timbriRaw, cicliNuovi, timbriResto, scontoGen, cartaUrl, salvaUrl }), tel);
 
     const { error: errMov } = await _sb.from('movimenti_tessera').insert({
       tessera_id:      t.id,
@@ -5957,6 +6077,8 @@ async function inviaWADopoConversione() {
   } else if (tel && _converti_waData?.testo) {
     // Solo link tessera digitale
     window.open(_waUrl(tel, _converti_waData.testo), '_blank');
+    const _cu = _converti_waData.cartaUrl;
+    if (t) _waAncheCointestatario(t, n => _getDigLinkMsgTesto().replace(/{nome}/g, n).replace(/{url}/g, _cu), tel);
   }
 
   chiudiConvertiModal();
@@ -6522,8 +6644,10 @@ async function aggiungiTimbroOmaggio(tesseraId) {
     ? `${location.origin}/tessera/${tUpd.slug}`
     : `${location.origin}/pages/tessere/carta.html?t=${tUpd.token}`;
   const completa = timbriNuovi >= DIG_TIMBRI_MAX;
-  const msg = `Ciao ${nome}! 🎁\n\nAbbiamo aggiunto 1 timbro omaggio alla tua Tessera Fedeltà Meridiano 361.\n\nOra hai ${timbriNuovi}/${DIG_TIMBRI_MAX} timbri.${completa ? ' 🎉 Hai completato la tessera!' : ''}\n\n📲 Vedi la tua tessera aggiornata:\n${cartaUrl}`;
+  const _msgOmaggio = n => `Ciao ${n}! 🎁\n\nAbbiamo aggiunto 1 timbro omaggio alla tua Tessera Fedeltà Meridiano 361.\n\nOra hai ${timbriNuovi}/${DIG_TIMBRI_MAX} timbri.${completa ? ' 🎉 Hai completato la tessera!' : ''}\n\n📲 Vedi la tua tessera aggiornata:\n${cartaUrl}`;
+  const msg = _msgOmaggio(nome);
   window.open(_waUrl(tel, msg), '_blank');
+  _waAncheCointestatario(tUpd, _msgOmaggio, tel);
 }
 
 function rimuoviTimbro(tesseraId) {
@@ -6654,6 +6778,7 @@ function salvaSpesa() {
 
   // Apri WA nel contesto del click (sync, prima di qualsiasi await)
   const waWin = (tel && t?.token) ? window.open(_waUrl(tel, _waMsg), '_blank') : null;
+  if (t?.token) _waAncheCointestatario(t, n => _buildRegSpesaMsg({ nome: n, importo: importo.toFixed(2), timbriNuovi, timbriAttuali, scontoGenerato, cartaUrl, salvaUrl: _salvaUrl }), tel);
 
   // ── OPTIMISTIC UPDATE: aggiorna cache e UI immediatamente, senza aspettare DB ──
   const idx  = allTessere.findIndex(x => x.id === _digSpesaTesseraId);
