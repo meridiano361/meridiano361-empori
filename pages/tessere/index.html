@@ -747,6 +747,11 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
         <option value="standard">Standard</option>
         <option value="ambassador">Ambassador</option>
       </select>
+      <select id="tess-formato-sel" onchange="_tessereFormato=this.value;_tessPage=0;renderTessereTab()" style="padding:7px 10px;border:1px solid #e2e8f0;border-radius:9px;font-size:13px;color:#1e293b;background:#fff;cursor:pointer">
+        <option value="tutti">Cartacea + digitale</option>
+        <option value="digitale">Tessera digitale</option>
+        <option value="cartacea">Tessera cartacea</option>
+      </select>
       <select id="tess-stato-sel" onchange="_tessereStato=this.value;_tessPage=0;renderTessereTab()" style="padding:7px 10px;border:1px solid #e2e8f0;border-radius:9px;font-size:13px;color:#1e293b;background:#fff;cursor:pointer">
         <option value="tutti">Tutti gli stati</option>
         <option value="attiva">Attive</option>
@@ -3999,6 +4004,7 @@ let _tessereTipo     = 'tutti';
 let _tessereStato    = 'tutti';
 let _tessereAttivita = 'tutti';
 let _tessereDati     = 'tutti';
+let _tessereFormato  = 'tutti';
 let _tessereSort     = 'numero';
 let _tessereDir      = 'asc'; // 'asc' | 'desc'
 
@@ -4119,6 +4125,8 @@ function renderTessereTab() {
     });
     tessere = Array.from(best.values());
   }
+  if (_tessereFormato !== 'tutti')
+    tessere = tessere.filter(t => _tessereFormato === 'digitale' ? !!t.ha_carta_digitale : !t.ha_carta_digitale);
 
   // Sort
   const _cm = _getClientiMap();
@@ -4148,7 +4156,14 @@ function renderTessereTab() {
   const nIscr = tessere.filter(t => iscrizioniSet.has(t.id)).length;
   const nRinn = totale - nIscr;
   const countEl = document.getElementById('tess-count');
-  if (countEl) countEl.innerHTML = `<span style="color:#64748b">${totale} clienti</span>`
+  // es. "Tessera digitale · Senza data nascita: 11 clienti"
+  const _filtriAttivi = ['tess-emp-sel', 'tess-anno-sel', 'tess-tipo-sel', 'tess-formato-sel', 'tess-stato-sel', 'tess-attiv-sel', 'tess-dati-sel']
+    .map(id => document.getElementById(id)).filter(el => el && el.value && el.value !== 'tutti')
+    .map(el => el.selectedOptions[0]?.textContent.trim()).filter(Boolean);
+  if (q) _filtriAttivi.unshift(`"${q}"`);
+  if (countEl) countEl.innerHTML = (_filtriAttivi.length
+      ? `<div style="font-size:13px;font-weight:800;color:#1e293b;margin-bottom:3px">${esc(_filtriAttivi.join(' · '))}: <span style="color:#B5453A">${totale} client${totale === 1 ? 'e' : 'i'}</span></div>` : '')
+    + `<span style="color:#64748b">${totale} clienti</span>`
     + (nIscr > 0 ? ` &nbsp;<span style="font-size:11px;background:#dcfce7;color:#16a34a;border-radius:20px;padding:1px 8px;font-weight:700">${nIscr} iscrizioni</span>` : '')
     + (nRinn > 0 ? ` <span style="font-size:11px;background:#dbeafe;color:#2563eb;border-radius:20px;padding:1px 8px;font-weight:700">${nRinn} rinnovi</span>` : '');
 
