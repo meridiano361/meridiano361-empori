@@ -7,13 +7,14 @@
   <link rel="icon" href="/faviconm361.png" type="image/png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <script>
-    // Link unico per i broadcast: riapre la tessera personale che questo telefono ha già aperto.
+    // Link unico per i broadcast. Se questo telefono ha già aperto la sua tessera, ci va subito;
+    // altrimenti il cliente scrive cellulare e data di nascita (una volta sola).
     (function () {
       try {
         var u = localStorage.getItem('m361_mia_tessera');
         if (u && /^\/(tessera\/|pages\/tessere\/carta\.html\?)/.test(u)) { location.replace(u); return; }
       } catch (e) {}
-      document.documentElement.className = 'nessuna';
+      document.documentElement.className = 'chiedi';
     })();
   </script>
   <style>
@@ -22,7 +23,7 @@
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#fdf0ef;min-height:100vh;color:#1e293b}
     .box{display:none}
-    html.nessuna .box{display:block}
+    html.chiedi .box{display:block}
     .header{background:#fff;border-bottom:1px solid #f0e8e8;padding:18px 20px;text-align:center}
     .header img{height:28px;object-fit:contain}
     .hero{background:#B45050;color:#fff;padding:28px 20px 24px;text-align:center}
@@ -30,8 +31,14 @@
     .hero p{font-size:14px;opacity:.9;line-height:1.6}
     .content{max-width:480px;margin:0 auto;padding:20px 16px 48px}
     .card{background:#fff;border-radius:18px;padding:20px 18px;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,.06);font-size:14px;line-height:1.6;color:#374151}
-    .card strong{color:#1e293b}
-    .btn{display:block;text-align:center;background:#25D366;color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:14px;border-radius:14px;margin-top:14px}
+    label{display:block;font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;margin:4px 0 6px}
+    input{width:100%;font-family:inherit;font-size:18px;padding:13px 14px;border:1.5px solid #e2e8f0;border-radius:12px;margin-bottom:14px;outline:none;color:#1e293b}
+    input:focus{border-color:#B45050}
+    .btn{display:block;width:100%;text-align:center;border:none;cursor:pointer;font-family:inherit;background:#B45050;color:#fff;text-decoration:none;font-weight:700;font-size:16px;padding:14px;border-radius:14px}
+    .btn:disabled{opacity:.6}
+    .btn-wa{background:#25D366;margin-top:12px;font-size:14px}
+    .err{display:none;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:14px}
+    .nota{font-size:12px;color:#94a3b8;margin-top:12px;line-height:1.5}
     .footer{text-align:center;padding:24px 16px 16px;font-size:12px;color:#94a3b8}
   </style>
 </head>
@@ -40,19 +47,61 @@
   <div class="header"><img src="/assets/images/logom361.webp" alt="Meridiano 361"></div>
   <div class="hero">
     <h1>La tua Tessera Fedeltà</h1>
-    <p>Non riusciamo ad aprirla da questo telefono</p>
+    <p>Scrivi il tuo cellulare e la data di nascita<br>per aprire la tua tessera</p>
   </div>
   <div class="content">
+    <form class="card" id="f" onsubmit="cerca(event)">
+      <div class="err" id="err"></div>
+      <label for="tel">Numero di cellulare</label>
+      <input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="es. 333 1234567" required>
+      <label for="nasc">Data di nascita</label>
+      <input id="nasc" type="text" inputmode="numeric" autocomplete="bday" placeholder="gg/mm/aaaa" maxlength="10" required oninput="formattaData(this)">
+      <button class="btn" id="btn" type="submit">Apri la mia tessera</button>
+      <div class="nota">Lo chiediamo solo la prima volta: poi questo telefono si ricorda la tua tessera e questo link la aprirà subito.</div>
+    </form>
     <div class="card">
-      Per aprire la tua tessera usa il <strong>link personale</strong> che ti abbiamo mandato su WhatsApp quando l'hai attivata.<br><br>
-      Basta aprirlo <strong>una volta</strong> da questo telefono: da quel momento anche questo link ti porterà sempre direttamente alla tua tessera.
-    </div>
-    <div class="card">
-      Non trovi più il tuo link personale? Scrivici e te lo rimandiamo.
-      <a class="btn" href="https://wa.me/393204404033?text=Ciao!%20Mi%20rimandate%20il%20link%20della%20mia%20Tessera%20Fedelt%C3%A0%3F">💬 Chiedi il link su WhatsApp</a>
+      Non riesci ad aprirla? Scrivici e ti mandiamo il tuo link personale.
+      <a class="btn btn-wa" href="https://wa.me/393204404033?text=Ciao!%20Mi%20mandate%20il%20link%20della%20mia%20Tessera%20Fedelt%C3%A0%3F">💬 Chiedi il link su WhatsApp</a>
     </div>
   </div>
   <div class="footer">Meridiano 361</div>
 </div>
+<script>
+  const SUPA_URL = 'https://hsalynvxazxqtmsvjrzc.supabase.co';
+  const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
+  // gg/mm/aaaa mentre si scrive
+  function formattaData(el) {
+    const d = el.value.replace(/\D/g, '').slice(0, 8);
+    el.value = d.length > 4 ? d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4) : d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d;
+  }
+  function errore(m) { const e = document.getElementById('err'); e.textContent = m; e.style.display = 'block'; }
+  async function cerca(ev) {
+    ev.preventDefault();
+    document.getElementById('err').style.display = 'none';
+    const tel = document.getElementById('tel').value.trim();
+    const m = document.getElementById('nasc').value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (tel.replace(/\D/g, '').length < 8) { errore('Scrivi il numero di cellulare completo.'); return; }
+    if (!m) { errore('Scrivi la data di nascita così: gg/mm/aaaa (es. 05/03/1980).'); return; }
+    const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const btn = document.getElementById('btn'); btn.disabled = true; btn.textContent = 'Cerco la tua tessera…';
+    try {
+      const r = await fetch(SUPA_URL + '/rest/v1/rpc/trova_link_tessera', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY },
+        body: JSON.stringify({ p_telefono: tel, p_nascita: iso }),
+      });
+      const link = r.ok ? await r.json() : null;
+      if (link && /^\/(tessera\/|pages\/tessere\/carta\.html\?)/.test(link)) {
+        try { localStorage.setItem('m361_mia_tessera', link); } catch (_) {}
+        location.replace(link);
+        return;
+      }
+      errore('Non abbiamo trovato una tessera con questi dati. Controlla numero e data di nascita, oppure scrivici su WhatsApp qui sotto.');
+    } catch (_) {
+      errore('Connessione non riuscita: riprova tra poco.');
+    }
+    btn.disabled = false; btn.textContent = 'Apri la mia tessera';
+  }
+</script>
 </body>
 </html>
