@@ -53,7 +53,13 @@
     .diff{font-size:12px;font-weight:800;border-radius:7px;padding:2px 8px}
     .d-piu{background:#dcfce7;color:#166534}.d-meno{background:#fee2e2;color:#991b1b}
     .tag{font-size:10px;font-weight:800;border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:middle;text-transform:uppercase;letter-spacing:.04em}
-    .tag-n{background:#ffedd5;color:#9a3412}.tag-z{background:#e0e7ff;color:#3730a3}
+    .tag-n{background:#ffedd5;color:#9a3412}.tag-z{background:#e0e7ff;color:#3730a3}.tag-a{background:#fae8ff;color:#86198f}
+    .anag{background:#fdf4ff;border:1px solid #f0abfc;border-radius:16px;padding:12px 14px;margin-bottom:12px}
+    .anag summary{cursor:pointer;font-weight:800;color:#701a75;font-size:14px;list-style:none}
+    .anag summary::-webkit-details-marker{display:none}
+    .anag-l{max-height:420px;overflow-y:auto;margin-top:10px}
+    .anag-r{background:#fff;border:1px solid #f5d0fe;border-radius:12px;padding:10px;margin-bottom:6px;display:flex;gap:10px;align-items:center}
+    .btn-crea{flex-shrink:0;background:#86198f;color:#fff;border:none;border-radius:10px;padding:9px 11px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
     .chk{flex-shrink:0;width:64px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;border:none;background:none;padding:0}
     .chk .box2{width:38px;height:38px;border:2.5px solid #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:22px;color:#fff;background:#fff}
     .chk.on .box2{background:var(--V);border-color:var(--V)}
@@ -122,6 +128,9 @@
       <div id="imp-warn"></div>
     </div>
 
+    <!-- Prodotti del file Amshop che non sono nell'anagrafica prodotti dell'app -->
+    <div id="anag-box" class="no-print"></div>
+
     <div id="conf" style="display:none">
       <div class="tiles no-print" id="tiles"></div>
       <div class="box no-print" style="margin-top:12px">
@@ -182,6 +191,7 @@ const ID = parseInt(new URLSearchParams(location.search).get('id'));
 if (!ID) location.replace('index.html');
 const db = INV.db, esc = INV.esc;
 let inv = null, amshop = [], righe = [], diffStato = new Map(), voci = [], vista = 'ins', daImportare = null;
+let nonAnag = [], anagAperto = location.hash === '#anagrafica';
 
 const U = s => String(s ?? '').trim().toUpperCase();
 const n3 = x => Math.round((parseFloat(x) || 0) * 1000) / 1000;
@@ -210,9 +220,81 @@ async function carica() {
   if (s.data) inv = s.data;
   amshop = a.data || []; righe = r.data || [];
   diffStato = new Map((d.data || []).map(x => [x.chiave, x]));
+  await controllaAnagrafica();
   calcola();
   renderImport();
   render();
+}
+
+/* ── Prodotti Amshop non in anagrafica ── */
+// confronto per codice e per codice a barre (anche incrociati: un barcode scritto come codice e viceversa)
+async function controllaAnagrafica() {
+  if (!amshop.length) { nonAnag = []; renderAnag(); return; }
+  const { data, error } = await INV.tutte(() => db.from('prodotti_catalogo').select('codice,barcode').order('id'));
+  if (error && !data) { nonAnag = []; renderAnag(); return; }
+  const noti = new Set();
+  (data || []).forEach(p => { if (p.codice) noti.add(U(p.codice)); if (p.barcode) noti.add(U(p.barcode)); });
+  nonAnag = amshop.filter(x => !noti.has(U(x.codice)) && !(x.barcode && noti.has(U(x.barcode))))
+    .sort((a, b) => (a.descrizione || '').localeCompare(b.descrizione || '', 'it'));
+  renderAnag();
+}
+function empCheck(e) {
+  const n = String(e || '').toLowerCase();
+  return n.includes('casal') ? 'ca' : n.includes('viad') ? 'vi' : n.includes('reggio') ? 're' : n.includes('mant') ? 'ma' : n.includes('cremona') ? 'cr' : '';
+}
+function linkCrea(x) {
+  return '/impostazioni.html?section=prodotti&nuovo=1&codice=' + encodeURIComponent(x.codice || '') + '&barcode=' + encodeURIComponent(x.barcode && U(x.barcode) !== U(x.codice) ? x.barcode : '') +
+    '&descrizione=' + encodeURIComponent(x.descrizione || '') + (x.prezzo != null && x.prezzo !== '' ? '&prezzo=' + encodeURIComponent(x.prezzo) : '') + '&emporio=' + empCheck(inv.emporio);
+}
+function renderAnag() {
+  const el = document.getElementById('anag-box'); if (!el) return;
+  if (!inv || !inv.amshop_import_at || !nonAnag.length) { el.innerHTML = ''; return; }
+  const n = nonAnag.length;
+  const righeHtml = nonAnag.map((x, i) => `<div class="anag-r">
+      <div style="flex:1;min-width:0">
+        <div class="desc" style="font-size:14px">${esc(x.descrizione || '(senza descrizione)')}</div>
+        <div class="cod"><b>${esc(x.codice || '—')}</b>${x.barcode && U(x.barcode) !== U(x.codice) ? ' · ' + esc(x.barcode) : ''}${euro(x.prezzo) ? ' · ' + euro(x.prezzo) : ''} · giacenza ${INV.num(x.giacenza)}</div>
+      </div>
+      ${INV.isAdmin ? `<button class="btn-crea" onclick="creaAnag(${i})">＋ Crea in anagrafica</button>` : ''}
+    </div>`).join('');
+  el.innerHTML = `<details class="anag"${anagAperto ? ' open' : ''} ontoggle="anagAperto=this.open">
+    <summary>📦 ${n} prodott${n === 1 ? 'o' : 'i'} del file Amshop non ${n === 1 ? 'è' : 'sono'} nell'anagrafica prodotti <span style="font-weight:600;color:#a21caf">· ${anagAperto ? 'nascondi' : 'vedi'}</span></summary>
+    <div class="muted" style="margin-top:8px">${INV.isAdmin
+      ? 'Il confronto funziona lo stesso, ma senza anagrafica questi prodotti non si trovano cercandoli durante la conta. <b>Crea in anagrafica</b> apre la scheda nuova già compilata con i dati di Amshop: controlla e salva. Quando torni qui la lista si aggiorna da sola.'
+      : 'Il confronto funziona lo stesso. L\'amministratore è stato avvisato e li inserirà nell\'anagrafica prodotti.'}</div>
+    <div class="anag-l">${righeHtml}</div>
+  </details>`;
+  if (anagAperto && location.hash === '#anagrafica') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100); }
+}
+function creaAnag(i) { const x = nonAnag[i]; if (x) window.open(linkCrea(x), '_blank'); }
+// tornando sulla pagina (dopo aver creato i prodotti in un'altra scheda) la lista si aggiorna
+let _anagCheckAt = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !nonAnag.length || Date.now() - _anagCheckAt < 5000) return;
+  _anagCheckAt = Date.now();
+  await controllaAnagrafica(); calcola(); render();
+});
+
+// dopo un'importazione: una sola notifica agli amministratori, se manca qualcosa in anagrafica
+async function avvisaAdminAnag() {
+  if (!nonAnag.length) return;
+  try {
+    const { data: admin } = await db.from('operatori').select('id').eq('ruolo', 'admin');
+    const ids = (admin || []).map(a => a.id).filter(id => String(id) !== String(INV.utente?.id || ''));
+    if (!ids.length) return;
+    const n = nonAnag.length;
+    const emp = String(inv.emporio || '').replace(/^./, c => c.toUpperCase());
+    await fetch('https://hsalynvxazxqtmsvjrzc.supabase.co/functions/v1/send-notification', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: INV_SUPA_KEY, Authorization: 'Bearer ' + INV_SUPA_KEY },
+      body: JSON.stringify({
+        target: 'tutti', tipo: 'generali', operatore_ids: ids,
+        url: '/pages/inventario/confronto.html?id=' + ID + '#anagrafica',
+        titolo: `📦 Inventario ${emp}: ${n} prodott${n === 1 ? 'o' : 'i'} da inserire in anagrafica`,
+        testo: `Nel file Amshop ci ${n === 1 ? 'è un prodotto che non è' : 'sono prodotti che non sono'} ancora nell'anagrafica prodotti. Tocca per vederl${n === 1 ? 'o' : 'i'} e crearl${n === 1 ? 'o' : 'i'}.`,
+      }),
+    });
+  } catch (_) {}
 }
 
 /* ── Abbinamento conteggi ↔ Amshop ── */
@@ -303,6 +385,8 @@ function render() {
   const max = 300;
   el.innerHTML = lista.slice(0, max).map(rigaHtml).join('') + (lista.length > max ? `<div class="empty">Altri ${lista.length - max}: usa la ricerca per trovarli.</div>` : '');
 }
+let _naSet = null, _naSrc = null;
+function nonAnagSet() { if (_naSrc !== nonAnag) { _naSrc = nonAnag; _naSet = new Set(nonAnag.map(x => U(x.codice))); } return _naSet; }
 function filtrate(q) {
   return voci.filter(v => (vista === 'tutti' || v.cat === vista) &&
     (!q || (v.descrizione || '').toLowerCase().includes(q) || (v.codice || '').toLowerCase().includes(q) || (v.barcode || '').toLowerCase().includes(q)));
@@ -310,7 +394,7 @@ function filtrate(q) {
 const euro = n => (n == null || n === '' || isNaN(n)) ? '' : '€ ' + Number(n).toFixed(2).replace('.', ',');
 function rigaHtml(v) {
   const i = voci.indexOf(v);
-  const tags = (!v.inAmshop ? '<span class="tag tag-n">non in Amshop</span>' : '') + (v.nonInApp ? '<span class="tag tag-n">non in app</span>' : '') + (v.zero ? '<span class="tag tag-z">0 confermato</span>' : '');
+  const tags = (!v.inAmshop ? '<span class="tag tag-n">non in Amshop</span>' : '') + (v.inAmshop && !v.nonInApp && nonAnagSet().has(U(v.codice)) ? '<span class="tag tag-a">non in anagrafica</span>' : '') + (v.nonInApp ? '<span class="tag tag-n">non in app</span>' : '') + (v.zero ? '<span class="tag tag-z">0 confermato</span>' : '');
   const d = v.diff ? `<span class="diff ${v.diff > 0 ? 'd-piu' : 'd-meno'}">${v.diff > 0 ? '+' : ''}${INV.num(v.diff)}</span>` : '';
   let qty, azione = '';
   if (v.cat === 'ver') {
@@ -431,6 +515,7 @@ async function confermaImport() {
     daImportare = null;
     vista = 'ins';
     await carica();
+    if (nonAnag.length) { anagAperto = true; renderAnag(); avvisaAdminAnag(); }
   } catch (e) { alert('Errore durante l\'importazione: ' + e.message + '\nRiprova.'); }
   btn.disabled = false; btn.textContent = '✓ Importa';
 }
