@@ -147,7 +147,36 @@
       #lista .it-txt>.it-meta{flex:1;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       #lista .am,#lista span.am-op{flex:0 0 auto;min-width:200px;text-align:center;white-space:nowrap;margin-top:0}
       #lista .it-qty{font-size:18px;min-width:56px;text-align:center}
+      /* colonne */
+      #lista .it-desc{flex:0 0 32%}
+      #lista .it-txt>.it-meta{display:flex;gap:12px;align-items:center;white-space:nowrap;overflow:visible;font-size:12px;color:#475569}
+      #lista .mc{overflow:hidden;text-overflow:ellipsis}
+      #lista .mc+.mc::before{content:none}
+      #lista .mc-cod{flex:0 0 125px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--S)}
+      #lista .mc-bc{flex:0 0 120px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+      #lista .mc-zona{flex:0 0 130px}
+      #lista .mc-chi{flex:1 1 120px;min-width:0}
+      #lista .mc-quando{flex:0 0 82px;color:var(--G)}
+      #lista .it-az{flex:0 0 76px;display:flex;justify-content:flex-end}
+      #lista .it-hdr{background:#f8fafc!important;padding-top:7px;padding-bottom:7px;position:sticky;top:0;z-index:1}
+      #lista .it-hdr .it-desc,#lista .it-hdr .mc,#lista .it-hdr .it-qty,#lista .it-hdr .am-h{font-family:inherit;font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--G)}
+      #lista .it-hdr .am-h{background:none;border-color:transparent}
+      #lista .it-hdr .it-qty{font-size:10px}
     }
+    /* telefono: una riga sola con i separatori, niente intestazione */
+    .mc+.mc::before{content:' · '}
+    .lq-bar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+    .lq-inp{flex:1 1 260px;min-width:0;border:1.5px solid var(--Gl);border-radius:10px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fff;outline:none}
+    .lq-inp:focus{border-color:var(--R)}
+    .lq-ord{flex:0 1 230px;border:1.5px solid var(--Gl);border-radius:10px;padding:9px 10px;font-size:14px;font-family:inherit;background:#fff;color:var(--S)}
+    @media (max-width:640px){ .lq-ord{flex:1 1 100%} }
+    .srt{cursor:pointer;user-select:none}
+    .srt:hover{color:var(--R)!important}
+    .srt.on{color:var(--S)!important}
+    .mc-no{color:#cbd5e1}
+    .it-hdr{display:none}
+    .am-vuoto{background:#f8fafc;color:#94a3b8;border-color:#e2e8f0}
+    @media (min-width:1100px){ #lista .it-hdr{display:flex} }
     .am{display:inline-block;margin-top:5px;font-size:12px;border-radius:8px;padding:3px 8px;border:1px solid}
     .am-ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
     .am-diff{background:#fff7ed;color:#9a3412;border-color:#fed7aa}
@@ -369,6 +398,23 @@
     <button class="btn-s" onclick="esportaZona('txt')">⬇ TXT</button>
   </div>
   <div id="tempi"></div>
+  <!-- cerca e ordina nell'elenco dei conteggi -->
+  <div class="lq-bar" id="lq-bar">
+    <input class="lq-inp" id="lq" type="search" placeholder="🔍 Cerca nei conteggi: nome, codice, barcode, operatore…" autocomplete="off" oninput="renderLista()">
+    <select class="lq-ord" id="lq-ord" onchange="const [c,d]=this.value.split(':');ordCol=c;ordDir=d;renderLista()">
+      <option value="quando:desc">Ordina: più recenti</option>
+      <option value="quando:asc">Ordina: meno recenti</option>
+      <option value="nome:asc">Ordina: prodotto A→Z</option>
+      <option value="nome:desc">Ordina: prodotto Z→A</option>
+      <option value="cod:asc">Ordina: codice</option>
+      <option value="bc:asc">Ordina: codice a barre</option>
+      <option value="zona:asc">Ordina: zona</option>
+      <option value="chi:asc">Ordina: operatore</option>
+      <option value="qta:desc">Ordina: quantità (più alte)</option>
+      <option value="qta:asc">Ordina: quantità (più basse)</option>
+      <option value="diff:desc">Ordina: differenze con Amshop</option>
+    </select>
+  </div>
   <div id="lista"></div>
  </div>
 </div>
@@ -655,6 +701,38 @@ function statoBadge(l) {
   return l.stato === 'completata' ? '<span class="badge b-fatta">Completata</span>' : '<span class="badge b-incorso">In corso</span>';
 }
 
+// ordinamento dell'elenco conteggi (clic sulle intestazioni o menu "Ordina")
+let ordCol = 'quando', ordDir = 'desc';
+const th = c => 'srt' + (ordCol === c ? ' on' : '');
+const fr = c => ordCol === c ? (ordDir === 'asc' ? ' ▲' : ' ▼') : '';
+function ordinaPer(c) {
+  if (ordCol === c) ordDir = ordDir === 'asc' ? 'desc' : 'asc';
+  else { ordCol = c; ordDir = (c === 'quando' || c === 'qta' || c === 'diff') ? 'desc' : 'asc'; }
+  const sel = document.getElementById('lq-ord');
+  if (sel) sel.value = [...sel.options].some(o => o.value === ordCol + ':' + ordDir) ? ordCol + ':' + ordDir : sel.value;
+  renderLista();
+}
+function ordinaRighe(arr) {
+  const t = s => String(s || '').toLowerCase();
+  const key = {
+    nome: r => t(nomeRiga(r)), cod: r => t(r.codice_articolo), bc: r => t(r.codice_barre), zona: r => t((zonaById(r.zona_id) || {}).nome),
+    chi: r => t(r.operatore), quando: r => r.created_at || '', qta: r => parseFloat(r.quantita) || 0,
+    diff: r => { const q = amshopQta(r.codice_articolo, r.codice_barre); return q == null ? -1 : Math.abs(totContato(r.prodotto_id, r.codice_articolo, r.codice_barre) - q); },
+  }[ordCol] || (r => r.created_at || '');
+  const k = arr.map(r => [key(r), r]);
+  k.sort((a, b) => {
+    const x = a[0], y = b[0];
+    const c = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'it', { numeric: true });
+    return (ordDir === 'asc' ? c : -c) || String(b[1].created_at || '').localeCompare(String(a[1].created_at || ''));
+  });
+  return k.map(x => x[1]);
+}
+// codice, barcode, zona, chi e quando: colonne separate su computer, una riga con " · " su telefono
+function colonneMeta(r) {
+  const c = (cls, v) => `<span class="mc ${cls}">${v ? esc(v) : '<span class="mc-no">—</span>'}</span>`;
+  return c('mc-cod', r.codice_articolo) + c('mc-bc', r.codice_barre && r.codice_barre !== r.codice_articolo ? r.codice_barre : '') +
+    (!zonaId ? c('mc-zona', (zonaById(r.zona_id) || {}).nome || '') : '') + c('mc-chi', r.operatore) + c('mc-quando', INV.dataOra(r.created_at));
+}
 function nomeRiga(r) { return r.descrizione || (catalogo.find(p => p.id === r.prodotto_id) || {}).descrizione || 'Prodotto senza descrizione'; }
 function chiaveProdotto(r) { return r.prodotto_id ? 'p' + r.prodotto_id : 'n' + (r.codice_barre || '') + '|' + (r.codice_articolo || ''); }
 
@@ -665,19 +743,29 @@ function renderLista(flashId) {
   document.getElementById('tempi').innerHTML = vista === 'zone' && gestore() ? tempiHtml() : '';
   const el = document.getElementById('lista');
   const puoModificare = r => aperto() && (gestore() || r.operatore === INV.nome);
+  document.getElementById('lq-bar').style.display = vista === 'zona' ? '' : 'none';
   if (vista === 'zona') {
-    const rr = righe.filter(r => zonaId ? r.zona_id === zonaId : true);
+    const lq = (document.getElementById('lq').value || '').trim().toLowerCase();
+    const tutteRr = righe.filter(r => zonaId ? r.zona_id === zonaId : true);
+    const rr = ordinaRighe(tutteRr.filter(r => !lq || [nomeRiga(r), r.codice_articolo, r.codice_barre, r.operatore, (zonaById(r.zona_id) || {}).nome]
+      .some(v => String(v || '').toLowerCase().includes(lq))));
     const tot = rr.reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
-    el.innerHTML = `<div class="muted" style="margin:0 2px 8px">${zonaId ? 'In questa zona' : 'Tutti i conteggi'}: ${rr.length} registrazioni · ${INV.num(tot)} pezzi</div>` +
+    el.innerHTML = `<div class="muted" style="margin:0 2px 8px">${zonaId ? 'In questa zona' : 'Tutti i conteggi'}: ${lq ? `<b>${rr.length}</b> trovati su ${tutteRr.length} registrazioni` : rr.length + ' registrazioni'} · ${INV.num(tot)} pezzi</div>` +
       (rr.length ? rr.map(r => `<div class="it${r.id === flashId ? ' flash' : ''}">
         <div class="it-main"><div class="it-txt">
           <div class="it-desc">${esc(nomeRiga(r))}${!r.prodotto_id ? '<span class="nuovo">NON IN APP</span>' : ''}</div>
-          <div class="it-meta">${esc([r.codice_articolo, r.codice_barre].filter(Boolean).join(' · '))}${!zonaId && r.zona_id ? ' · ' + esc((zonaById(r.zona_id) || {}).nome || '') : ''}<span class="it-chi"> · ${esc(r.operatore || '—')} · ${INV.dataOra(r.created_at)}</span>${r._coda ? '<span class="da-inviare">⏳ sul telefono, da inviare</span>' : ''}</div></div>
-          ${amshopBadge(amshopQta(r.codice_articolo, r.codice_barre), totContato(r.prodotto_id, r.codice_articolo, r.codice_barre))}
+          <div class="it-meta">${colonneMeta(r)}${r._coda ? '<span class="da-inviare">⏳ sul telefono, da inviare</span>' : ''}</div></div>
+          ${amshopBadge(amshopQta(r.codice_articolo, r.codice_barre), totContato(r.prodotto_id, r.codice_articolo, r.codice_barre)) || (amshop ? '<span class="am am-vuoto">non in Amshop</span>' : '')}
         </div>
         <div class="it-qty${puoModificare(r) ? ' it-qty-tap' : ''}"${puoModificare(r) ? ` onclick="apriEdit(${r.id})" title="Tocca per cambiare la quantità"` : ''}>${INV.num(r.quantita)}</div>
-        ${puoModificare(r) ? `<button class="ic" onclick="apriEdit(${r.id})" title="Modifica">✏️</button><button class="ic" onclick="eliminaRiga(${r.id})" title="Elimina">🗑</button>` : ''}
-      </div>`).join('') : '<div class="muted" style="text-align:center;padding:30px">Nessun conteggio ancora.</div>');
+        <div class="it-az">${puoModificare(r) ? `<button class="ic" onclick="apriEdit(${r.id})" title="Modifica">✏️</button><button class="ic" onclick="eliminaRiga(${r.id})" title="Elimina">🗑</button>` : ''}</div>
+      </div>`).join('') : `<div class="muted" style="text-align:center;padding:30px">${lq ? 'Nessun conteggio trovato con "' + esc(lq) + '".' : 'Nessun conteggio ancora.'}</div>`);
+    // intestazione delle colonne (visibile solo su computer)
+    if (rr.length) el.querySelector('.muted').insertAdjacentHTML('afterend', `<div class="it it-hdr"><div class="it-main"><div class="it-txt">
+        <div class="it-desc ${th('nome')}" onclick="ordinaPer('nome')">Prodotto${fr('nome')}</div>
+        <div class="it-meta"><span class="mc mc-cod ${th('cod')}" onclick="ordinaPer('cod')">Codice${fr('cod')}</span><span class="mc mc-bc ${th('bc')}" onclick="ordinaPer('bc')">Codice a barre${fr('bc')}</span>${!zonaId ? `<span class="mc mc-zona ${th('zona')}" onclick="ordinaPer('zona')">Zona${fr('zona')}</span>` : ''}<span class="mc mc-chi ${th('chi')}" onclick="ordinaPer('chi')">Contato da${fr('chi')}</span><span class="mc mc-quando ${th('quando')}" onclick="ordinaPer('quando')">Quando${fr('quando')}</span></div></div>
+        ${amshop ? `<span class="am am-h${gestore() ? ' ' + th('diff') : ''}"${gestore() ? ` onclick="ordinaPer('diff')"` : ''}>${gestore() ? 'Amshop · contati in tutto' : 'Amshop'}${gestore() ? fr('diff') : ''}</span>` : ''}</div>
+        <div class="it-qty ${th('qta')}" onclick="ordinaPer('qta')">Q.tà${fr('qta')}</div><div class="it-az"></div></div>`);
   } else if (vista === 'prod') {
     const map = new Map();
     righe.forEach(r => {
