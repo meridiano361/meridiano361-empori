@@ -385,12 +385,12 @@
     </details>
   </div>
   <!-- Liste -->
-  <div class="tabs">
+  <div class="tabs" id="tabs-vista" style="display:none">
     <button class="tab on" id="t-zona" onclick="setVista('zona')">Questa zona</button>
     <button class="tab" id="t-prod" onclick="setVista('prod')"><span class="lg">Totale per prodotto</span><span class="sm">Per prodotto</span></button>
     <button class="tab" id="t-zone" onclick="setVista('zone')"><span class="lg">Avanzamento zone</span><span class="sm">Tutte le zone</span></button>
   </div>
-  <div class="exp-bar" id="exp-bar">
+  <div class="exp-bar" id="exp-bar" style="display:none">
     <span class="exp-lbl">Esporta</span>
     <select id="exp-zona" class="exp-sel" title="Zona da esportare"></select>
     <button class="btn-s" onclick="esportaZona('pdf')" title="Apre la stampa: scegli 'Salva come PDF'">🖨 PDF / Stampa</button>
@@ -679,6 +679,9 @@ function renderTutto() {
   document.getElementById('btn-chiudi').style.display = gestore() && aperto() ? '' : 'none';
   document.getElementById('btn-confronto').style.display = gestore() ? '' : 'none';
   document.getElementById('btn-xls-top').style.display = gestore() ? '' : 'none';
+  document.getElementById('tabs-vista').style.display = gestore() ? '' : 'none';
+  document.getElementById('exp-bar').style.display = gestore() ? '' : 'none';
+  if (!gestore() && vista !== 'zona') vista = 'zona';
   document.getElementById('btn-xls-zona').style.display = gestore() ? '' : 'none';
   document.getElementById('btn-riapri').style.display = gestore() && !aperto() ? '' : 'none';
   document.getElementById('closed-bar').style.display = aperto() ? 'none' : '';
@@ -743,7 +746,7 @@ function colonneMeta(r) {
 function nomeRiga(r) { return r.descrizione || (catalogo.find(p => p.id === r.prodotto_id) || {}).descrizione || 'Prodotto senza descrizione'; }
 function chiaveProdotto(r) { return r.prodotto_id ? 'p' + r.prodotto_id : 'n' + (r.codice_barre || '') + '|' + (r.codice_articolo || ''); }
 
-function setVista(v) { vista = v; ['zona','prod','zone'].forEach(k => document.getElementById('t-' + k).classList.toggle('on', k === v)); renderLista(); }
+function setVista(v) { if (!gestore()) v = 'zona'; vista = v; ['zona','prod','zone'].forEach(k => document.getElementById('t-' + k).classList.toggle('on', k === v)); renderLista(); }
 
 function renderLista(flashId) {
   aggiornaExpZone();
@@ -751,7 +754,10 @@ function renderLista(flashId) {
   const el = document.getElementById('lista');
   const puoModificare = r => aperto() && (gestore() || r.operatore === INV.nome);
   document.getElementById('lq-bar').style.display = vista === 'zona' ? '' : 'none';
-  if (vista === 'zona') {
+  if (vista === 'zona' && !zonaId && !gestore()) {
+    document.getElementById('lq-bar').style.display = 'none';
+    el.innerHTML = '<div class="muted" style="text-align:center;padding:30px">Scegli la zona qui sopra: vedrai i conteggi di quella zona.</div>';
+  } else if (vista === 'zona') {
     const lq = (document.getElementById('lq').value || '').trim().toLowerCase();
     const tutteRr = righe.filter(r => zonaId ? r.zona_id === zonaId : true);
     const rr = ordinaRighe(tutteRr.filter(r => !lq || [nomeRiga(r), r.codice_articolo, r.codice_barre, r.operatore, (zonaById(r.zona_id) || {}).nome]
@@ -1318,7 +1324,7 @@ function righeExport() {
 }
 function dataIt(d = new Date()) { return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`; }
 function esportaZona(fmt) {
-  if (fmt === 'xls' && !gestore()) return;
+  if (!gestore()) return;
   const { nomeZ, rr } = righeExport();
   if (!rr.length) { alert(`Nessun conteggio in "${nomeZ}".`); return; }
   const tot = rr.reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
