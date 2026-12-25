@@ -468,7 +468,7 @@ const ID = parseInt(new URLSearchParams(location.search).get('id'));
 if (!ID) location.replace('index.html');
 const db = INV.db, esc = INV.esc;
 let inv = null, righe = [], zone = [], lavori = [], catalogo = [];
-let zonaId = null, vista = 'zona', sel = null, editId = null;
+let zonaId = null, zonaUltima = null, vista = 'zona', sel = null, editId = null;
 let scanner = null, scannerOn = false;
 
 const aperto = () => inv && inv.stato !== 'chiuso';
@@ -483,7 +483,7 @@ async function init() {
   if (error || !data) { mostraErr('Inventario non trovato.'); return; }
   inv = data;
   if (!INV.puoContare(inv.emporio)) { mostraErr('Questo inventario è di un altro emporio.'); document.getElementById('box-conta').style.display = 'none'; }
-  try { zonaId = parseInt(localStorage.getItem('inv_zona_' + ID)) || null; } catch (_) {}
+  try { zonaUltima = parseInt(localStorage.getItem('inv_zona_' + ID)) || null; } catch (_) {}
   caricaCatalogo();   // in parallelo: non blocca la scelta della zona
   await ricarica();
   setInterval(ricarica, 20000);   // aggiornamento automatico: vedi i conteggi dei colleghi
@@ -811,7 +811,7 @@ function renderSceltaZona() {
   const st = z => { const l = lavoroDi(z.id); return !l ? 'da fare' : l.stato === 'completata' ? 'completata' : 'in corso'; };
   const lista = [...zone].sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
   document.getElementById('zs-sel').innerHTML = `<option value="">${lista.length ? 'Scegli tra le zone già presenti (' + lista.length + ')' : '— nessuna zona: creane una —'}</option>` +
-    lista.map(z => `<option value="${z.id}">${esc(z.nome)} · ${st(z)}</option>`).join('');
+    lista.map(z => `<option value="${z.id}">${esc(z.nome)} · ${st(z)}${z.id === zonaUltima ? ' · ultima in cui hai contato' : ''}</option>`).join('');
   document.getElementById('zs-new').style.display = aperto() ? '' : 'none';
   // admin/responsabile: tutte; operatore: solo le zone create da lui/lei
   document.getElementById('zs-ren').style.display = aperto() && zone.some(puoModificareZona) ? '' : 'none';
