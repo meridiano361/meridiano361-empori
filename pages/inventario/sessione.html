@@ -40,6 +40,13 @@
     .zona-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
     .zona-nome{font-size:17px;font-weight:900;color:var(--S)}
     .zona-lbl{font-size:10px;font-weight:800;color:var(--G);text-transform:uppercase;letter-spacing:.08em}
+    .zs-tit{font-size:20px;font-weight:900;color:var(--S)}
+    .zs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+    .zs-btn{border:2px solid var(--Gl);background:#fff;border-radius:12px;padding:11px 12px;text-align:left;cursor:pointer;font-family:inherit;display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+    .zs-btn:hover{border-color:var(--R)}
+    .zs-btn .zs-n{font-size:15px;font-weight:800;color:var(--S);line-height:1.2;overflow-wrap:anywhere}
+    .zs-btn.zs-new{border-style:dashed;color:var(--R);font-weight:800;font-size:15px;justify-content:center;align-items:center;text-align:center}
+    .zs-btn.zs-all{background:#f8fafc;color:var(--S3);font-weight:800;font-size:14px;justify-content:center;align-items:center}
     /* conteggio */
     .search{display:flex;gap:8px}
     .inp{width:100%;border:1.5px solid var(--Gl);border-radius:10px;padding:10px 13px;font-size:14px;color:var(--S);background:#f8fafc;outline:none}
@@ -275,17 +282,25 @@
   <!-- Zona corrente -->
   <div id="rete" style="display:none"></div>
   <div class="box" id="box-zona">
-    <div class="zona-lbl">Sto contando in</div>
+    <!-- nessuna zona scelta: le zone sono subito qui come pulsanti -->
+    <div id="zona-scelta" style="display:none">
+      <div class="zs-tit">📍 Dove stai contando?</div>
+      <div class="muted" style="margin:2px 0 10px">Tocca la zona in cui ti trovi. Se non c'è, creala.</div>
+      <div class="zs-grid" id="zs-grid"></div>
+    </div>
+    <div id="zona-attiva">
+    <div class="zona-lbl">📍 Stai contando in</div>
     <div class="zona-bar" style="margin-top:4px">
       <div class="zona-head"><span class="zona-nome" id="zona-nome">— scegli una zona —</span> <span id="zona-stato"></span></div>
       <div style="flex:1" class="zb-spacer"></div>
-      <button class="btn-s" onclick="apriZone()">🗺️ Cambia zona</button>
+      <button class="btn-s" onclick="apriZone()">↔ Passa a un'altra zona</button>
       <button class="btn-s" id="btn-ren-zona" style="display:none" onclick="rinominaZona(zonaId)" title="Rinomina zona">✏️ Rinomina</button>
       <button class="btn-s btn-s-del" id="btn-del-zona" style="display:none" onclick="eliminaZona(zonaId)" title="Elimina zona">🗑 Elimina</button>
       <button class="btn-v" id="btn-fine-zona" style="display:none" onclick="fineZona()">✓ Ho finito questa zona</button>
       <button class="btn-s" id="btn-riapri-zona" style="display:none" onclick="riapriZona()">↺ Riapri zona</button>
     </div>
     <div class="muted" id="zona-info" style="margin-top:6px"></div>
+    </div>
   </div>
 
   <!-- Conteggio -->
@@ -370,8 +385,8 @@
 <!-- Scelta / gestione zone -->
 <div id="ov-zone" class="ov" onclick="if(event.target===this)chiudiZone()">
   <div class="sheet">
-    <div class="sh-title"><span>🗺️ Zone del negozio</span><button class="ic" onclick="chiudiZone()">✕</button></div>
-    <input class="inp" id="z-q" placeholder="Cerca o crea una zona (es. Scaffale artigianato)" autocomplete="off" oninput="renderZone()" onkeydown="if(event.key==='Enter')creaZonaDaInput()">
+    <div class="sh-title"><span>📍 In quale zona sei?</span><button class="ic" onclick="chiudiZone()">✕</button></div>
+    <input class="inp" id="z-q" placeholder="Scrivi il nome: la trovi o la crei (es. Scaffale artigianato)" autocomplete="off" oninput="renderZone()" onkeydown="if(event.key==='Enter')creaZonaDaInput()">
     <div id="z-sugg" style="margin:4px 0 8px"></div>
     <div id="z-list"></div>
   </div>
@@ -610,7 +625,10 @@ function renderTutto() {
   document.getElementById('box-conta').style.display = aperto() && INV.puoContare(inv.emporio) ? '' : 'none';
   // zona corrente
   const z = zonaById(zonaId), l = z && lavoroDi(z.id);
-  document.getElementById('zona-nome').textContent = z ? z.nome : '— scegli una zona —';
+  document.getElementById('zona-nome').textContent = z ? z.nome : '';
+  document.getElementById('zona-attiva').style.display = z ? '' : 'none';
+  document.getElementById('zona-scelta').style.display = z ? 'none' : '';
+  if (!z) renderSceltaZona();
   document.getElementById('zona-stato').innerHTML = z ? statoBadge(l) : '';
   document.getElementById('zona-info').textContent = !z ? 'Prima di contare scegli dove ti trovi (es. Scaffale artigianato, Magazzino 1…).'
     : l && l.stato === 'completata' ? `Completata da ${l.completata_da || '—'} il ${INV.dataOra(l.completata_at)}`
@@ -686,6 +704,16 @@ function renderLista(flashId) {
 }
 
 /* ── Zone ── */
+// nessuna zona scelta: pulsanti diretti (prima quelle in corso, poi da fare, poi completate)
+function renderSceltaZona() {
+  const ord = z => { const l = lavoroDi(z.id); return !l ? 1 : l.stato === 'completata' ? 2 : 0; };
+  const lista = [...zone].sort((a, b) => ord(a) - ord(b) || a.nome.localeCompare(b.nome, 'it'));
+  const max = 11;
+  const btn = lista.slice(0, max).map(z => `<button type="button" class="zs-btn" onclick="scegliZona(${z.id})"><span class="zs-n">${esc(z.nome)}</span>${statoBadge(lavoroDi(z.id))}</button>`).join('');
+  const tutte = lista.length > max ? `<button type="button" class="zs-btn zs-all" onclick="apriZone()">Tutte le zone (${lista.length}) …</button>` : '';
+  const nuova = aperto() ? `<button type="button" class="zs-btn zs-new" onclick="apriZone()">＋ Nuova zona</button>` : '';
+  document.getElementById('zs-grid').innerHTML = btn + tutte + nuova || '<div class="muted">Nessuna zona.</div>';
+}
 function apriZone() { document.getElementById('z-q').value = ''; renderZone(); document.getElementById('ov-zone').classList.add('open'); setTimeout(() => document.getElementById('z-q').focus(), 60); }
 function chiudiZone() { document.getElementById('ov-zone').classList.remove('open'); }
 const nz = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
