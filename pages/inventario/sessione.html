@@ -302,7 +302,7 @@
     <button class="btn-s" id="btn-chiudi" style="display:none" onclick="cambiaStato('chiuso')">🔒 Chiudi</button>
     <button class="btn-s" id="btn-riapri" style="display:none" onclick="cambiaStato('aperto')">🔓 Riapri</button>
     <button class="btn-s" id="btn-confronto" style="display:none" onclick="location.href='confronto.html?id='+ID">📊 Confronto Amshop</button>
-    <button class="btn-s" onclick="exportXLS()">⬇ Excel</button>
+    <button class="btn-s" id="btn-xls-top" style="display:none" onclick="exportXLS()">⬇ Excel</button>
     <button class="btn-s" onclick="location.href='istruzioni.html'">❔ Istruzioni</button>
   </div>
 </div>
@@ -316,15 +316,15 @@
   <div id="rete" style="display:none"></div>
   <div class="box" id="box-zona">
     <!-- nessuna zona scelta: le zone sono subito qui come pulsanti -->
-    <div id="zona-scelta" style="display:none">
+    <div id="zona-scelta">
       <div class="zs-tit">📍 Scegli una zona in cui contare</div>
       <div class="zs-row">
-        <select class="zs-sel" id="zs-sel" onchange="if(this.value)scegliZona(parseInt(this.value))"></select>
+        <select class="zs-sel" id="zs-sel" onchange="if(this.value)scegliZona(parseInt(this.value))"><option value="">Caricamento zone…</option></select>
         <button type="button" class="zs-new" id="zs-new" onclick="nuovaZonaPrompt()">＋ Crea nuova zona</button>
       </div>
       <button type="button" class="zs-ren" id="zs-ren" style="display:none" onclick="apriZone()">✏️ Rinomina o elimina una zona</button>
     </div>
-    <div id="zona-attiva">
+    <div id="zona-attiva" style="display:none">
     <div class="zona-lbl">📍 Stai contando in</div>
     <div class="zona-bar" style="margin-top:4px">
       <div class="zona-head"><span class="zona-nome" id="zona-nome">— scegli una zona —</span> <span id="zona-stato"></span></div>
@@ -394,7 +394,7 @@
     <span class="exp-lbl">Esporta</span>
     <select id="exp-zona" class="exp-sel" title="Zona da esportare"></select>
     <button class="btn-s" onclick="esportaZona('pdf')" title="Apre la stampa: scegli 'Salva come PDF'">🖨 PDF / Stampa</button>
-    <button class="btn-s" onclick="esportaZona('xls')">⬇ Excel</button>
+    <button class="btn-s" id="btn-xls-zona" style="display:none" onclick="esportaZona('xls')">⬇ Excel</button>
     <button class="btn-s" onclick="esportaZona('txt')">⬇ TXT</button>
   </div>
   <div id="tempi"></div>
@@ -484,12 +484,14 @@ async function init() {
   inv = data;
   if (!INV.puoContare(inv.emporio)) { mostraErr('Questo inventario è di un altro emporio.'); document.getElementById('box-conta').style.display = 'none'; }
   try { zonaId = parseInt(localStorage.getItem('inv_zona_' + ID)) || null; } catch (_) {}
-  await Promise.all([caricaCatalogo(), ricarica()]);
+  caricaCatalogo();   // in parallelo: non blocca la scelta della zona
+  await ricarica();
   setInterval(ricarica, 20000);   // aggiornamento automatico: vedi i conteggi dei colleghi
 }
 
-let catalogoAt = 0;
-async function caricaCatalogo() {
+let catalogoAt = 0, _catP = null;
+function caricaCatalogo() { return _catP || (_catP = _caricaCatalogo().finally(() => { _catP = null; })); }
+async function _caricaCatalogo() {
   const out = [];
   for (let o = 0; ; o += 1000) {
     const { data, error } = await db.from('prodotti_catalogo').select('id,codice,barcode,descrizione,marchio,fornitore,prezzo').order('id').range(o, o + 999);
@@ -567,10 +569,13 @@ async function ricarica() {
   if (!r3.error && r3.data) zone = r3.data;
   if (!r4.error && r4.data) lavori = r4.data;
   if (r1.error || r2.error) segnaOffline(r1.error || r2.error); else if (!coda.length) { offline = false; aggiornaRete(); }
-  await caricaAmshop();
-  await collegaNonInApp();
   if (zonaId && !zonaById(zonaId)) zonaId = null;
-  renderTutto();
+  renderTutto();   // prima si mostra la pagina, poi i dati accessori
+  const amPrima = amshopAt;
+  await caricaAmshop();
+  const coll = righe.some(r => !r.prodotto_id && r.id > 0);
+  if (coll) await collegaNonInApp();
+  if (coll || amshopAt !== amPrima) renderTutto();
 }
 
 /* ── Giacenze Amshop (solo responsabile inventario / admin, se il file è stato importato) ── */
@@ -673,6 +678,8 @@ function renderTutto() {
   document.getElementById('tb-badge').innerHTML = `<span class="badge ${aperto() ? 'b-aperto' : 'b-chiuso'}">${aperto() ? 'Aperto' : 'Chiuso'}</span>`;
   document.getElementById('btn-chiudi').style.display = gestore() && aperto() ? '' : 'none';
   document.getElementById('btn-confronto').style.display = gestore() ? '' : 'none';
+  document.getElementById('btn-xls-top').style.display = gestore() ? '' : 'none';
+  document.getElementById('btn-xls-zona').style.display = gestore() ? '' : 'none';
   document.getElementById('btn-riapri').style.display = gestore() && !aperto() ? '' : 'none';
   document.getElementById('closed-bar').style.display = aperto() ? 'none' : '';
   document.getElementById('box-conta').style.display = aperto() && INV.puoContare(inv.emporio) ? '' : 'none';
@@ -1278,6 +1285,7 @@ async function chiudiCamera() {
 
 /* ── Export ── */
 function exportXLS() {
+  if (!gestore()) return;
   if (typeof XLSX === 'undefined') { alert('Riprova tra un attimo.'); return; }
   const dettaglio = righe.slice().reverse().map(r => ({
     'Zona': (zonaById(r.zona_id) || {}).nome || '', 'Codice': r.codice_articolo || '', 'Barcode': r.codice_barre || '',
@@ -1310,6 +1318,7 @@ function righeExport() {
 }
 function dataIt(d = new Date()) { return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`; }
 function esportaZona(fmt) {
+  if (fmt === 'xls' && !gestore()) return;
   const { nomeZ, rr } = righeExport();
   if (!rr.length) { alert(`Nessun conteggio in "${nomeZ}".`); return; }
   const tot = rr.reduce((a, r) => a + (parseFloat(r.quantita) || 0), 0);
