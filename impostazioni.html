@@ -5910,6 +5910,9 @@
                     if (_up.get('prezzo')) document.getElementById('prun-prezzo').value = _up.get('prezzo');
                     const _ce = document.getElementById('prun-' + (_up.get('emporio') || ''));
                     if (_ce && _ce.type === 'checkbox') _ce.checked = true;
+                    // aperto dall'inventario: dopo Salva (o Annulla) si torna lì
+                    const _t = _up.get('torna') || '';
+                    if (_t.startsWith('/pages/inventario/') && !_t.startsWith('//')) window._tornaDopoProd = _t;
                 }
                 else { const inp = document.getElementById('prod-all-search'); if (inp) { inp.value = c; renderProdAll(); } }
             }
@@ -6891,9 +6894,14 @@
         document.getElementById('prun-foto-del').style.display = 'none';
         document.getElementById('prun-foto-input').value = '';
     }
-    function chiudiModalProdUnif() {
+    function chiudiModalProdUnif(salvato) {
         document.getElementById('modal-prod-unif').style.display = 'none';
         _prodEditUnifId = null; _prunFotoUrl = null;
+        if (window._tornaDopoProd) {
+            const t = window._tornaDopoProd; window._tornaDopoProd = null;
+            if (salvato) { showToast('Prodotto aggiunto: torno all\'inventario', 'ok'); setTimeout(() => location.href = t, 900); }
+            else if (confirm('Tornare all\'inventario?')) location.href = t;
+        }
     }
     async function salvaModalProdUnif() {
         const desc = document.getElementById('prun-desc').value.trim().toUpperCase();
@@ -6934,6 +6942,7 @@
         btn.disabled = false; btn.textContent = 'Salva';
         if (error) { _showProdMsg('unif', error.message, 'error'); return; }
         const _eraModifica = _prodEditUnifId != null;
+        if (window._tornaDopoProd && !_eraModifica) { chiudiModalProdUnif(true); return; }
         chiudiModalProdUnif();
         showToast(_eraModifica ? 'Prodotto aggiornato' : 'Prodotto aggiunto', 'ok');
         await caricaProdotti(true);
