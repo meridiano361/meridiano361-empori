@@ -143,6 +143,19 @@
     .fi-scad-sum.ok { color:#15803d; }
     .fi-scad-sum.ko { color:#B5453A; }
     .fi-req { display:none; }
+    /* scadenze riprese dalla verifica precedente */
+    .prec-banner { display:none; margin:0 0 10px; padding:10px 12px; border-radius:10px; background:#fffbeb; border:1.5px solid #fcd34d; color:#78350f; font-size:13px; line-height:1.45; }
+    .prec-banner.show { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .prec-banner b { color:#451a03; }
+    .prec-banner button { margin-left:auto; padding:7px 12px; border-radius:8px; border:none; background:#15803d; color:#fff; font-weight:800; font-size:12px; cursor:pointer; font-family:inherit; white-space:nowrap; }
+    .fi-scad-row.da-conf .scad-date-inp { border-color:#f59e0b; background:#fffbeb; }
+    .fi-scad-row.confermata .scad-date-inp { border-color:#86efac; background:#f0fdf4; }
+    .fi-scad-row.scaduta .scad-date-inp { border-color:#ef4444; background:#fef2f2; color:#b91c1c; font-weight:700; }
+    .scad-conf-btn { flex-shrink:0; font-size:11px; font-weight:800; padding:4px 8px; border-radius:6px; border:1px solid #15803d; background:#fff; color:#15803d; cursor:pointer; white-space:nowrap; font-family:inherit; }
+    .scad-conf-btn:hover { background:#f0fdf4; }
+    .scad-stato { flex-shrink:0; font-size:10.5px; font-weight:800; white-space:nowrap; }
+    .scad-stato.ok { color:#15803d; }
+    .scad-stato.ko { color:#b91c1c; }
     input[type=checkbox].big      { width:18px; height:18px; accent-color:#B5453A; cursor:pointer; }
     input[type=checkbox].big-warn { width:18px; height:18px; accent-color:#f59e0b; cursor:pointer; }
     /* footer modal */
@@ -342,7 +355,7 @@
           <div id="nv-loc-detail-wrap" style="display:none;margin-top:8px">
             <label class="lbl" id="nv-loc-detail-label">Indirizzo</label>
             <input type="text" id="nv-loc-detail" list="nv-loc-history" autocomplete="off"
-                   placeholder="Via / indirizzo" oninput="_buildLocation();_salvaIndirizzoEmporio()">
+                   placeholder="Via / indirizzo" oninput="_buildLocation();_salvaIndirizzoEmporio()" onchange="_precompilaDaUltima()">
             <datalist id="nv-loc-history"></datalist>
           </div>
           <input type="hidden" id="nv-location">
@@ -350,6 +363,7 @@
       </div>
 
       <!-- Checklist materiali -->
+      <div class="prec-banner" id="prec-banner"></div>
       <div class="check-list" id="check-nuova"></div>
 
       <!-- Note -->
@@ -561,6 +575,7 @@ function _salvaIndirizzoEmporio(){
 
 function _onEmporioChange(){
   _updateLocHistory();
+  setTimeout(_precompilaDaUltima, 0);
   // Se il tipo luogo è già "Emporio", aggiorna automaticamente l'indirizzo
   const tipo = document.getElementById('nv-loc-tipo').value;
   if(tipo === 'Emporio'){
@@ -593,7 +608,7 @@ function _onLocTipoChange(){
     }
   }
   _buildLocation();
-  renderTabellaForm();
+  if(_editingVerificaId) renderTabellaForm(); else { _formToccato = false; _precompilaDaUltima(); }
 }
 
 // Nome del file PDF (titolo della finestra di stampa): "Cassetta P.S._Cremona_Emporio_14.12.26"
@@ -955,12 +970,15 @@ function apriNuovaVerifica(){
   document.getElementById('nv-loc-detail-wrap').style.display='none';
   document.getElementById('nv-location').value='';
   document.getElementById('nv-note').value='';
+  _formToccato = false; _precVerifica = null;
   renderTabellaForm();
+  _aggPrecBanner();
   _aggiornaFirmaModal();
   document.getElementById('modal-verifica').classList.add('open');
 }
 
 function stepQty(itemId, delta){
+  _formToccato = true;
   const inp = document.getElementById('qty-'+itemId);
   if(!inp) return;
   inp.value = Math.max(0, (parseInt(inp.value,10)||0) + delta);
@@ -1116,7 +1134,7 @@ function aggiungiScadenza(itemId){
   row.className = 'fi-scad-row';
   row.innerHTML = `<input type="number" class="scad-qty-inp" value="${proposta}" min="0" oninput="onQtyChange('${itemId}')">
     <span class="scad-pz-lbl">pz</span>
-    <input type="text" class="scad-date-inp" placeholder="GG/MM/AA" maxlength="10" oninput="_formatScadInput(this);_scadCheck('${itemId}')">
+    <input type="text" class="scad-date-inp" placeholder="GG/MM/AA" maxlength="10" oninput="_formatScadInput(this);_scadAggiornata(this);_scadCheck('${itemId}')">
     <button type="button" class="fi-scad-del-btn" onclick="rimuoviScadenza(this,'${itemId}')"><i class="fas fa-xmark"></i></button>`;
   list.appendChild(row);
   _scadCheck(itemId);
@@ -1125,6 +1143,117 @@ function aggiungiScadenza(itemId){
 function rimuoviScadenza(btn, itemId){
   btn.closest('.fi-scad-row').remove();
   _scadCheck(itemId);
+  _aggPrecBanner();
+}
+
+/* ── Scadenze riprese dall'ultima verifica della stessa cassetta ──
+   L'operatore conferma ciascuna scadenza (✓ Confermo) oppure scrive la nuova data. */
+let _precVerifica = null;
+const _normLoc = s => String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+function _ultimaVerificaCassetta(){
+  const emporio = document.getElementById('nv-emporio')?.value || '';
+  const tipo = document.getElementById('nv-loc-tipo')?.value || '';
+  const det = (document.getElementById('nv-loc-detail')?.value || '').trim();
+  if(!emporio || !tipo) return null;
+  const prefix = tipo + ' — ';
+  const cand = _verificheCache
+    .filter(v => v.id !== _editingVerificaId && v.emporio === emporio && Array.isArray(v.items) && v.items.length)
+    .filter(v => (v.location||'') === tipo || (v.location||'').startsWith(prefix))
+    .sort((a,b) => String(b.data_verifica).localeCompare(String(a.data_verifica)) || (b.id - a.id));
+  if(!cand.length) return null;
+  const detOf = v => (v.location||'').startsWith(prefix) ? v.location.slice(prefix.length) : '';
+  // stessa cassetta: stesso luogo (indirizzo/targa); per l'emporio basta la sede
+  const uguale = cand.find(v => det && _normLoc(detOf(v)) === _normLoc(det));
+  if(uguale) return uguale;
+  if(tipo === 'Emporio') return cand[0];
+  const luoghi = new Set(cand.map(v => _normLoc(detOf(v))));
+  return luoghi.size === 1 && !det ? cand[0] : null;
+}
+function _scadutaStr(disp){
+  const p = _parseScadenza(disp||''); if(!p) return false;
+  const oggi = today();
+  // MM/AAAA: valida fino alla fine del mese
+  return /^\d{1,2}\/\d{2,4}$/.test(String(disp).trim()) ? p.iso.slice(0,7) < oggi.slice(0,7) : p.iso < oggi;
+}
+function _segnaRiga(row, stato){
+  row.classList.remove('da-conf','confermata','scaduta');
+  row.querySelector('.scad-conf-btn')?.remove();
+  row.querySelector('.scad-stato')?.remove();
+  const date = row.querySelector('.scad-date-inp')?.value || '';
+  if(stato === 'da-conf'){
+    if(_scadutaStr(date)){
+      row.classList.add('da-conf','scaduta');
+      row.insertAdjacentHTML('beforeend', '<span class="scad-stato ko">SCADUTO: sostituisci e scrivi la nuova data</span>');
+    } else {
+      row.classList.add('da-conf');
+      const itemId = row.closest('.form-item')?.id.replace('fi-','') || '';
+      row.insertAdjacentHTML('beforeend', `<button type="button" class="scad-conf-btn" onclick="_confermaScad(this)">✓ Confermo</button>`);
+    }
+  } else if(stato === 'confermata'){
+    row.classList.add('confermata');
+    row.insertAdjacentHTML('beforeend', '<span class="scad-stato ok">✓</span>');
+  }
+}
+function _confermaScad(btn){ const row = btn.closest('.fi-scad-row'); _segnaRiga(row, 'confermata'); _aggPrecBanner(); }
+function _scadAggiornata(inp){
+  const row = inp.closest('.fi-scad-row');
+  if(!row || !row.dataset.prec) return;
+  const v = inp.value.trim();
+  if(v !== row.dataset.prec && _parseScadenza(v) && !_scadutaStr(v)) _segnaRiga(row, 'confermata');
+  else if(v === row.dataset.prec) _segnaRiga(row, 'da-conf');
+  else { row.classList.remove('confermata'); row.querySelector('.scad-stato')?.remove(); }
+  _aggPrecBanner();
+}
+function _confermaTutteScad(){
+  document.querySelectorAll('#check-nuova .fi-scad-row.da-conf:not(.scaduta)').forEach(r => _segnaRiga(r, 'confermata'));
+  _aggPrecBanner();
+}
+function _scadDaConfermare(){ return document.querySelectorAll('#check-nuova .fi-scad-row.da-conf').length; }
+function _aggPrecBanner(){
+  const b = document.getElementById('prec-banner'); if(!b) return;
+  if(!_precVerifica){ b.classList.remove('show'); b.innerHTML=''; return; }
+  const n = _scadDaConfermare();
+  const nScad = document.querySelectorAll('#check-nuova .fi-scad-row.scaduta').length;
+  const nOk = n - nScad;
+  b.classList.add('show');
+  b.innerHTML = `<div>📋 Quantità e scadenze riprese dall'<b>ultima verifica del ${fmtDate(_precVerifica.data_verifica)}</b>.
+    ${n ? `Controlla e <b>conferma</b> ogni scadenza, oppure scrivi la nuova data se il materiale è stato sostituito.
+    <br>Da confermare: <b>${nOk}</b>${nScad ? ` · <span style="color:#b91c1c">scaduti da sostituire: <b>${nScad}</b></span>` : ''}` : '<b style="color:#15803d">✓ Tutte le scadenze sono confermate.</b>'}</div>
+    ${nOk ? `<button type="button" onclick="_confermaTutteScad()">✓ Conferma tutte (${nOk})</button>` : ''}`;
+}
+let _formToccato = false;
+document.addEventListener('input', e => { if(e.isTrusted && e.target.closest && e.target.closest('#check-nuova')) _formToccato = true; });
+function _precompilaDaUltima(){
+  if(_editingVerificaId || _formToccato) return;
+  renderTabellaForm();
+  _precVerifica = _ultimaVerificaCassetta();
+  if(_precVerifica){
+    const defs = getActiveItems();
+    (_precVerifica.items||[]).forEach(item => {
+      const def = defs.find(d => String(d.id) === String(item.id));
+      if(!def) return;
+      const lotti = Array.isArray(item.lotti) ? item.lotti : [];
+      const tot = lotti.reduce((s,l)=>s+(l.qty||0),0) || (item.qty_presente||0);
+      const qEl = document.getElementById('qty-'+item.id);
+      if(!qEl) return;
+      qEl.value = tot; onQtyChange(item.id);
+      const list = document.getElementById('scadlist-'+item.id);
+      if(!list || def.no_scad) return;
+      list.innerHTML = '';
+      lotti.filter(l => l.scadenza).forEach(l => {
+        aggiungiScadenza(item.id);
+        const row = list.lastElementChild;
+        row.querySelector('.scad-qty-inp').value = l.qty || 1;
+        row.querySelector('.scad-date-inp').value = l.scadenza;
+        row.dataset.prec = l.scadenza;
+        _segnaRiga(row, 'da-conf');
+      });
+      _scadCheck(item.id);
+    });
+    // apre i gruppi: le scadenze da confermare devono essere visibili
+    ['obbl','cons'].forEach(g => { const b = document.getElementById('grp-'+g); if(b && b.classList.contains('collapsed')) _toggleGruppo(g); });
+  }
+  _aggPrecBanner();
 }
 
 let _editingVerificaId = null;
@@ -1240,6 +1369,7 @@ async function modificaVerifica(id, soloCarica){
   document.getElementById('nv-note').value = v.note || '';
 
   // Renderizza tabella
+  _precVerifica = null; _aggPrecBanner();
   renderTabellaForm();
 
   // Popola i valori dalla verifica salvata dopo il render
@@ -1555,6 +1685,39 @@ async function _eseguiStampa(){
     'Sì, includi', 'No, solo obbligatori'
   );
 
+  // Obbligatori da integrare (mancanti) e con pezzi scaduti alla data della verifica
+  const daIntegrare = getActiveItems().filter(d=>d.obbl).map(def=>{
+    const tot = parseInt(document.getElementById('qty-'+def.id)?.value,10)||0;
+    const qReq = def.qty||1;
+    const scaduti = def.no_scad ? 0 : Array.from(document.querySelectorAll(`#scadlist-${def.id} .fi-scad-row`)).reduce((s,r)=>{
+      const p = _parseScadenza(r.querySelector('.scad-date-inp')?.value||'');
+      if(!p) return s;
+      const dv = String(r.querySelector('.scad-date-inp').value).trim();
+      const passata = /^\d{1,2}\/\d{2,4}$/.test(dv) ? p.iso.slice(0,7) < dataVal.slice(0,7) : p.iso < dataVal;
+      return s + (passata ? (parseInt(r.querySelector('.scad-qty-inp')?.value,10)||1) : 0);
+    },0);
+    return { def, tot, qReq, manca: Math.max(0, qReq-tot), scaduti };
+  }).filter(x=>x.manca>0 || x.scaduti>0);
+  let conIntegrare = false;
+  if(daIntegrare.length){
+    conIntegrare = await _confirmCustom(
+      `Ci sono ${daIntegrare.length} articol${daIntegrare.length===1?'o obbligatorio':'i obbligatori'} da integrare.\n\nVuoi aggiungere alla stampa la pagina con l'elenco degli articoli da integrare?`,
+      'Sì, aggiungi la pagina', 'No'
+    );
+  }
+  const e2 = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const integrareHtml = !conIntegrare ? '' : `<div>
+    ${headerHtml}
+    <div class="pg-title">Articoli obbligatori da integrare — D.M. 388/03</div>
+    <p style="font-size:11px;color:#475569;margin:0 0 12px">Per rendere la cassetta conforme vanno acquistati e inseriti i seguenti articoli:</p>
+    <ul style="margin:0 0 0 18px;padding:0;font-size:12px;line-height:1.9">
+      ${daIntegrare.map(x=>`<li><b>${e2(x.def.nome)}</b>${x.def.unit?` <span style="color:#94a3b8;font-size:10px">(${e2(x.def.unit)})</span>`:''} — ${
+        [x.manca ? `<b style="color:#B5453A">${x.manca} pz</b> mancant${x.manca===1?'e':'i'} (presenti ${x.tot} su ${x.qReq} richiesti)` : '',
+         x.scaduti ? `<b style="color:#B5453A">${x.scaduti} pz</b> scadut${x.scaduti===1?'o':'i'} da sostituire` : ''].filter(Boolean).join(' · ')}</li>`).join('')}
+    </ul>
+    ${footerHtml(loc, dataFmt)}
+  </div>`;
+
   const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">
   <title>${_nomeFilePdf(emp, dataVal)}</title>
   <style>
@@ -1565,18 +1728,19 @@ async function _eseguiStampa(){
     .pg-title{font-size:13px;font-weight:700;color:#1e293b;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
     @media print{body{padding:0}@page{margin:12mm;size:A4 portrait}}
   </style></head><body>
-  <div${conConsigliati?' class="pg"':''}>
+  <div${conConsigliati||conIntegrare?' class="pg"':''}>
     ${headerHtml}
     <div class="pg-title">Materiali obbligatori — D.M. 388/03</div>
     ${tableHtml(true)}
     ${footerHtml(loc, dataFmt)}
   </div>
-  ${conConsigliati?`<div>
+  ${conConsigliati?`<div${conIntegrare?' class="pg"':''}>
     ${headerHtml}
     <div class="pg-title">Materiali consigliati</div>
     ${tableHtml(false)}
     ${footerHtml(loc, dataFmt)}
   </div>`:''}
+  ${integrareHtml}
   <script>window.onload=()=>{window.print();}<\/script>
   </body></html>`;
 
@@ -1611,6 +1775,20 @@ async function salvaVerifica(){
   if(!document.getElementById('nv-loc-tipo').value){ alert('Seleziona il tipo di luogo'); return; }
   if(!location)  { alert('Inserisci i dettagli del luogo cassetta'); return; }
 
+  // Scadenze riprese dalla verifica precedente: vanno confermate o aggiornate
+  if(!_editingVerificaId && _precVerifica){
+    const scadute = document.querySelectorAll('#check-nuova .fi-scad-row.scaduta').length;
+    const daConf = _scadDaConfermare() - scadute;
+    if(scadute){
+      const ok = await _confirmCustom(`Ci sono ${scadute} scadenz${scadute===1?'a':'e'} già passat${scadute===1?'a':'e'} (in rosso).\nSostituisci il materiale e scrivi la nuova data, oppure toglila con la ✕.\n\nVuoi comunque salvare così?`, 'Salva così', 'Torna a correggere');
+      if(!ok) return;
+    }
+    if(daConf > 0){
+      const ok = await _confirmCustom(`${daConf} scadenz${daConf===1?'a ripresa':'e riprese'} dall'ultima verifica non ${daConf===1?'è stata confermata':'sono state confermate'}.\n\nLe confermi tutte così come sono?`, 'Sì, confermo tutte', 'No, controllo');
+      if(!ok) return;
+      _confermaTutteScad();
+    }
+  }
   // Validazione scadenza: obbligatoria per prodotti obbl:true senza no_scad con qty > 0
   const mancantiScad = getActiveItems().filter(def=>{
     if(def.no_scad) return false;
