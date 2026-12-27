@@ -57,8 +57,12 @@ async function cercaNelloShop(SHOP, sku) {
   return null;
 }
 
+function norm(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 async function cercaPerNome(shop, testo) {
-  const u = `${shop.url}/search/suggest.json?q=${encodeURIComponent(testo)}&resources[type]=product&resources[limit]=8`;
+  const u = `${shop.url}/search/suggest.json?q=${encodeURIComponent(testo)}&resources[type]=product&resources[limit]=10`;
   const r = await fetch(u, { headers: { Accept: 'application/json' } });
   if (!r.ok) return [];
   const j = await r.json();
@@ -84,15 +88,21 @@ module.exports = async function handler(req, res) {
   if (/\s/.test(testo) || !/\d/.test(testo)) {
     try {
       const liste = await Promise.all(SHOPS.map(s => cercaPerNome(s, testo).catch(() => [])));
-      const visti = new Set();
-      const risultati = [];
-      for (const r of liste.flat()) {
-        const k = r.titolo.toLowerCase();
-        if (visti.has(k)) continue; // stesso prodotto su entrambi i siti: tiene il primo (shop.meridiano361.it)
-        visti.add(k);
-        risultati.push(r);
+      // La ricerca degli shop "corregge" le parole (civetta -> ciotola): teniamo solo i prodotti
+      // il cui nome contiene davvero tutte le parole cercate (senza accenti, singolare/plurale).
+      const parole = norm(testo).split(' ').filter(w => w.length >= 2).map(w => w.length > 4 ? w.slice(0, -1) : w);
+      const pertinente = r => { const t = norm(r.titolo); return parole.every(w => t.includes(w)); };
+      // Stesso prodotto su entrambi i siti: una sola scheda con tutti e due i link
+      const perTitolo = new Map();
+      for (const r of liste.flat().filter(pertinente)) {
+        const k = norm(r.titolo);
+        if (!perTitolo.has(k)) perTitolo.set(k, { titolo: r.titolo, immagine: r.immagine, siti: [] });
+        const g = perTitolo.get(k);
+        if (!g.immagine) g.immagine = r.immagine;
+        if (!g.siti.some(s => s.negozio === r.negozio)) g.siti.push({ negozio: r.negozio, url: r.url });
       }
-      return res.end(JSON.stringify({ found: risultati.length > 0, perNome: true, risultati: risultati.slice(0, 12) }));
+      const risultati = [...perTitolo.values()].slice(0, 15);
+      return res.end(JSON.stringify({ found: risultati.length > 0, perNome: true, risultati }));
     } catch (e) {
       res.statusCode = 500;
       return res.end(JSON.stringify({ found: false, errore: 'Errore di ricerca' }));
