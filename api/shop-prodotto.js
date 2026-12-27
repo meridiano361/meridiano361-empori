@@ -10,7 +10,11 @@ const { createClient } = require('@supabase/supabase-js');
 
 const SBURL = 'https://hsalynvxazxqtmsvjrzc.supabase.co';
 const SBKEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
-const SHOP = 'https://shop.meridiano361.it';
+// Shop in cui cercare, in ordine: prima il nostro, poi on-earth.it
+const SHOPS = [
+  { url: 'https://shop.meridiano361.it', nome: 'shop.meridiano361.it' },
+  { url: 'https://on-earth.it',          nome: 'on-earth.it' },
+];
 
 // Codice corto Altromercato (es. 383) -> codici CTM possibili (listino 0 alimentari, 1 cosmesi)
 function ctmDaCorto(n) {
@@ -28,7 +32,7 @@ function variantiBarcode(b) {
   return [...out].filter(Boolean);
 }
 
-async function cercaNelloShop(sku) {
+async function cercaNelloShop(SHOP, sku) {
   const u = `${SHOP}/search/suggest.json?q=${encodeURIComponent(sku)}&resources[type]=product&resources[limit]=10`;
   const r = await fetch(u, { headers: { Accept: 'application/json' } });
   if (!r.ok) return null;
@@ -86,18 +90,22 @@ module.exports = async function handler(req, res) {
       codici = [...new Set([...catalogo.map(p => p.codice), ...candidati])];
     }
 
-    for (const sku of codici) {
-      const trovato = await cercaNelloShop(sku);
-      if (trovato) {
-        const c = catalogo.find(p => p.codice === sku) || {};
-        return res.end(JSON.stringify({ found: true, ...trovato, codice: sku, descrizione: c.descrizione || '' }));
+    for (const shop of SHOPS) {
+      for (const sku of codici) {
+        let trovato = null;
+        try { trovato = await cercaNelloShop(shop.url, sku); } catch (_) {}
+        if (trovato) {
+          const c = catalogo.find(p => p.codice === sku) || {};
+          return res.end(JSON.stringify({ found: true, ...trovato, negozio: shop.nome, codice: sku, descrizione: c.descrizione || '' }));
+        }
       }
     }
 
     // non trovato con la ricerca: se il catalogo ha già il link allo shop, usiamo quello
-    const conUrl = catalogo.find(p => p.sito_url && p.sito_url.includes('shop.meridiano361.it'));
+    const conUrl = catalogo.find(p => p.sito_url && SHOPS.some(s => p.sito_url.includes(s.nome)));
     if (conUrl) {
-      return res.end(JSON.stringify({ found: true, url: conUrl.sito_url.split('?')[0], titolo: conUrl.descrizione || '', immagine: '', codice: conUrl.codice, descrizione: conUrl.descrizione || '' }));
+      const negozio = (SHOPS.find(s => conUrl.sito_url.includes(s.nome)) || {}).nome || '';
+      return res.end(JSON.stringify({ found: true, url: conUrl.sito_url.split('?')[0], titolo: conUrl.descrizione || '', immagine: '', negozio, codice: conUrl.codice, descrizione: conUrl.descrizione || '' }));
     }
 
     const c = catalogo[0] || {};
