@@ -57,13 +57,46 @@ async function cercaNelloShop(SHOP, sku) {
   return null;
 }
 
+async function cercaPerNome(shop, testo) {
+  const u = `${shop.url}/search/suggest.json?q=${encodeURIComponent(testo)}&resources[type]=product&resources[limit]=8`;
+  const r = await fetch(u, { headers: { Accept: 'application/json' } });
+  if (!r.ok) return [];
+  const j = await r.json();
+  return (j?.resources?.results?.products || []).filter(p => p.handle).map(p => ({
+    url: `${shop.url}/products/${p.handle}`,
+    titolo: p.title || '',
+    immagine: p.image || (p.featured_image && p.featured_image.url) || '',
+    negozio: shop.nome,
+  }));
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  const q = String((req.query && req.query.q) || '').replace(/\s+/g, '').trim();
-  if (!q || q.length > 40) {
+  const testo = String((req.query && req.query.q) || '').replace(/\s+/g, ' ').trim();
+  const q = testo.replace(/\s+/g, '');
+  if (!q || testo.length > 80) {
     res.statusCode = 400;
     return res.end(JSON.stringify({ found: false, errore: 'Codice mancante' }));
+  }
+
+  // Ricerca per nome: testo con spazi oppure senza cifre (es. "caffè nicaragua", "mostarda")
+  if (/\s/.test(testo) || !/\d/.test(testo)) {
+    try {
+      const liste = await Promise.all(SHOPS.map(s => cercaPerNome(s, testo).catch(() => [])));
+      const visti = new Set();
+      const risultati = [];
+      for (const r of liste.flat()) {
+        const k = r.titolo.toLowerCase();
+        if (visti.has(k)) continue; // stesso prodotto su entrambi i siti: tiene il primo (shop.meridiano361.it)
+        visti.add(k);
+        risultati.push(r);
+      }
+      return res.end(JSON.stringify({ found: risultati.length > 0, perNome: true, risultati: risultati.slice(0, 12) }));
+    } catch (e) {
+      res.statusCode = 500;
+      return res.end(JSON.stringify({ found: false, errore: 'Errore di ricerca' }));
+    }
   }
 
   try {
