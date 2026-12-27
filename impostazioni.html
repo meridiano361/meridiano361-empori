@@ -2735,7 +2735,16 @@
         utentiCache = operatori;
 
         // Carica tutti i permessi in un'unica query
-        const { data: tuttiPerm } = await db.from('utenti_permessi').select('utente_id,sezione,può_vedere,può_operare');
+        // a blocchi: Supabase restituisce al massimo 1000 righe per richiesta
+        const tuttiPerm = [];
+        for (let da = 0; ; da += 1000) {
+            const { data: blocco, error: ePerm } = await db.from('utenti_permessi')
+                .select('utente_id,sezione,può_vedere,può_operare')
+                .order('utente_id').order('sezione').range(da, da + 999);
+            if (ePerm) { showToast('Errore caricamento permessi: ' + ePerm.message, 'err'); break; }
+            tuttiPerm.push(...(blocco || []));
+            if (!blocco || blocco.length < 1000) break;
+        }
         permessiCache = {};
         (tuttiPerm || []).forEach(p => {
             if (!permessiCache[p.utente_id]) permessiCache[p.utente_id] = {};
@@ -5731,23 +5740,83 @@
         salvaSezDetail(opId, sezId);
     }
 
-    async function salvaSezDetail(opId, sezId) {
+    // Salvataggio permessi in Sezioni: la levetta cambia subito, il salvataggio parte dopo 150 ms
+    // (più clic rapidi = un solo salvataggio), mai due salvataggi insieme sulla stessa riga,
+    // e se il salvataggio fallisce la levetta torna allo stato salvato.
+    const _sezTimer = {}, _sezInCorso = {}, _sezSalvato = {};
+    function _sezApplicaRiga(opId, sezId, vede, opera) {
+        const vedeCb  = document.querySelector(`.sez-detail-vede[data-op="${opId}"][data-sez="${sezId}"]`);
+        const operaCb = document.querySelector(`.sez-detail-opera[data-op="${opId}"][data-sez="${sezId}"]`);
+        if (vedeCb)  vedeCb.checked = vede;
+        if (operaCb) { operaCb.checked = opera; operaCb.disabled = !vede; }
+        _aggVOBtn(opId, sezId);
+    }
+    function _sezSegnaRiga(opId, sezId, stato) {
+        const tr = document.querySelector(`.sez-detail-vede[data-op="${opId}"][data-sez="${sezId}"]`)?.closest('tr');
+        if (!tr) return;
+        tr.style.transition = 'background-color .4s';
+        tr.style.backgroundColor = stato === 'ok' ? '#dcfce7' : stato === 'err' ? '#fee2e2' : '#fefce8';
+        if (stato === 'ok') setTimeout(() => { if (tr.style.backgroundColor === 'rgb(220, 252, 231)') tr.style.backgroundColor = ''; }, 700);
+    }
+    function salvaSezDetail(opId, sezId) {
         const vedeCb  = document.querySelector(`.sez-detail-vede[data-op="${opId}"][data-sez="${sezId}"]`);
         const operaCb = document.querySelector(`.sez-detail-opera[data-op="${opId}"][data-sez="${sezId}"]`);
         if (!vedeCb) return;
         const vede  = vedeCb.checked;
-        const opera = operaCb ? operaCb.checked : false;
+        const opera = vede && operaCb ? operaCb.checked : false;
         const op = (utentiCache || []).find(o => String(o.id) === String(opId));
         if (!op) { showToast('Errore: operatore non trovato', 'err'); return; }
-        if (!op.auth_id) { showToast('Operatore senza account auth: impossibile salvare', 'err'); return; }
-        const { error } = await db.from('utenti_permessi').upsert(
-            { utente_id: op.auth_id, sezione: sezId, 'può_vedere': vede, 'può_operare': opera },
-            { onConflict: 'utente_id,sezione' }
-        );
-        if (error) { showToast('Errore: ' + error.message, 'err'); return; }
+        if (!op.auth_id) { showToast('Operatore senza accesso app: invitalo prima', 'err'); return; }
+        const key = op.auth_id + '|' + sezId;
+        if (!(key in _sezSalvato)) {
+            const p = permessiCache[op.auth_id]?.[sezId];
+            _sezSalvato[key] = p ? { ...p } : null;
+        }
         if (!permessiCache[op.auth_id]) permessiCache[op.auth_id] = {};
         permessiCache[op.auth_id][sezId] = { vede, opera };
-        showToast('Salvato', 'ok');
+        _sezSegnaRiga(opId, sezId, 'attesa');
+        clearTimeout(_sezTimer[key]);
+        _sezTimer[key] = setTimeout(() => _sezInvia(key, op, opId, sezId), 150);
+    }
+    async function _sezInvia(key, op, opId, sezId) {
+        delete _sezTimer[key];
+        if (_sezInCorso[key]) { _sezInCorso[key].ancora = true; return; }
+        _sezInCorso[key] = { ancora: false };
+        const st = { ...(permessiCache[op.auth_id]?.[sezId] || { vede: true, opera: true }) };
+        let error;
+        try {
+            ({ error } = await db.from('utenti_permessi').upsert(
+                { utente_id: op.auth_id, sezione: sezId, 'può_vedere': st.vede, 'può_operare': st.opera },
+                { onConflict: 'utente_id,sezione' }));
+        } catch (e) { error = e; }
+        const ancora = _sezInCorso[key].ancora;
+        delete _sezInCorso[key];
+        if (error) {
+            const prec = _sezSalvato[key];
+            if (prec) permessiCache[op.auth_id][sezId] = { ...prec };
+            else delete permessiCache[op.auth_id][sezId];
+            const r = prec || { vede: true, opera: true };
+            _sezApplicaRiga(opId, sezId, r.vede, r.opera);
+            _sezSegnaRiga(opId, sezId, 'err');
+            showToast(`Non salvato per ${op.nome || 'operatore'}: ${error.message || error}`, 'err');
+            return;
+        }
+        _sezSalvato[key] = st;
+        if (ancora || _sezTimer[key]) {
+            if (!_sezTimer[key]) _sezInvia(key, op, opId, sezId);
+            return;
+        }
+        _sezSegnaRiga(opId, sezId, 'ok');
+    }
+    // Dopo un salvataggio di gruppo: aggiorna le levette senza ridisegnare la pagina
+    function _sezDopoGruppo(sezId, nuovi) {
+        nuovi.forEach(n => {
+            const key = n.op.auth_id + '|' + sezId;
+            clearTimeout(_sezTimer[key]); delete _sezTimer[key];
+            _sezSalvato[key] = { vede: n.vede, opera: n.opera };
+            _sezApplicaRiga(n.op.id, sezId, n.vede, n.opera);
+        });
+        filtraSezOp();
     }
 
     async function toggleEntrambi(opId, sezId) {
@@ -5758,8 +5827,8 @@
         const nuovoStato = !(curVede && curOpera); // se entrambi on → off; altrimenti → on
         if (vedeCb)  { vedeCb.checked  = nuovoStato; vedeCb.disabled  = false; }
         if (operaCb) { operaCb.checked = nuovoStato; operaCb.disabled = !nuovoStato; }
-        await salvaSezDetail(opId, sezId);
         _aggVOBtn(opId, sezId);
+        salvaSezDetail(opId, sezId);
     }
 
     async function attivaEmporioEntrambi(emporioKey, sezId) {
@@ -5795,7 +5864,7 @@
         });
         const empLabel = EMPORI_LABEL[emporioKey] || emporioKey;
         showToast(nuovoStato ? `${empLabel}: tutti abilitati ✓` : `${empLabel}: tutti disabilitati`, 'ok');
-        apriSezioneDetail(sezId);
+        _sezDopoGruppo(sezId, ops.map(op => ({ op, vede: nuovoStato, opera: nuovoStato })));
     }
 
     // Mette/toglie Visibile oppure Operativo a tutti (emporioKey = null) o a tutti di un emporio.
@@ -5833,9 +5902,7 @@
             permessiCache[n.op.auth_id][sezId] = { vede: n.vede, opera: n.opera };
         });
         showToast(`${cosa} ${dove}: fatto (${ops.length})`, 'ok');
-        const y = window.scrollY;
-        apriSezioneDetail(sezId);
-        window.scrollTo(0, y);
+        _sezDopoGruppo(sezId, nuovi);
     }
 
     async function sezDetailBulk(sezId, vede, opera) {
@@ -5863,7 +5930,7 @@
             permessiCache[op.auth_id][sezId] = { vede, opera: vede ? opera : false };
         });
         showToast(vede && opera ? 'Abilitati tutti' : vede ? 'Solo lettura per tutti' : 'Nascosto a tutti', 'ok');
-        apriSezioneDetail(sezId);
+        _sezDopoGruppo(sezId, ops.map(op => ({ op, vede, opera: vede ? opera : false })));
     }
 
     // Aggiorna l'anteprima ad ogni modifica ai controlli della pagina di accesso
