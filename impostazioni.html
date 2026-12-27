@@ -2070,6 +2070,7 @@
             </div>
             <div class="modal-footer">
                 <button id="btn-modal-elimina" class="btn-danger" data-tip="Elimina questo operatore" onclick="eliminaOperatore()">🗑 Elimina</button>
+                <button id="btn-modal-invita" style="display:none;background:#dbeafe;border:1px solid #93c5fd;color:#1d4ed8;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit" data-tip="Crea l'accesso all'app per questo operatore" onclick="_invitaDaModal()">✉️ Invita (crea accesso app)</button>
                 <button id="btn-modal-disattiva" data-tip="Segna come non più attivo" onclick="_disattivaOperatoreModal()" style="background:#fef9c3;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">⏸ Disattiva</button>
                 <div style="flex:1"></div>
                 <button class="btn-secondary" onclick="chiudiModalModifica()">Annulla</button>
@@ -3059,6 +3060,16 @@
         const { data } = await db.auth.getSession();
         return data?.session?.access_token || '';
     }
+    async function _invitaDaModal() {
+        const email = document.getElementById('edit-op-email-field').value.trim();
+        const op = (utentiCache || []).find(o => String(o.id) === String(document.getElementById('edit-op-id-orig').value));
+        if (op && email && (op.email || '').toLowerCase() !== email.toLowerCase()) {
+            alert('Hai cambiato l\'email: premi prima "Salva", poi riapri l\'operatore e premi Invita.'); return;
+        }
+        const ok = await inviaInvito(email);
+        if (ok) document.getElementById('btn-modal-invita').style.display = 'none';
+    }
+
     async function inviaInvito(email) {
         if (!email) { alert('Aggiungi prima l\'email all\'operatore tramite ✏️ Modifica.'); return; }
         if (!confirm('Creare accesso per ' + email + ' con password 123456?\n\n(Se l\'account esiste già, la password NON viene modificata.)')) return;
@@ -3072,14 +3083,24 @@
             const json = await res.json();
             if (!res.ok || json.error) {
                 showToast('Errore: ' + (json.error || res.statusText), 'err');
-            } else if (json.already_exists) {
+                return false;
+            }
+            // Collega l'account all'operatore (serve per i permessi delle sezioni)
+            if (json.user_id) {
+                await db.from('operatori').update({ auth_id: json.user_id }).ilike('email', email).is('auth_id', null);
+                (utentiCache || []).forEach(o => { if ((o.email || '').toLowerCase() === email.toLowerCase() && !o.auth_id) o.auth_id = json.user_id; });
+            }
+            if (json.already_exists) {
                 showToast(`${email} ha già un account — password invariata`, 'info');
             } else {
                 showToast(`Accesso creato per ${email} — password: 123456`, 'ok');
                 await _salvaPwTemp(email, '123456');
             }
+            if (typeof _sezDetailCurrent !== 'undefined' && _sezDetailCurrent) apriSezioneDetail(_sezDetailCurrent);
+            return true;
         } catch (e) {
             showToast('Errore di rete: ' + e.message, 'err');
+            return false;
         }
     }
 
@@ -3113,6 +3134,7 @@
         _initModalSelectEmpori();
         document.querySelector('#modal-modifica-operatore .modal-header h3').textContent =
             'Nuovo Operatore — ' + (EMPORI_LABEL[empChiave] || empChiave || '');
+        document.getElementById('btn-modal-invita').style.display = 'none';
         document.getElementById('edit-op-id-orig').value     = '';
         document.getElementById('edit-op-nome').value        = '';
         document.getElementById('edit-op-emporio').disabled  = !_isAdmin;
@@ -3144,6 +3166,7 @@
             'Modifica Operatore';
         document.getElementById('edit-op-inattivo-banner').style.display = op.attivo === false ? '' : 'none';
         document.getElementById('btn-modal-disattiva').style.display    = op.attivo === false ? 'none' : '';
+        document.getElementById('btn-modal-invita').style.display       = (!op.auth_id && op.attivo !== false) ? '' : 'none';
         document.getElementById('edit-op-id-orig').value      = op.id;
         document.getElementById('edit-op-nome').value         = op.nome || '';
         document.getElementById('edit-op-telefono').value     = op.telefono || '';
@@ -5490,6 +5513,7 @@
                                 <span onclick="apriModalModifica('${op.id}')" style="cursor:pointer;text-decoration:underline;text-decoration-color:#cbd5e1">${op.nome || '—'}</span>
                                 ${isSist ? `<span style="font-size:10px;background:#fef3c7;color:#92400e;padding:1px 5px;border-radius:3px;margin-left:4px">${s.sistLabel || 'Sistema'}</span>` : ''}
                                 ${forzata ? `<span style="font-size:10px;background:#dcfce7;color:#166534;padding:1px 5px;border-radius:3px;margin-left:4px">Abilitato</span>` : ''}
+                                ${!op.auth_id ? `<button onclick="apriModalModifica('${op.id}')" title="Non ha ancora l'accesso all'app: senza accesso non si possono impostare i permessi. Clicca per aprire l'operatore e premere Invita." style="font-size:10px;background:#dbeafe;color:#1d4ed8;border:1px solid #93c5fd;padding:1px 6px;border-radius:4px;margin-left:4px;cursor:pointer;font-family:inherit;font-weight:700">Senza accesso app · Invita</button>` : ''}
                             </div>
                         </td>
                         <td><span class="badge-ruolo ${ruoloNorm}">${labelRuolo(op.ruolo)}</span></td>
