@@ -189,6 +189,17 @@ body.amb{background:#e8e8e4}
 .google-sel-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .google-sel-btn{padding:10px 8px;border-radius:12px;border:1.5px solid #e8e8e8;background:#f8f8f6;font-family:'CenturyGothic','Century Gothic',sans-serif;font-size:12px;font-weight:800;color:#111;cursor:pointer;text-align:center;transition:background .12s,border-color .12s}
 .google-sel-btn:active{background:#f0f0ee;border-color:#ccc}
+/* ── Trova prodotto nello shop ── */
+.btn-shop{width:100%;background:#fff;color:#111;border:1.5px solid #e8e8e8;border-radius:10px;padding:clamp(8px,1.5vh,12px) 8px;font-size:clamp(11px,1.6vh,13px);font-weight:700;cursor:pointer;font-family:'CenturyGothic','Century Gothic',sans-serif;text-transform:uppercase;letter-spacing:.04em;margin:-4px 0 12px}
+.btn-shop:active{background:#f6f6f4}
+.shop-input-row{display:flex;gap:8px;margin-bottom:10px}
+.shop-input-row .dati-input{flex:1;font-size:16px}
+.shop-go{background:#111;color:#fff;border:none;border-radius:10px;padding:0 16px;font-size:13px;font-weight:800;cursor:pointer;font-family:'CenturyGothic','Century Gothic',sans-serif}
+.shop-scan{width:100%;background:#B45050;color:#fff;border:none;border-radius:10px;padding:12px;font-size:13px;font-weight:800;cursor:pointer;font-family:'CenturyGothic','Century Gothic',sans-serif;margin-bottom:10px}
+.shop-esito{font-size:13px;color:#555;text-align:center;min-height:18px;line-height:1.5}
+.shop-cam{position:fixed;inset:0;background:#000;z-index:10002;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px}
+.shop-cam #shop-cam-preview{width:100%;max-width:520px;border-radius:14px;overflow:hidden}
+.shop-cam button{background:#fff;color:#111;border:none;border-radius:10px;padding:12px 28px;font-size:14px;font-weight:800;cursor:pointer;font-family:'CenturyGothic','Century Gothic',sans-serif}
 [data-tip]{position:relative}
 [data-tip]::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%);background:#1e293b;color:#fff;font-size:11px;font-weight:500;font-family:'CenturyGothic','Century Gothic',sans-serif;white-space:nowrap;padding:5px 10px;border-radius:7px;pointer-events:none;opacity:0;transition:opacity .15s;z-index:9999;line-height:1.4;max-width:220px;white-space:normal;text-align:center}
 [data-tip]::before{content:'';position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);border:5px solid transparent;border-top-color:#1e293b;pointer-events:none;opacity:0;transition:opacity .15s;z-index:9999}
@@ -342,6 +353,9 @@ const TRUSTPILOT_URL = 'https://it.trustpilot.com/evaluate/www.nonsolonoi.org';
 // Empori in cui la tessera DIGITALE è attiva.
 // Aggiungere qui i nuovi nomi quando si attiva il digitale in una nuova sede.
 const EMPORI_DIGITALE_ATTIVI = ['Cremona'];
+// Tessere su cui è attivo "Trova prodotto nello shop" (codice articolo o barcode -> pagina su shop.meridiano361.it).
+// In prova: solo la tessera di Emilio Mazzolari. Aggiungere qui gli id delle tessere da abilitare.
+const SHOP_RICERCA_TESSERE = ['e7a72e18-d7a1-45ec-85a3-2e79165a8606'];
 // Regole per tipo tessera
 function euroPerTimbro(tipo) { return tipo === 'ambassador' ? 30 : 25; }
 function scontoCiclo(tipo)   { return tipo === 'ambassador' ? 25 : 20; }
@@ -502,6 +516,7 @@ async function loadCard() {
         <button class="btn-copy" data-tip="${_t('btn_tuoi_dati_tip','Visualizza e modifica i tuoi dati')}" onclick="apriDatiPersonali()">${_t('btn_tuoi_dati','I tuoi dati')}</button>
         ${t.emporio ? `<button class="btn-copy" data-tip="${_t('btn_promo_tip','Vedi le promo attive nel tuo emporio')}" onclick="apriPromo()">${_t('btn_promo','Promo')}</button>` : ''}
       </div>
+      ${SHOP_RICERCA_TESSERE.includes(String(t.id)) ? `<button class="btn-shop" onclick="apriShopRicerca()">🔍 Trova prodotto nello shop</button>` : ''}
 
       <div class="progress-wrap">
         <div class="progress-bar-bg">
@@ -913,6 +928,109 @@ async function apriPromo() {
 function chiudiPromo() {
   const el = document.getElementById('promo-overlay');
   if (el) el.remove();
+}
+
+// ── Trova prodotto nello shop (codice articolo o barcode) ────────────────────
+let _shopScanner = null, _shopScannerOn = false, _shopCercando = false;
+
+function apriShopRicerca() {
+  const overlay = document.createElement('div');
+  overlay.className = 'promo-overlay';
+  overlay.id = 'shop-overlay';
+  overlay.innerHTML = `
+    <div class="promo-sheet">
+      <div class="promo-title">Trova prodotto nello shop</div>
+      <p style="font-size:12px;color:#888;text-align:center;margin:-8px 0 14px;line-height:1.5">Scansiona il codice a barre o scrivi il codice articolo: si apre la pagina del prodotto su shop.meridiano361.it</p>
+      <button class="shop-scan" onclick="avviaShopScanner()">📷 Scansiona codice a barre</button>
+      <div class="shop-input-row">
+        <input class="dati-input" id="shop-q" type="text" placeholder="Codice articolo o barcode" autocomplete="off" autocapitalize="characters" enterkeyhint="search" onkeydown="if(event.key==='Enter'){event.preventDefault();cercaProdottoShop(this.value)}">
+        <button class="shop-go" onclick="cercaProdottoShop(document.getElementById('shop-q').value)">Cerca</button>
+      </div>
+      <div class="shop-esito" id="shop-esito"></div>
+      <button class="promo-close" onclick="chiudiShopRicerca()">Chiudi</button>
+    </div>`;
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', e => { if (e.target === overlay) chiudiShopRicerca(); });
+}
+
+function chiudiShopRicerca() {
+  chiudiShopScanner();
+  const el = document.getElementById('shop-overlay');
+  if (el) el.remove();
+}
+
+function _shopEsito(html, colore) {
+  const el = document.getElementById('shop-esito');
+  if (el) { el.style.color = colore || '#555'; el.innerHTML = html; }
+}
+
+async function cercaProdottoShop(valore) {
+  const q = String(valore || '').replace(/\s+/g, '').trim();
+  if (!q || _shopCercando) return;
+  const inp = document.getElementById('shop-q');
+  if (inp) inp.value = q;
+  _shopCercando = true;
+  _shopEsito('Cerco il prodotto…');
+  try {
+    const r = await fetch('/api/shop-prodotto?q=' + encodeURIComponent(q));
+    const j = await r.json();
+    if (j.found && j.url) {
+      _shopEsito(`Apro <strong>${(j.titolo || j.descrizione || 'il prodotto').replace(/</g, '&lt;')}</strong>…<br><a href="${j.url}" style="color:#B45050;font-weight:700">Se non si apre, tocca qui</a>`, '#15803d');
+      location.href = j.url;
+    } else if (j.descrizione) {
+      _shopEsito(`<strong>${j.descrizione.replace(/</g, '&lt;')}</strong>${j.codice ? ' (' + j.codice + ')' : ''} non è ancora disponibile nello shop online.`, '#b45309');
+    } else {
+      _shopEsito('Nessun prodotto trovato con questo codice.', '#b91c1c');
+    }
+  } catch (_) {
+    _shopEsito('Errore di rete, riprova.', '#b91c1c');
+  } finally {
+    _shopCercando = false;
+  }
+}
+
+function _caricaHtml5Qrcode() {
+  if (window.Html5Qrcode) return Promise.resolve();
+  return new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+    s.onload = ok; s.onerror = () => ko(new Error('scanner non disponibile'));
+    document.head.appendChild(s);
+  });
+}
+
+async function avviaShopScanner() {
+  const cam = document.createElement('div');
+  cam.className = 'shop-cam';
+  cam.id = 'shop-cam';
+  cam.innerHTML = `<div id="shop-cam-preview"></div>
+    <div style="color:#fff;font-size:13px;font-weight:600;text-align:center">Inquadra il codice a barre del prodotto</div>
+    <button onclick="chiudiShopScanner()">Annulla</button>`;
+  document.body.appendChild(cam);
+  try {
+    await _caricaHtml5Qrcode();
+    const F = window.Html5QrcodeSupportedFormats;
+    const cfg = { experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false };
+    if (F) cfg.formatsToSupport = [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF].filter(x => x !== undefined);
+    _shopScanner = new Html5Qrcode('shop-cam-preview', cfg);
+    const qrbox = (vw, vh) => { const w = Math.floor(Math.min(vw * 0.92, 520)); return { width: w, height: Math.floor(Math.min(vh * 0.5, w * 0.6)) }; };
+    await _shopScanner.start({ facingMode: 'environment' }, { fps: 15, qrbox }, async testo => {
+      await chiudiShopScanner();
+      cercaProdottoShop(testo);
+    }, () => {});
+    _shopScannerOn = true;
+  } catch (e) {
+    await chiudiShopScanner();
+    _shopEsito('Fotocamera non disponibile: scrivi il codice a mano.', '#b91c1c');
+  }
+}
+
+async function chiudiShopScanner() {
+  if (_shopScanner && _shopScannerOn) { try { await _shopScanner.stop(); } catch (_) {} }
+  _shopScannerOn = false;
+  _shopScanner = null;
+  const cam = document.getElementById('shop-cam');
+  if (cam) cam.remove();
 }
 
 // ── Regolamento tessera ───────────────────────────────────────────────────────

@@ -1,0 +1,109 @@
+// Vercel serverless: trova la pagina dello shop online (shop.meridiano361.it) di un prodotto.
+// GET /api/shop-prodotto?q=<barcode oppure codice articolo>
+// - barcode (8-14 cifre): si cerca in prodotti_catalogo il codice articolo corrispondente
+// - codice articolo (es. CTM0000038300, oppure codice corto 383): usato come SKU
+// Lo SKU viene cercato con la ricerca dello shop (Shopify) e verificato sulle varianti del prodotto.
+// Risposta: { found, url, titolo, immagine, codice, descrizione }
+'use strict';
+
+const { createClient } = require('@supabase/supabase-js');
+
+const SBURL = 'https://hsalynvxazxqtmsvjrzc.supabase.co';
+const SBKEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
+const SHOP = 'https://shop.meridiano361.it';
+
+// Codice corto Altromercato (es. 383) -> codici CTM possibili (listino 0 alimentari, 1 cosmesi)
+function ctmDaCorto(n) {
+  const p = String(n).padStart(7, '0');
+  return ['CTM0' + p + '00', 'CTM1' + p + '00'];
+}
+
+// Varianti di un barcode (EAN-13 con/senza zero iniziale, UPC-A)
+function variantiBarcode(b) {
+  const out = new Set([b]);
+  const senzaZeri = b.replace(/^0+/, '');
+  out.add(senzaZeri);
+  if (senzaZeri.length < 13) out.add(senzaZeri.padStart(13, '0'));
+  if (senzaZeri.length < 12) out.add(senzaZeri.padStart(12, '0'));
+  return [...out].filter(Boolean);
+}
+
+async function cercaNelloShop(sku) {
+  const u = `${SHOP}/search/suggest.json?q=${encodeURIComponent(sku)}&resources[type]=product&resources[limit]=10`;
+  const r = await fetch(u, { headers: { Accept: 'application/json' } });
+  if (!r.ok) return null;
+  const j = await r.json();
+  const prodotti = j?.resources?.results?.products || [];
+  const skuN = sku.toUpperCase();
+  for (const p of prodotti) {
+    if (!p.handle) continue;
+    // verifica che lo SKU sia davvero quello di una variante del prodotto
+    const pr = await fetch(`${SHOP}/products/${encodeURIComponent(p.handle)}.js`, { headers: { Accept: 'application/json' } });
+    if (!pr.ok) continue;
+    const pj = await pr.json();
+    const ok = (pj.variants || []).some(v => String(v.sku || '').trim().toUpperCase() === skuN);
+    if (ok) {
+      return {
+        url: `${SHOP}/products/${p.handle}`,
+        titolo: pj.title || p.title || '',
+        immagine: pj.featured_image ? (pj.featured_image.startsWith('//') ? 'https:' + pj.featured_image : pj.featured_image) : (p.image || ''),
+      };
+    }
+  }
+  return null;
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  const q = String((req.query && req.query.q) || '').replace(/\s+/g, '').trim();
+  if (!q || q.length > 40) {
+    res.statusCode = 400;
+    return res.end(JSON.stringify({ found: false, errore: 'Codice mancante' }));
+  }
+
+  try {
+    const sb = createClient(SBURL, SBKEY);
+    let catalogo = [];
+    let codici = [];
+
+    if (/^\d{8,14}$/.test(q)) {
+      // barcode -> codice articolo dal catalogo
+      const { data } = await sb.from('prodotti_catalogo')
+        .select('codice, descrizione, sito_url, active')
+        .in('barcode', variantiBarcode(q));
+      catalogo = (data || []).sort((a, b) => (b.active === true) - (a.active === true));
+      codici = catalogo.map(p => p.codice).filter(Boolean);
+      // nessun prodotto in catalogo: proviamo comunque il barcode come SKU
+      if (!codici.length) codici = [q];
+    } else {
+      const cod = q.toUpperCase();
+      const candidati = /^\d{1,7}$/.test(cod) ? [cod, ...ctmDaCorto(cod)] : [cod];
+      const { data } = await sb.from('prodotti_catalogo')
+        .select('codice, descrizione, sito_url, active')
+        .in('codice', candidati);
+      catalogo = data || [];
+      codici = [...new Set([...catalogo.map(p => p.codice), ...candidati])];
+    }
+
+    for (const sku of codici) {
+      const trovato = await cercaNelloShop(sku);
+      if (trovato) {
+        const c = catalogo.find(p => p.codice === sku) || {};
+        return res.end(JSON.stringify({ found: true, ...trovato, codice: sku, descrizione: c.descrizione || '' }));
+      }
+    }
+
+    // non trovato con la ricerca: se il catalogo ha già il link allo shop, usiamo quello
+    const conUrl = catalogo.find(p => p.sito_url && p.sito_url.includes('shop.meridiano361.it'));
+    if (conUrl) {
+      return res.end(JSON.stringify({ found: true, url: conUrl.sito_url.split('?')[0], titolo: conUrl.descrizione || '', immagine: '', codice: conUrl.codice, descrizione: conUrl.descrizione || '' }));
+    }
+
+    const c = catalogo[0] || {};
+    return res.end(JSON.stringify({ found: false, codice: c.codice || (codici[0] !== q ? codici[0] : ''), descrizione: c.descrizione || '' }));
+  } catch (e) {
+    res.statusCode = 500;
+    return res.end(JSON.stringify({ found: false, errore: 'Errore di ricerca' }));
+  }
+};
