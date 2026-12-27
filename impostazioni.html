@@ -254,6 +254,14 @@
         .sez-detail-table th { padding:8px 12px; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#94a3b8; background:#f8fafc; border-bottom:1px solid #e2e8f0; }
         .sez-detail-table td { padding:10px 12px; border-bottom:1px solid #f8fafc; vertical-align:middle; }
         .sez-detail-table tr:last-child td { border-bottom:none; }
+        .sez-colbulk { display:flex; gap:4px; justify-content:center; margin-top:5px; }
+        .sez-colbulk button { border:1px solid #e2e8f0; background:#fff; border-radius:6px; padding:2px 7px; font-size:11px; font-weight:800; cursor:pointer; font-family:inherit; text-transform:none; letter-spacing:0; line-height:1.3; }
+        .sez-colbulk button.si { color:#15803d; } .sez-colbulk button.si:hover { background:#f0fdf4; border-color:#86efac; }
+        .sez-colbulk button.no { color:#dc2626; } .sez-colbulk button.no:hover { background:#fef2f2; border-color:#fca5a5; }
+        .sez-bulk-grp { display:flex; align-items:center; gap:6px; background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:4px 6px 4px 10px; font-size:11px; font-weight:700; color:#475569; }
+        .sez-bulk-grp button { font-size:11px; font-weight:700; padding:5px 10px; border-radius:6px; cursor:pointer; font-family:inherit; }
+        .sez-bulk-grp button.si { border:1px solid #bbf7d0; background:#f0fdf4; color:#15803d; }
+        .sez-bulk-grp button.no { border:1px solid #fecaca; background:#fef2f2; color:#dc2626; }
         .sez-detail-table tr:hover td { background:#f8fafc; }
         .sez-detail-section { border:1.5px solid #e2e8f0; border-radius:12px; overflow:hidden; margin-bottom:16px; }
         .sez-detail-section-header { padding:10px 14px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; align-items:center; gap:8px; }
@@ -5531,8 +5539,16 @@
                         <thead><tr>
                             <th>Operatore</th><th>Ruolo</th>
                             <th style="text-align:center;width:70px">V+O</th>
-                            <th style="text-align:center;width:80px">Visibile</th>
-                            <th style="text-align:center;width:80px">Operativo</th>
+                            <th style="text-align:center;width:90px">Visibile
+                                <div class="sez-colbulk">
+                                    <button class="si" onclick="sezColBulk('${sezId}','vede',true,'${k}')" title="Rendi visibile a tutti gli operatori di ${empLabel}">✓</button>
+                                    <button class="no" onclick="sezColBulk('${sezId}','vede',false,'${k}')" title="Nascondi a tutti gli operatori di ${empLabel}">✕</button>
+                                </div></th>
+                            <th style="text-align:center;width:90px">Operativo
+                                <div class="sez-colbulk">
+                                    <button class="si" onclick="sezColBulk('${sezId}','opera',true,'${k}')" title="Operativo per tutti gli operatori di ${empLabel}">✓</button>
+                                    <button class="no" onclick="sezColBulk('${sezId}','opera',false,'${k}')" title="Togli operativo a tutti gli operatori di ${empLabel} (restano in sola lettura)">✕</button>
+                                </div></th>
                         </tr></thead>
                         <tbody>${righe}</tbody>
                     </table>
@@ -5590,9 +5606,14 @@
                     </div>
                 </div>
                 <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
-                    <button onclick="sezDetailBulk('${sezId}',true,true)" style="font-size:11px;font-weight:700;padding:6px 12px;border-radius:6px;border:1px solid #bbf7d0;background:#f0fdf4;cursor:pointer;color:#15803d;font-family:inherit">✓ Abilita tutti</button>
-                    <button onclick="sezDetailBulk('${sezId}',true,false)" style="font-size:11px;font-weight:700;padding:6px 12px;border-radius:6px;border:1px solid #fef08a;background:#fefce8;cursor:pointer;color:#713f12;font-family:inherit">👁 Solo lettura</button>
-                    <button onclick="sezDetailBulk('${sezId}',false,false)" style="font-size:11px;font-weight:700;padding:6px 12px;border-radius:6px;border:1px solid #fecaca;background:#fef2f2;cursor:pointer;color:#dc2626;font-family:inherit">✕ Nascondi tutti</button>
+                    <div class="sez-bulk-grp">Visibile a tutti
+                        <button class="si" onclick="sezColBulk('${sezId}','vede',true,null)">✓ Sì</button>
+                        <button class="no" onclick="sezColBulk('${sezId}','vede',false,null)">✕ No</button>
+                    </div>
+                    <div class="sez-bulk-grp">Operativo per tutti
+                        <button class="si" onclick="sezColBulk('${sezId}','opera',true,null)">✓ Sì</button>
+                        <button class="no" onclick="sezColBulk('${sezId}','opera',false,null)">✕ No</button>
+                    </div>
                 </div>
             </div>
             <div style="position:sticky;top:0;z-index:10;background:#f8fafc;padding:10px 0 8px;margin-bottom:4px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -5743,6 +5764,46 @@
         const empLabel = EMPORI_LABEL[emporioKey] || emporioKey;
         showToast(nuovoStato ? `${empLabel}: tutti abilitati ✓` : `${empLabel}: tutti disabilitati`, 'ok');
         apriSezioneDetail(sezId);
+    }
+
+    // Mette/toglie Visibile oppure Operativo a tutti (emporioKey = null) o a tutti di un emporio.
+    // Visibile ✕ toglie anche Operativo; Operativo ✓ rende anche Visibile.
+    async function sezColBulk(sezId, campo, valore, emporioKey) {
+        const ops = (utentiCache || []).filter(op => {
+            if (op.attivo === false || !op.auth_id) return false;
+            if (emporioKey && normalizzaEmporio(op.emporio) !== emporioKey) return false;
+            if (!emporioKey && isAdminEmail(op.email)) return false;
+            const sist = _sistemaSezioniNascoste(op);
+            return !sist.has(sezId) || SIST_SBLOCCABILE.has(sezId);
+        });
+        if (!ops.length) { showToast('Nessun operatore da modificare', 'err'); return; }
+        const dove = emporioKey ? `a tutti gli operatori di ${EMPORI_LABEL[emporioKey] || emporioKey}` : 'a TUTTI gli operatori di tutti gli empori';
+        const cosa = campo === 'vede'
+            ? (valore ? 'Rendere visibile la sezione' : 'Nascondere la sezione')
+            : (valore ? 'Rendere operativa la sezione' : 'Togliere l\'operatività (resta in sola lettura)');
+        if (!emporioKey && !confirm(`${cosa} ${dove}?`)) return;
+        const nuovi = ops.map(op => {
+            const p = permessiCache[op.auth_id]?.[sezId];
+            const sist = _sistemaSezioniNascoste(op);
+            const forzata = sist.has(sezId) && SIST_SBLOCCABILE.has(sezId) && p?.vede === true;
+            let vede  = sist.has(sezId) ? forzata : p?.vede !== false;
+            let opera = vede ? p?.opera !== false : false;
+            if (campo === 'vede') { vede = valore; if (!valore) opera = false; }
+            else { opera = valore; if (valore) vede = true; }
+            return { op, vede, opera };
+        });
+        const { error } = await db.from('utenti_permessi').upsert(
+            nuovi.map(n => ({ utente_id: n.op.auth_id, sezione: sezId, 'può_vedere': n.vede, 'può_operare': n.opera })),
+            { onConflict: 'utente_id,sezione' });
+        if (error) { showToast('Errore: ' + error.message, 'err'); return; }
+        nuovi.forEach(n => {
+            if (!permessiCache[n.op.auth_id]) permessiCache[n.op.auth_id] = {};
+            permessiCache[n.op.auth_id][sezId] = { vede: n.vede, opera: n.opera };
+        });
+        showToast(`${cosa} ${dove}: fatto (${ops.length})`, 'ok');
+        const y = window.scrollY;
+        apriSezioneDetail(sezId);
+        window.scrollTo(0, y);
     }
 
     async function sezDetailBulk(sezId, vede, opera) {
