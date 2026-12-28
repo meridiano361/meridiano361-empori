@@ -487,13 +487,13 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
   <!-- HOME SCREEN -->
   <div id="view-home">
     <div class="home-grid" style="margin-top:8px">
-      <button class="home-tile home-tile-primary" onclick="showSection('nuova')">
-        <div class="home-tile-icon"><i class="fas fa-user-plus"></i></div>
-        <div class="home-tile-name">Nuova Iscrizione</div>
-      </button>
       <button class="home-tile" onclick="showSection('iscrizioni')">
         <div class="home-tile-icon"><i class="fas fa-id-card"></i></div>
         <div class="home-tile-name">Iscritti</div>
+      </button>
+      <button class="home-tile" onclick="showSection('cartacea')">
+        <div class="home-tile-icon"><i class="fas fa-address-card"></i></div>
+        <div class="home-tile-name">Tessera Cartacea</div>
       </button>
       <button class="home-tile" onclick="showSection('digitale')">
         <div class="home-tile-icon"><i class="fas fa-mobile-screen-button"></i></div>
@@ -715,8 +715,8 @@ body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:#f8faf
   <div id="tab-tessere" style="display:none">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">
       <div>
-        <div style="font-size:15px;font-weight:800;color:#1e293b;margin-bottom:2px">Tutte le tessere fedeltà</div>
-        <div style="font-size:12px;color:#64748b">dal 2019 ad oggi</div>
+        <div id="tess-head-titolo" style="font-size:15px;font-weight:800;color:#1e293b;margin-bottom:2px">Tutte le tessere fedeltà</div>
+        <div id="tess-head-sub" style="font-size:12px;color:#64748b">dal 2019 ad oggi</div>
       </div>
       <div id="tess-count" style="font-size:12px;color:#94a3b8"></div>
     </div>
@@ -1737,6 +1737,7 @@ function showSection(section) {
 
   const titles = {
     iscrizioni:  'Iscritti',
+    cartacea:    'Tessera Cartacea',
     digitale:    'Tessera Digitale',
     compleanni:  'Compleanni',
     broadcast:   'Broadcast WA',
@@ -1746,16 +1747,30 @@ function showSection(section) {
   document.getElementById('sec-title').textContent = titles[section] || section;
 
   const actEl = document.getElementById('sec-actions');
-  if (section === 'iscrizioni') {
-    actEl.innerHTML = `<button class="btn btn-red btn-sm" onclick="showSection('nuova')"><i class="fas fa-plus"></i> Nuova</button>`;
+  // "Nuova iscrizione" sta dentro Iscritti, Tessera Cartacea e Tessera Digitale
+  if (section === 'iscrizioni' || section === 'cartacea' || section === 'digitale') {
+    actEl.innerHTML = `<button class="btn btn-red btn-sm" onclick="showSection('nuova')"><i class="fas fa-plus"></i> Nuova iscrizione</button>`;
   } else {
     actEl.innerHTML = '';
+  }
+
+  // Tessera Cartacea = lista Iscritti filtrata su chi ha la tessera cartacea (anche se ha pure la digitale)
+  if (section === 'iscrizioni' || section === 'cartacea') {
+    const solo = section === 'cartacea';
+    _tessereFormato = solo ? 'con_cartacea' : 'tutti';
+    _tessPage = 0;
+    const fSel = document.getElementById('tess-formato-sel');
+    if (fSel) { fSel.style.display = solo ? 'none' : ''; if (!solo) fSel.value = 'tutti'; }
+    const tit = document.getElementById('tess-head-titolo');
+    if (tit) tit.textContent = solo ? 'Tessere cartacee' : 'Tutte le tessere fedeltà';
+    const sub = document.getElementById('tess-head-sub');
+    if (sub) sub.textContent = solo ? 'clienti con la tessera cartacea' : 'dal 2019 ad oggi';
   }
 
   const subImp = document.getElementById('sub-impostazioni');
   subImp.style.display = section === 'impostazioni' ? '' : 'none';
 
-  if (section === 'iscrizioni')   showTab('tessere');
+  if (section === 'iscrizioni' || section === 'cartacea') showTab('tessere');
   else if (section === 'digitale')     showTab('digitale');
   else if (section === 'compleanni')   showTab('compleanni');
   else if (section === 'broadcast')    showTab('broadcast');
@@ -4272,6 +4287,7 @@ function renderTessereTab() {
   if (_tessereFormato !== 'tutti')
     tessere = tessere.filter(t => {
       const fis = t.ha_carta_fisica !== false, dig = !!t.ha_carta_digitale;
+      if (_tessereFormato === 'con_cartacea') return fis;       // sezione Tessera Cartacea: tutti quelli con la cartacea
       if (_tessereFormato === 'cartacea') return fis && !dig;   // solo cartacea
       if (_tessereFormato === 'digitale') return dig && !fis;   // solo digitale
       return fis && dig;                                        // entrambe
