@@ -666,6 +666,11 @@ async function loadCard() {
   if (params.get('google_preview') === '1') {
     _recCommentoGoogle = 'Recensione di prova';
     setTimeout(_mostraPopupGoogle, 500);
+  } else if (params.get('popup_preview') === '1') {
+    // anteprima: pop-up recensione di oggi e poi promo, ignorando "una volta al giorno"
+    setTimeout(() => { _seqDopoRec = () => apriPromo(true); _mostraPopupRecensioneOggi(_isoLocale(new Date()) + '-prova'); }, 5000);
+  } else if (params.get('bd_preview') !== '1') {
+    _avviaPopupAutomatici(t);
   }
   if (location.hash === '#recensioni') {
     setTimeout(() => {
@@ -894,9 +899,22 @@ function installApp() {
 }
 
 // ── Promo attive ─────────────────────────────────────────────────────────────
-async function apriPromo() {
+async function _caricaPromo(t) {
+  const sb = supabase.createClient(SUPA_URL, SUPA_KEY);
+  const { data: tutte, error } = await sb.rpc('get_promo_attive', { p_emporio: t.emporio });
+  // i "Focus" sono campagne interne: non si mostrano ai clienti
+  return { error, data: (tutte || []).filter(p => String(p.tipologia || '').trim().toLowerCase() !== 'focus') };
+}
+
+// auto=true: apertura automatica, solo se ci sono promo da mostrare
+async function apriPromo(auto) {
   const t = window._tessera;
   if (!t?.emporio) return;
+  let pre = null;
+  if (auto === true) {
+    pre = await _caricaPromo(t).catch(() => null);
+    if (!pre || pre.error || !pre.data.length || document.getElementById('promo-overlay')) return;
+  }
   const overlay = document.createElement('div');
   overlay.className = 'promo-overlay';
   overlay.id = 'promo-overlay';
@@ -908,10 +926,7 @@ async function apriPromo() {
   document.body.appendChild(overlay);
   overlay.addEventListener('click', e => { if (e.target === overlay) chiudiPromo(); });
 
-  const sb = supabase.createClient(SUPA_URL, SUPA_KEY);
-  const { data: tutte, error } = await sb.rpc('get_promo_attive', { p_emporio: t.emporio });
-  // i "Focus" sono campagne interne: non si mostrano ai clienti
-  const data = (tutte || []).filter(p => String(p.tipologia || '').trim().toLowerCase() !== 'focus');
+  const { data, error } = pre || await _caricaPromo(t);
   const list = document.getElementById('promo-list');
   if (!list) return;
   if (error || !data?.length) {
@@ -1527,7 +1542,7 @@ function _mostraPopupGoogle() {
         ${['Cremona','Casalmaggiore','Viadana','Reggio Emilia'].map(e => `<button onclick="_pubblicaSuGoogle('${e.toLowerCase()}')" style="padding:14px 8px;background:#B45050;color:#fff;border:none;border-radius:12px;font-size:13px;font-weight:800;cursor:pointer;${ff}">${e}</button>`).join('')}
       </div>`}
       ${_recCommentoGoogle ? `<div style="font-size:12px;color:#94a3b8;line-height:1.5;margin-top:12px">Metti le stelle, tieni premuto e <strong>incolla</strong>.</div>` : ''}
-      <button onclick="document.getElementById('google-popup').remove()" style="margin-top:16px;background:none;border:none;color:#94a3b8;font-size:13px;font-weight:600;cursor:pointer;padding:6px;${ff}">Già fatto</button>
+      <button onclick="_chiudiPopupGoogle()" style="margin-top:16px;background:none;border:none;color:#94a3b8;font-size:13px;font-weight:600;cursor:pointer;padding:6px;${ff}">Già fatto</button>
     </div>`;
   document.body.appendChild(ov);
 }
@@ -1536,10 +1551,113 @@ function _pubblicaSuGoogle(emp) {
   if (_recCommentoGoogle) _copiaTesto(_recCommentoGoogle); // ricopia nel tocco, per sicurezza
   const url = GOOGLE_URLS[(emp || _recEmporio || '').toLowerCase()];
   if (url) window.open(url, '_blank');
+  _chiudiPopupGoogle();
+}
+
+function _chiudiPopupGoogle() {
   document.getElementById('google-popup')?.remove();
+  _dopoRecensione();
 }
 
 function _nudgeGoogle() { _mostraPopupGoogle(); }
+
+// ── Pop-up automatici all'apertura della tessera ─────────────────────────────
+// 5 secondi dopo l'apertura: se il cliente ha fatto un acquisto oggi e non l'ha ancora valutato,
+// pop-up "Com'è stato il tuo acquisto di oggi?"; quando lo chiude (e dopo l'eventuale pop-up Google)
+// si aprono le promo del suo emporio. Senza acquisto oggi si aprono subito le promo.
+// Ogni pop-up compare al massimo una volta al giorno.
+let _seqDopoRec = null;
+function _dopoRecensione() { const f = _seqDopoRec; _seqDopoRec = null; if (f) setTimeout(f, 400); }
+
+function _isoLocale(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+function _avviaPopupAutomatici(t) {
+  const oggi = _isoLocale(new Date());
+  const kRec = `m361_auto_rec_${t.id}_${oggi}`;
+  const kPromo = `m361_auto_promo_${t.id}_${oggi}`;
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const lsSet = k => { try { localStorage.setItem(k, '1'); } catch (_) {} };
+
+  const apriPromoAuto = () => {
+    if (lsGet(kPromo)) return;
+    lsSet(kPromo);
+    apriPromo(true);
+  };
+
+  setTimeout(() => {
+    // non sovrapporsi ad altri pop-up già aperti (es. auguri di compleanno)
+    if (document.querySelector('.bd-overlay, .promo-overlay, .dati-overlay, .contattaci-overlay, #google-popup')) return;
+    const acquistoOggi = (t.movimenti_list || []).some(m => m.data && _isoLocale(new Date(m.data)) === oggi);
+    const giaValutato = !!lsGet(_recKey + '_' + oggi);
+    if (acquistoOggi && !giaValutato && !lsGet(kRec)) {
+      lsSet(kRec);
+      _seqDopoRec = apriPromoAuto;
+      _mostraPopupRecensioneOggi(oggi);
+    } else {
+      apriPromoAuto();
+    }
+  }, 5000);
+}
+
+let _recOggiStelle = 0;
+function _mostraPopupRecensioneOggi(oggi) {
+  const ff = "font-family:'CenturyGothic','Century Gothic',sans-serif";
+  _recOggiStelle = 0;
+  const ov = document.createElement('div');
+  ov.id = 'rec-oggi-popup';
+  ov.dataset.oggi = oggi;
+  ov.style.cssText = 'position:fixed;inset:0;z-index:10003;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px';
+  ov.innerHTML = `
+    <div style="background:#fff;border-radius:24px;width:100%;max-width:380px;padding:30px 22px 20px;text-align:center;box-shadow:0 10px 50px rgba(0,0,0,.3);${ff}">
+      <div style="font-size:48px;line-height:1;margin-bottom:12px">🛍️</div>
+      <div style="font-size:21px;font-weight:900;color:#111;margin-bottom:6px">Com'è stato il tuo acquisto di oggi?</div>
+      <div style="font-size:13px;color:#94a3b8;font-weight:600;margin-bottom:8px">Tocca le stelle per valutare</div>
+      <div id="rec-oggi-stelle" style="display:flex;justify-content:center;gap:4px;margin:6px 0 4px">
+        ${[1,2,3,4,5].map(n => `<span onclick="_recOggiScegli(${n})" style="font-size:44px;line-height:1;cursor:pointer;color:#e2e8f0;user-select:none;-webkit-user-select:none">★</span>`).join('')}
+      </div>
+      <div id="rec-oggi-label" style="font-size:12px;color:#94a3b8;font-weight:700;min-height:18px"></div>
+      <div id="rec-oggi-commento" style="display:none;margin-top:10px">
+        <textarea id="rec-oggi-testo" rows="3" placeholder="Vuoi aggiungere un commento? (facoltativo)" style="width:100%;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:12px;${ff};font-size:16px;color:#111;outline:none;background:#f8fafc;resize:none"></textarea>
+        <button onclick="_recOggiInvia()" style="width:100%;margin-top:10px;padding:15px;background:#B45050;color:#fff;border:none;border-radius:14px;font-size:15px;font-weight:800;cursor:pointer;${ff}">INVIA</button>
+      </div>
+      <button onclick="_recOggiChiudi()" style="margin-top:14px;background:none;border:none;color:#94a3b8;font-size:13px;font-weight:600;cursor:pointer;padding:6px;${ff}">Non ora</button>
+    </div>`;
+  document.body.appendChild(ov);
+}
+
+function _recOggiScegli(n) {
+  _recOggiStelle = n;
+  document.querySelectorAll('#rec-oggi-stelle span').forEach((s, i) => { s.style.color = i < n ? '#f59e0b' : '#e2e8f0'; });
+  const labels = window._recLabels || ['','Scarso','Nella media','Buono','Molto buono','Eccellente'];
+  document.getElementById('rec-oggi-label').textContent = labels[n] || '';
+  document.getElementById('rec-oggi-commento').style.display = '';
+}
+
+async function _recOggiInvia() {
+  const ov = document.getElementById('rec-oggi-popup');
+  if (!ov || !_recOggiStelle) return;
+  const commento = (document.getElementById('rec-oggi-testo').value || '').trim();
+  // copia subito il commento (siamo dentro il tocco su "Invia"): pronto da incollare su Google
+  if (commento && _recOggiStelle >= 4) _copiaTesto(commento);
+  const positiva = _recOggiStelle >= 4;
+  if (ov.dataset.oggi.endsWith('-prova')) {
+    // anteprima: niente salvataggio e niente notifiche agli operatori
+    ov.remove();
+    if (positiva) { _recCommentoGoogle = commento; setTimeout(_mostraPopupGoogle, 400); } else _dopoRecensione();
+    return;
+  }
+  _pendingRating = _recOggiStelle;
+  _pendingData = ov.dataset.oggi;
+  ov.remove();
+  await _salvaRecensione(commento || null);
+  // con valutazione positiva le promo arrivano dopo il pop-up Google; altrimenti subito
+  if (!positiva) _dopoRecensione();
+}
+
+function _recOggiChiudi() {
+  document.getElementById('rec-oggi-popup')?.remove();
+  _dopoRecensione();
+}
 </script>
 </body>
 </html>
