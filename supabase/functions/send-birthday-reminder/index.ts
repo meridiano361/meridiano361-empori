@@ -66,7 +66,7 @@ Deno.serve(async (req) => {
   const payload = {
     title: TITOLO,
     body: TESTO,
-    url: "/pages/tessere/index.html",
+    url: "/pages/tessere/index.html?sezione=compleanni", // pagina Compleanni, da cui si mandano gli auguri
     tag: `m361-bday-${day}-${month}-${year}`, // un'unica notifica al giorno (sostituisce eventuali doppioni)
   };
 
