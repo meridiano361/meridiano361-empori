@@ -667,15 +667,14 @@ async function loadCard() {
   if (params.get('google_preview') === '1') {
     _recCommentoGoogle = 'Recensione di prova';
     setTimeout(_mostraPopupGoogle, 500);
-  } else if (params.get('popup_preview') === '1') {
+  } else if (params.get('popup_preview') === '1' || params.get('sconto_preview') === '1') {
     // anteprima dell'intera sequenza, ignorando "una volta al giorno":
-    // promemoria sconto (se c'è) -> recensione di oggi -> promo
+    // promemoria sconto -> recensione di oggi -> promo
+    // (con sconto_preview il promemoria compare anche se la tessera non ha sconto, con un importo di esempio)
     const recEPromo = () => { _seqDopoRec = () => apriPromo(true); _mostraPopupRecensioneOggi(_isoLocale(new Date()) + '-prova'); };
-    if (Number(t.saldo_sconto) > 0) _quandoLibero(() => _mostraPopupSconto(Number(t.saldo_sconto), () => setTimeout(recEPromo, 2000)), 800);
+    const saldoPrev = Number(t.saldo_sconto) > 0 ? Number(t.saldo_sconto) : (params.get('sconto_preview') === '1' ? 20 : 0);
+    if (saldoPrev > 0) _quandoLibero(() => _mostraPopupSconto(saldoPrev, () => setTimeout(recEPromo, 2000)), 800);
     else setTimeout(recEPromo, 5000);
-  } else if (params.get('sconto_preview') === '1') {
-    // anteprima del promemoria sconto (con importo di esempio se la tessera non ha sconto)
-    setTimeout(() => _mostraPopupSconto(Number(t.saldo_sconto) > 0 ? Number(t.saldo_sconto) : 20), 800);
   } else if (params.get('bd_preview') !== '1') {
     _avviaPopupAutomatici(t);
   }
@@ -1641,7 +1640,7 @@ function _mostraPopupSconto(saldo, dopo) {
       <div style="font-size:15px;font-weight:700;color:#111">Ricorda, hai uno <strong style="font-weight:900">sconto</strong> di</div>
       <div style="font-size:68px;font-weight:900;color:${colore};line-height:1;margin:16px 0">€ ${saldo.toFixed(0)}</div>
       <div style="font-size:12px;color:#111;line-height:1.5;margin-bottom:14px;white-space:nowrap">da utilizzare su una prossima spesa a tua scelta.</div>
-      <div style="font-size:13px;color:#64748b;line-height:1.5;margin-bottom:10px">Non serve un importo minimo di acquisto.</div>
+      <div style="font-size:12px;color:#111;line-height:1.5;margin-bottom:14px">Non serve un importo minimo di acquisto.</div>
       <div style="font-size:13px;color:#64748b;line-height:1.5;margin-bottom:8px">${testoUso}</div>
       <button id="sconto-popup-ok" style="width:100%;margin-top:12px;background:#f6f6f4;color:#555;border:1px solid #e8e8e8;border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;${ff}">Chiudi</button>
     </div>`;
