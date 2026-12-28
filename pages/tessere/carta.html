@@ -659,6 +659,7 @@ async function loadCard() {
   if (_cpi) _cpi.placeholder = _t('rec_commento_placeholder', 'Scrivi qui la tua esperienza...');
   window._recLabels      = ['', _t('rec_star_1','Scarso'), _t('rec_star_2','Nella media'), _t('rec_star_3','Buono'), _t('rec_star_4','Molto buono'), _t('rec_star_5','Eccellente')];
   window._recGrazie      = _t('rec_grazie',       '✓ Grazie! ');
+  window._scontoDettaglio = _t('sconto_dettaglio', "Quando vuoi utilizzare lo sconto, comunicalo all'operatore in cassa prima del pagamento.");
   window._recGiaValutato = _t('rec_gia_valutato', 'Hai già valutato questa data.');
 
   _mostraRecensioni(t);
@@ -669,6 +670,9 @@ async function loadCard() {
   } else if (params.get('popup_preview') === '1') {
     // anteprima: pop-up recensione di oggi e poi promo, ignorando "una volta al giorno"
     setTimeout(() => { _seqDopoRec = () => apriPromo(true); _mostraPopupRecensioneOggi(_isoLocale(new Date()) + '-prova'); }, 5000);
+  } else if (params.get('sconto_preview') === '1') {
+    // anteprima del promemoria sconto (con importo di esempio se la tessera non ha sconto)
+    setTimeout(() => _mostraPopupSconto(Number(t.saldo_sconto) > 0 ? Number(t.saldo_sconto) : 20), 800);
   } else if (params.get('bd_preview') !== '1') {
     _avviaPopupAutomatici(t);
   }
@@ -1585,9 +1589,9 @@ function _avviaPopupAutomatici(t) {
     apriPromo(true);
   };
 
-  setTimeout(() => {
+  const sequenza = () => {
     // non sovrapporsi ad altri pop-up già aperti (es. auguri di compleanno)
-    if (document.querySelector('.bd-overlay, .promo-overlay, .dati-overlay, .contattaci-overlay, #google-popup')) return;
+    if (document.querySelector('.bd-overlay, .promo-overlay, .dati-overlay, .contattaci-overlay, #google-popup, #sconto-popup')) return;
     const acquistoOggi = (t.movimenti_list || []).some(m => m.data && _isoLocale(new Date(m.data)) === oggi);
     const giaValutato = !!lsGet(_recKey + '_' + oggi);
     if (acquistoOggi && !giaValutato && !lsGet(kRec)) {
@@ -1597,7 +1601,48 @@ function _avviaPopupAutomatici(t) {
     } else {
       apriPromoAuto();
     }
-  }, 5000);
+  };
+
+  // Sconto da utilizzare: pop-up promemoria subito all'apertura (una volta al giorno);
+  // quando il cliente lo chiude partono gli altri pop-up automatici.
+  const kSconto = `m361_auto_sconto_${t.id}_${oggi}`;
+  const saldo = Number(t.saldo_sconto || 0);
+  if (saldo > 0 && !lsGet(kSconto)) {
+    _quandoLibero(() => {
+      lsSet(kSconto);
+      _mostraPopupSconto(saldo, () => setTimeout(() => _quandoLibero(sequenza), 2000));
+    }, 800);
+  } else {
+    setTimeout(() => _quandoLibero(sequenza), 5000);
+  }
+}
+
+// Esegue fn appena non c'è nessun altro pop-up aperto (es. auguri di compleanno)
+function _quandoLibero(fn, ritardo) {
+  setTimeout(function prova() {
+    if (document.querySelector('.bd-overlay, .info-modal-overlay, #google-popup, #rec-oggi-popup, #sconto-popup, #promo-overlay')) setTimeout(prova, 700);
+    else fn();
+  }, ritardo || 0);
+}
+
+function _mostraPopupSconto(saldo, dopo) {
+  const ff = "font-family:'CenturyGothic','Century Gothic',sans-serif";
+  const isAmb = document.body.classList.contains('amb');
+  const colore = isAmb ? '#111' : '#B45050';
+  const testoUso = window._scontoDettaglio || "Quando vuoi utilizzarlo, comunicalo all'operatore in cassa prima del pagamento.";
+  const ov = document.createElement('div');
+  ov.id = 'sconto-popup';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:10003;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px';
+  ov.innerHTML = `
+    <div style="background:#fff;border-radius:24px;width:100%;max-width:380px;padding:30px 24px 22px;text-align:center;box-shadow:0 10px 50px rgba(0,0,0,.3);${ff}">
+      <img src="${isAmb ? '/assets/images/simbolo_m361.png' : '/assets/images/simbolo_m361_std.png'}" alt="" style="width:54px;height:54px;object-fit:contain;margin-bottom:12px${isAmb ? ';filter:brightness(0)' : ''}">
+      <div style="font-size:15px;font-weight:700;color:#475569;margin-bottom:4px">Ricorda, hai uno sconto di</div>
+      <div style="font-size:52px;font-weight:900;color:${colore};line-height:1.1;margin-bottom:6px">€ ${saldo.toFixed(0)}</div>
+      <div style="font-size:15px;color:#334155;line-height:1.55;margin-bottom:20px">da utilizzare su una prossima spesa a tua scelta.<br><span style="font-size:13px;color:#64748b">${testoUso}</span></div>
+      <button id="sconto-popup-ok" style="width:100%;padding:16px;background:${colore};color:#fff;border:none;border-radius:14px;font-size:15px;font-weight:800;cursor:pointer;${ff}">HO CAPITO</button>
+    </div>`;
+  document.body.appendChild(ov);
+  document.getElementById('sconto-popup-ok').onclick = () => { ov.remove(); if (dopo) dopo(); };
 }
 
 let _recOggiStelle = 0;
