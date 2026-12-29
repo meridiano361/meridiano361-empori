@@ -460,6 +460,8 @@
     <div class="sh-title"><span>Modifica conteggio</span><button class="ic" onclick="document.getElementById('ov-edit').classList.remove('open')">✕</button></div>
     <div class="p-title" id="e-title"></div>
     <div class="p-meta" id="e-meta"></div>
+    <div id="e-desc-wrap" style="display:none;margin-bottom:12px"><label class="lbl">Nome prodotto</label>
+      <input class="inp" id="e-desc" placeholder="Es. Presepe tra i tronchi ceramica" autocomplete="off" style="width:100%" onkeydown="if(event.key==='Enter'){event.preventDefault();salvaEdit()}"></div>
     <label class="lbl">Quantità <span style="text-transform:none;font-weight:600">— tocca il numero per cambiarlo</span></label>
     <input class="inp qty-big" id="e-qty" type="number" min="0" step="any" inputmode="decimal" style="width:100%;margin-bottom:12px"
       onfocus="this.select()" onclick="this.select()" onkeydown="if(event.key==='Enter'){event.preventDefault();salvaEdit()}">
@@ -1220,9 +1222,13 @@ function apriEdit(id) {
   document.getElementById('e-title').textContent = nomeRiga(r);
   document.getElementById('e-meta').textContent = [r.codice_articolo, r.codice_barre].filter(Boolean).join(' · ') + ' · ' + (r.operatore || '—') + ' · ' + INV.dataOra(r.created_at);
   document.getElementById('e-qty').value = r.quantita;
+  // il nome si cambia qui solo per i prodotti "non in app" (gli altri prendono il nome dall'anagrafica)
+  document.getElementById('e-desc-wrap').style.display = r.prodotto_id ? 'none' : '';
+  document.getElementById('e-desc').value = r.prodotto_id ? '' : (r.descrizione || '');
   document.getElementById('e-zona').innerHTML = zone.map(z => `<option value="${z.id}"${z.id === r.zona_id ? ' selected' : ''}>${esc(z.nome)}</option>`).join('');
   document.getElementById('ov-edit').classList.add('open');
-  setTimeout(() => { const q = document.getElementById('e-qty'); q.focus(); q.select(); }, 80);
+  // senza nome: si parte dal nome, altrimenti dalla quantità
+  setTimeout(() => { if (!r.prodotto_id && !r.descrizione) { document.getElementById('e-desc').focus(); return; } const q = document.getElementById('e-qty'); q.focus(); q.select(); }, 80);
 }
 async function salvaEdit() {
   const qEl = document.getElementById('e-qty');
@@ -1231,13 +1237,19 @@ async function salvaEdit() {
   if (qty === 0 && !confirm('Quantità 0: confermi che questo prodotto non c\'è?')) { qEl.focus(); return; }
   if (qty >= 100 && !confirm(`Quantità ${INV.num(qty)}: è corretta?`)) { qEl.focus(); qEl.select(); return; }
   const zid = parseInt(document.getElementById('e-zona').value) || null;
+  const upd = { quantita: qty, zona_id: zid };
+  const rr = righe.find(r => r.id === editId);
+  if (rr && !rr.prodotto_id) {
+    const d = document.getElementById('e-desc').value.trim().replace(/\s+/g, ' ');
+    upd.descrizione = d ? d.charAt(0).toUpperCase() + d.slice(1) : null;
+  }
   const o = coda.find(x => x.tmp === editId);
   if (o) {   // conteggio non ancora inviato: si corregge sul telefono
-    o.riga.quantita = qty; o.riga.zona_id = zid; salvaCoda();
-    const loc = righe.find(r => r.id === editId); if (loc) { loc.quantita = qty; loc.zona_id = zid; }
+    Object.assign(o.riga, upd); salvaCoda();
+    if (rr) Object.assign(rr, upd);
     document.getElementById('ov-edit').classList.remove('open'); renderTutto(); inviaCoda(); return;
   }
-  const { error } = await db.from('inventario_righe').update({ quantita: qty, zona_id: zid }).eq('id', editId);
+  const { error } = await db.from('inventario_righe').update(upd).eq('id', editId);
   if (error && erroreRete(error)) { alert('Senza connessione non puoi modificare un conteggio già inviato. Riprova quando torna la rete.'); return; }
   if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
   document.getElementById('ov-edit').classList.remove('open'); await ricarica();
