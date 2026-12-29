@@ -84,6 +84,14 @@ module.exports = async function handler(req, res) {
     return res.end(JSON.stringify({ found: false, errore: 'Codice mancante' }));
   }
 
+  // ?siti=1: link al prodotto (codice articolo = SKU) su ENTRAMBI i siti, per l'anagrafica prodotti
+  // Risposta: { m361: url|null, onearth: url|null }
+  if (req.query && req.query.siti === '1') {
+    const sku = q.toUpperCase();
+    const [m361, onearth] = await Promise.all(SHOPS.map(s => cercaNelloShop(s.url, sku).catch(() => null)));
+    return res.end(JSON.stringify({ m361: m361 ? m361.url : null, onearth: onearth ? onearth.url : null }));
+  }
+
   // Ricerca per nome: testo con spazi oppure senza cifre (es. "caffè nicaragua", "mostarda")
   if (/\s/.test(testo) || !/\d/.test(testo)) {
     try {
@@ -117,7 +125,7 @@ module.exports = async function handler(req, res) {
     if (/^\d{8,14}$/.test(q)) {
       // barcode -> codice articolo dal catalogo
       const { data } = await sb.from('prodotti_catalogo')
-        .select('codice, descrizione, sito_url, active')
+        .select('codice, descrizione, sito_url, sito_url_onearth, active')
         .in('barcode', variantiBarcode(q));
       catalogo = (data || []).sort((a, b) => (b.active === true) - (a.active === true));
       codici = catalogo.map(p => p.codice).filter(Boolean);
@@ -127,7 +135,7 @@ module.exports = async function handler(req, res) {
       const cod = q.toUpperCase();
       const candidati = /^\d{1,7}$/.test(cod) ? [cod, ...ctmDaCorto(cod)] : [cod];
       const { data } = await sb.from('prodotti_catalogo')
-        .select('codice, descrizione, sito_url, active')
+        .select('codice, descrizione, sito_url, sito_url_onearth, active')
         .in('codice', candidati);
       catalogo = data || [];
       codici = [...new Set([...catalogo.map(p => p.codice), ...candidati])];
@@ -144,11 +152,12 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // non trovato con la ricerca: se il catalogo ha già il link allo shop, usiamo quello
-    const conUrl = catalogo.find(p => p.sito_url && SHOPS.some(s => p.sito_url.includes(s.nome)));
-    if (conUrl) {
-      const negozio = (SHOPS.find(s => conUrl.sito_url.includes(s.nome)) || {}).nome || '';
-      return res.end(JSON.stringify({ found: true, url: conUrl.sito_url.split('?')[0], titolo: conUrl.descrizione || '', immagine: '', negozio, codice: conUrl.codice, descrizione: conUrl.descrizione || '' }));
+    // non trovato con la ricerca: se il catalogo ha già il link allo shop (rilevato in automatico), usiamo quello
+    for (const p of catalogo) {
+      for (const link of [p.sito_url, p.sito_url_onearth]) {
+        const shop = link && SHOPS.find(s => link.includes(s.nome));
+        if (shop) return res.end(JSON.stringify({ found: true, url: link.split('?')[0], titolo: p.descrizione || '', immagine: '', negozio: shop.nome, codice: p.codice, descrizione: p.descrizione || '' }));
+      }
     }
 
     const c = catalogo[0] || {};

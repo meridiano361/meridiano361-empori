@@ -1737,7 +1737,7 @@
             <div style="display:grid;grid-template-columns:1fr 1.5fr 1fr 1fr 1fr;gap:10px;margin-bottom:10px">
               <div style="display:flex;flex-direction:column;gap:3px">
                 <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase">Codice</label>
-                <input id="prun-codice" class="form-input" placeholder="es. AM-001">
+                <input id="prun-codice" class="form-input" placeholder="es. AM-001" onchange="_prunRilevaLink(this.value)">
               </div>
               <div style="display:flex;flex-direction:column;gap:3px">
                 <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase">Barcode</label>
@@ -1821,8 +1821,13 @@
                   <textarea id="prun-note" class="form-input" rows="1" placeholder="Note aggiuntive…" style="resize:none"></textarea>
                 </div>
                 <div style="display:flex;flex-direction:column;gap:3px">
-                  <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase">Link sito prodotto</label>
-                  <input id="prun-sito" class="form-input" type="url" placeholder="https://…">
+                  <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:flex;align-items:center;gap:6px">Link shop.meridiano361.it <a id="prun-sito-apri" href="#" target="_blank" rel="noopener" style="display:none;color:#B45050;text-transform:none">Apri ↗</a></label>
+                  <input id="prun-sito" class="form-input" type="url" placeholder="Rilevato in automatico dal codice articolo" oninput="_prunLinkApri()">
+                </div>
+                <div style="display:flex;flex-direction:column;gap:3px">
+                  <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:flex;align-items:center;gap:6px">Link on-earth.it <a id="prun-sito-oe-apri" href="#" target="_blank" rel="noopener" style="display:none;color:#B45050;text-transform:none">Apri ↗</a></label>
+                  <input id="prun-sito-oe" class="form-input" type="url" placeholder="Rilevato in automatico dal codice articolo" oninput="_prunLinkApri()">
+                  <div id="prun-sito-stato" style="font-size:11px;color:#94a3b8"></div>
                 </div>
                 <div>
                   <label style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;display:block;margin-bottom:6px">Assortimento empori</label>
@@ -7006,6 +7011,8 @@
         document.getElementById('prun-veg').checked      = !!p?.vegano;
         document.getElementById('prun-note').value       = p?.note        || '';
         document.getElementById('prun-sito').value       = p?.sito_url    || '';
+        document.getElementById('prun-sito-oe').value    = p?.sito_url_onearth || '';
+        _prunRilevaLink(p?.codice);
         document.getElementById('prun-barcode').value     = p?.barcode    || '';
         document.getElementById('prun-cr').checked       = !!p?.assortment_cremona;
         document.getElementById('prun-ca').checked       = !!p?.assortment_casalmaggiore;
@@ -7090,6 +7097,7 @@
             vegano:                  document.getElementById('prun-veg').checked,
             note:                    document.getElementById('prun-note').value.trim() || null,
             sito_url:                document.getElementById('prun-sito').value.trim() || null,
+            sito_url_onearth:        document.getElementById('prun-sito-oe').value.trim() || null,
             foto_url:                _prunFotoUrl || null,
             barcode:                 document.getElementById('prun-barcode').value.trim()||null,
             assortment_cremona:      document.getElementById('prun-cr').checked,
@@ -7116,6 +7124,39 @@
         if (error) { showToast('Errore: ' + error.message, 'err'); return; }
         showToast('Prodotto eliminato', 'ok');
         await caricaProdotti(true);
+    }
+
+    // Link ai siti: mostra "Apri ↗" accanto ai campi compilati
+    function _prunLinkApri() {
+        [['prun-sito', 'prun-sito-apri'], ['prun-sito-oe', 'prun-sito-oe-apri']].forEach(([inp, a]) => {
+            const v = document.getElementById(inp).value.trim();
+            const el = document.getElementById(a);
+            el.style.display = /^https?:\/\//.test(v) ? '' : 'none';
+            el.href = v || '#';
+        });
+    }
+
+    // Rileva in automatico i link al prodotto su shop.meridiano361.it e on-earth.it (codice articolo = SKU)
+    let _prunRilevaSeq = 0;
+    async function _prunRilevaLink(codice) {
+        _prunLinkApri();
+        const stato = document.getElementById('prun-sito-stato');
+        codice = String(codice || '').trim();
+        if (!codice) { stato.textContent = ''; return; }
+        const seq = ++_prunRilevaSeq;
+        stato.textContent = 'Ricerca del prodotto sui siti…';
+        try {
+            const r = await fetch('/api/shop-prodotto?siti=1&q=' + encodeURIComponent(codice));
+            const j = await r.json();
+            if (seq !== _prunRilevaSeq) return;   // nel frattempo è stato aperto un altro prodotto
+            if (j.m361) document.getElementById('prun-sito').value = j.m361;
+            if (j.onearth) document.getElementById('prun-sito-oe').value = j.onearth;
+            _prunLinkApri();
+            const siti = [j.m361 && 'shop.meridiano361.it', j.onearth && 'on-earth.it'].filter(Boolean);
+            stato.textContent = siti.length ? 'Trovato su ' + siti.join(' e ') : 'Codice non presente sui siti';
+        } catch (_) {
+            if (seq === _prunRilevaSeq) stato.textContent = '';
+        }
     }
 
     function copiaProdUnif(src, id) {
@@ -7148,7 +7189,9 @@
         document.getElementById('prun-sg').checked      = !!p.senza_glutine;
         document.getElementById('prun-veg').checked     = !!p.vegano;
         document.getElementById('prun-note').value      = p.note      || '';
-        document.getElementById('prun-sito').value      = p.sito_url  || '';
+        document.getElementById('prun-sito').value      = '';   // copia = codice nuovo: i link vengono rilevati per il nuovo codice
+        document.getElementById('prun-sito-oe').value   = '';
+        _prunLinkApri();
         document.getElementById('prun-barcode').value     = p.barcode || '';
         document.getElementById('prun-cr').checked      = !!p.assortment_cremona;
         document.getElementById('prun-ca').checked      = !!p.assortment_casalmaggiore;
