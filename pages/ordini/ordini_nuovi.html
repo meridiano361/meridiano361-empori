@@ -58,6 +58,12 @@
             transform: translateY(-2px);
             box-shadow: 0 12px 30px rgba(181, 69, 58, 0.4);
         }
+        /* Ordine interno: pulsante grigio */
+        .btn-red-big.btn-grigio { background-color: #64748b; box-shadow: 0 8px 20px rgba(100, 116, 139, 0.3); }
+        .btn-red-big.btn-grigio:hover { box-shadow: 0 12px 30px rgba(100, 116, 139, 0.4); }
+        /* Ordine interno: niente cliente, pagamento e note per il cliente */
+        body.ordine-interno .solo-cliente { display: none !important; }
+        body:not(.ordine-interno) .solo-interno { display: none !important; }
 
         .btn-submit {
             width: 100%;
@@ -479,6 +485,9 @@
                 <button id="btn-bomboniere" type="button" data-tip="Crea un ordine bomboniere" class="btn-red-big">
                     <i class="fas fa-gift"></i> Ordine Bomboniere
                 </button>
+                <button id="btn-interno" type="button" data-tip="Ordine per l'emporio stesso (campioncini, materiale vetrina…), senza cliente" class="btn-red-big btn-grigio">
+                    <i class="fas fa-store"></i> Ordine Interno
+                </button>
             </div>
         </div>
 
@@ -528,8 +537,18 @@
                     </div>
                 </div>
 
+                <!-- ORDINE INTERNO: al posto del cliente -->
+                <div class="lg:col-span-3 section-card solo-interno">
+                    <h2 class="section-title">Ordine interno</h2>
+                    <p class="text-sm text-slate-500" style="line-height:1.6">
+                        Ordine per l'emporio stesso: non serve indicare un cliente.<br>
+                        Esempi: campioncini delle creme viso, la tovaglia per la prossima vetrina, materiale di consumo.
+                    </p>
+                    <p class="text-sm text-slate-500 mt-2">Scrivi nel <strong>titolo</strong> a cosa serve l'ordine.</p>
+                </div>
+
                 <!-- CLIENTE SECTION -->
-                <div class="lg:col-span-3 section-card">
+                <div class="lg:col-span-3 section-card solo-cliente">
                     <div class="flex items-center justify-between mb-5">
                         <h2 class="section-title" style="margin-bottom:0">Cliente</h2>
                         <div class="flex gap-2">
@@ -682,11 +701,11 @@
                         <span class="total-box-label">Totale Ordine</span>
                         <span id="grand-total" class="total-box-value">€ 0,00</span>
                     </div>
-                    <div class="acconto-box">
+                    <div class="acconto-box solo-cliente">
     <span class="total-box-label" style="color:#94a3b8">Acconto</span>
     <input type="text" id="acconto" class="w-full text-center text-slate-800 bg-transparent text-2xl outline-none font-bold" value="€ 0,00" placeholder="€ 0,00">
 </div>
-                    <div class="saldo-box">
+                    <div class="saldo-box solo-cliente">
                         <span class="saldo-box-label">Da Pagare</span>
                         <span id="saldo-finale" class="saldo-box-value">€ 0,00</span>
                     </div>
@@ -701,7 +720,7 @@
                     </div>
                     <textarea id="order-notes" rows="3" class="form-input" placeholder="Visibili solo agli operatori…"></textarea>
                 </div>
-                <div>
+                <div class="solo-cliente">
                     <div style="font-size:10px;font-weight:800;color:#0369a1;text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px;display:flex;align-items:center;gap:4px">
                         <i class="fas fa-file-pdf" style="font-size:9px"></i> Note per il cliente
                     </div>
@@ -858,6 +877,9 @@ document.getElementById('numero-ordine-preview').value = '';
                     groupCount = 0;
                     document.getElementById('groups-container').innerHTML = '';
                     currentType = 'standard';
+                    document.body.classList.remove('ordine-interno');
+                    ['cust-nome', 'cust-cognome', 'cust-cel'].forEach(id => { const el = document.getElementById(id); if (el) el.required = true; });
+                    document.getElementById('titolo-ordine').placeholder = 'Proposta automatica — clicca Genera dopo aver inserito il cliente e i prodotti';
                 };
                 if (modificheNonSalvate) {
                     apriModalUscita(doReset);
@@ -879,7 +901,13 @@ document.getElementById('numero-ordine-preview').value = '';
             // Show/hide sections
             document.getElementById('order-type-selection').classList.add('hidden');
             document.getElementById('orderForm').classList.remove('hidden');
-            document.getElementById('header-title').innerText = type === 'bomboniere' ? 'Ordine Bomboniere' : 'Ordine Standard';
+            document.getElementById('header-title').innerText = type === 'bomboniere' ? 'Ordine Bomboniere' : type === 'interno' ? 'Ordine Interno' : 'Ordine Standard';
+            document.body.classList.toggle('ordine-interno', type === 'interno');
+            if (type === 'interno') {
+                document.getElementById('titolo-ordine').placeholder = "A cosa serve? Es. campioncini creme viso, tovaglia per la vetrina";
+                // nessun cliente: i campi cliente non sono obbligatori
+                ['cust-nome', 'cust-cognome', 'cust-cel'].forEach(id => { const el = document.getElementById(id); if (el) el.required = false; });
+            }
             document.getElementById('back-btn').classList.remove('hidden');
             
             if (type === 'bomboniere') {
@@ -1755,7 +1783,11 @@ function calcSubtotal(groupId) {
 
         async function validaFormOrdine() {
             const isAz = _custTipo === 'azienda';
-            const campiObbligatori = [
+            const interno = currentType === 'interno';
+            const campiObbligatori = interno ? [
+                { id: 'select-emporio', label: 'Emporio' },
+                { id: 'titolo-ordine',  label: "Titolo (a cosa serve l'ordine)" },
+            ] : [
                 { id: 'select-emporio', label: 'Emporio' },
                 { id: 'cust-nome', label: isAz ? 'Ragione sociale' : 'Nome cliente' },
                 ...(!isAz ? [
@@ -1776,7 +1808,7 @@ function calcSubtotal(groupId) {
                 el.classList.remove('campo-errore');
             }
             // Per aziende: almeno ref-cel O ref-email
-            if (isAz) {
+            if (isAz && !interno) {
                 const refCel   = document.getElementById('cust-ref-cel')?.value.trim();
                 const refEmail = document.getElementById('cust-ref-email')?.value.trim();
                 if (!refCel && !refEmail) {
@@ -1910,6 +1942,20 @@ function calcSubtotal(groupId) {
                     titolo: getValueSafe('titolo-ordine'),
                     data_creazione: new Date().toISOString()
                 };
+
+                // Ordine interno: per l'emporio stesso, nessun cliente né pagamento
+                if (currentType === 'interno') {
+                    Object.assign(orderData, {
+                        tipo_cliente: 'interno',
+                        cliente_nome: 'Ordine interno',
+                        cliente_cognome: '',
+                        ref_nome: null, ref_cognome: null,
+                        cliente_cellulare: '', cliente_email: '',
+                        wa_attivo: false,
+                        acconto: 0, da_pagare: 0,
+                        note_cliente: '',
+                    });
+                }
 
                 const { data, error } = await _supabase
                     .from('ordini_incorso')
@@ -2378,6 +2424,7 @@ function toggleGusto(groupId) {
             // Order type buttons
             document.getElementById('btn-standard').addEventListener('click', () => initOrder('standard'));
             document.getElementById('btn-bomboniere').addEventListener('click', () => initOrder('bomboniere'));
+            document.getElementById('btn-interno').addEventListener('click', () => initOrder('interno'));
             
             // Back button
             document.getElementById('back-btn').addEventListener('click', goBack);
