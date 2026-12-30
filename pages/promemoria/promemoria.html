@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <link rel="icon" href="/faviconm361.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="../../assets/style/nav-style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Promemoria</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    :root{
+      --R:#B5453A;--R-l:rgba(181,69,58,.1);
+      --S:#1e293b;--S2:#334155;--S3:#475569;
+      --G:#94a3b8;--Gl:#e2e8f0;--bg:#f1f5f9;
+      --r:#B5453A;--o:#d97706;--y:#b45309;--g:#059669;--n:#64748b;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:'CenturyGothic', 'Century Gothic', sans-serif;background:var(--bg);font-size:clamp(14px,0.4vw + 13px,16px);color:var(--S);padding-bottom:100px}
+
+    /* Header */
+    .hd{background:#fff;border-bottom:1px solid var(--Gl);padding:14px 16px;display:flex;align-items:center;gap:10px;position:sticky;top:56px;z-index:200}
+    .btn-add{background:var(--R);color:#fff;border:none;border-radius:9px;padding:8px 14px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;cursor:pointer;display:flex;align-items:center;gap:5px;font-family:inherit;transition:background .15s}
+    .btn-add:hover{background:#8c362d}
+    .btn-back{background:none;border:none;cursor:pointer;color:var(--G);font-size:17px;padding:4px 10px 4px 0;display:flex;align-items:center;flex-shrink:0;transition:color .15s}
+    .btn-back:hover{color:var(--R)}
+    .hd-sub{font-size:11px;color:var(--G);margin-top:1px;font-weight:600;letter-spacing:.03em}
+
+    /* Scelta emporio */
+    .sel-wrap{padding:24px 16px 32px;max-width:1100px;margin:0 auto}
+    .sec-t{font-size:11px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--G);margin-bottom:14px}
+    .sel-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+    @media(max-width:600px){.sel-grid{grid-template-columns:repeat(3,1fr)}}
+    .emp-btn{padding:20px 12px;border-radius:16px;border:2px solid #e2e8f0;background:#fff;cursor:pointer;text-align:center;transition:all .15s;display:flex;flex-direction:column;align-items:center;gap:8px}
+    .emp-btn:hover{border-color:#B5453A;transform:translateY(-2px);box-shadow:0 4px 12px rgba(181,69,58,.12)}
+    .emp-btn img{width:48px;height:48px;object-fit:contain;border-radius:12px}
+    .emp-btn span{font-size:12px;font-weight:800;color:#334155}
+
+    /* Filtri */
+    .filters{background:#fff;border-bottom:1px solid var(--Gl);padding:8px 12px;display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;align-items:center}
+    .fp{padding:5px 12px;border-radius:20px;font-size:11px;font-weight:800;cursor:pointer;border:1.5px solid var(--Gl);background:#fff;color:var(--G);transition:all .12s;white-space:nowrap;font-family:inherit;letter-spacing:.03em}
+    .fp:hover:not(.on){border-color:#cbd5e1;color:var(--S3)}
+    .fp.on{border-color:transparent;color:#fff;background:var(--S)}
+    .sec{display:flex;align-items:center;gap:8px;padding:10px 14px 4px;font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.14em;color:var(--G)}
+    .sec::before{content:'';width:3px;height:14px;background:var(--R);border-radius:2px;flex-shrink:0}
+
+    /* Elenco */
+    .pm-list{padding:4px 14px 14px;display:flex;flex-direction:column;gap:10px;max-width:900px}
+    .pm-card{background:#fff;border-radius:14px;border:1px solid var(--Gl);box-shadow:0 2px 8px rgba(0,0,0,.05);display:flex;overflow:hidden}
+    .pm-card.fatto{opacity:.6}
+    .card-bar{width:5px;flex-shrink:0}
+    .pm-inner{flex:1;padding:13px 14px;min-width:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .pm-main{flex:1;min-width:200px}
+    .pm-tit{font-size:16px;font-weight:800;color:var(--S);line-height:1.3}
+    .pm-card.fatto .pm-tit{text-decoration:line-through}
+    .pm-meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:5px;font-size:13px;color:var(--S3);font-weight:600}
+    .pm-meta i{font-size:11px;color:var(--G);margin-right:4px}
+    .pm-note{font-size:12.5px;color:var(--G);margin-top:5px;white-space:pre-line}
+    .pm-acts{display:flex;gap:6px;flex-shrink:0}
+    .pm-ok{background:#f0fdf4;color:#059669;border:1.5px solid #86efac;border-radius:9px;padding:8px 12px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px}
+    .pm-ok:hover{background:#059669;color:#fff;border-color:#059669}
+    .c-act{background:var(--bg);border:1.5px solid var(--Gl);border-radius:9px;padding:8px 10px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;color:var(--S3);display:flex;align-items:center;gap:5px;transition:all .12s}
+    .c-act:hover{border-color:var(--R);color:var(--R)}
+    .c-act.del:hover{border-color:#ef4444;color:#ef4444}
+
+    .empty{text-align:center;padding:44px 20px;color:var(--G)}
+    .empty i{font-size:36px;display:block;margin-bottom:10px;opacity:.35}
+    .empty p{font-size:14px;font-weight:700}
+    .empty small{display:block;margin-top:3px;font-size:12px;opacity:.7}
+    .spin{width:26px;height:26px;border:3px solid var(--Gl);border-top-color:var(--R);border-radius:50%;animation:rot .8s linear infinite;margin:40px auto;display:block}
+    @keyframes rot{to{transform:rotate(360deg)}}
+
+    /* Pannello */
+    #overlay{position:fixed;inset:0;z-index:9400;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .25s}
+    #overlay.open{opacity:1;pointer-events:auto}
+    .panel{position:fixed;bottom:0;left:0;right:0;z-index:9500;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -4px 24px rgba(0,0,0,.15);transform:translateY(100%);transition:transform .28s cubic-bezier(.4,0,.2,1);max-height:93vh;display:flex;flex-direction:column;max-width:600px;margin:0 auto}
+    .panel.open{transform:translateY(0)}
+    .panel-drag{width:34px;height:4px;background:var(--Gl);border-radius:2px;margin:10px auto 0;flex-shrink:0}
+    .panel-scroll{overflow-y:auto;flex:1;padding:14px 18px calc(22px + env(safe-area-inset-bottom,0px))}
+    .ptitle{font-size:16px;font-weight:900;color:var(--S);margin:0 0 16px}
+    .fl{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:var(--G);margin-bottom:4px;display:block}
+    .fi{width:100%;padding:10px 12px;border:1.5px solid var(--Gl);border-radius:9px;font-size:14px;font-family:inherit;outline:none;color:var(--S);transition:border-color .15s;background:#fff}
+    .fi:focus{border-color:var(--R)}
+    .fr{margin-bottom:12px}
+    .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .btn-row{display:flex;gap:8px;margin-top:4px}
+    .btn-p{background:var(--R);color:#fff;border:none;border-radius:9px;padding:12px;font-weight:800;cursor:pointer;font-family:inherit;font-size:14px;flex:1;transition:background .15s}
+    .btn-p:hover{background:#8c362d}
+    .btn-s{background:#fff;color:var(--S3);border:1.5px solid var(--Gl);border-radius:9px;padding:12px;font-weight:700;cursor:pointer;font-family:inherit;font-size:14px;flex:1}
+[data-tip]{position:relative}
+[data-tip]::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%);background:#1e293b;color:#fff;font-size:11px;font-weight:500;font-family:'CenturyGothic','Century Gothic',sans-serif;padding:5px 10px;border-radius:7px;pointer-events:none;opacity:0;transition:opacity .15s;z-index:9999;line-height:1.4;max-width:220px;white-space:normal;text-align:center}
+[data-tip]:hover::after{opacity:1}
+  </style>
+</head>
+<body>
+<script src="../../scripts/auth.js"></script>
+<script src="../../scripts/nav-script.js"></script>
+<script src="../../scripts/stato-pagina.js"></script>
+<script src="../../scripts/auth-fetch.js"></script>
+
+<div class="hd">
+  <button class="btn-back" id="btn-back" onclick="tornaEmpori()" style="display:none" data-tip="Torna alla selezione emporio"><i class="fas fa-arrow-left"></i></button>
+  <div style="flex:1;min-width:0">
+    <div class="hd-sub" id="hd-sub" style="display:none"></div>
+  </div>
+  <button class="btn-add" id="btn-add" onclick="apriFormPm()" style="display:none" data-tip="Aggiungi un promemoria con scadenza"><i class="fas fa-plus"></i> Aggiungi</button>
+</div>
+
+<!-- Scelta emporio -->
+<div id="screen-empori" style="display:none">
+  <div class="sel-wrap">
+    <div class="sec-t">Seleziona emporio</div>
+    <div class="sel-grid" id="sel-grid"></div>
+  </div>
+</div>
+
+<!-- Elenco promemoria -->
+<div id="screen-pm" style="display:none">
+  <div class="filters">
+    <button class="fp on" data-pf="dafare" onclick="setPmF('dafare')">Da fare</button>
+    <button class="fp" data-pf="fatti" onclick="setPmF('fatti')"><i class="fas fa-check"></i> Fatti</button>
+  </div>
+  <div class="sec" id="pm-lbl">Caricamento…</div>
+  <div class="pm-list" id="pm-list"><div class="spin"></div></div>
+</div>
+
+<div id="overlay" onclick="chiudiPanel()"></div>
+
+<!-- Form promemoria -->
+<div class="panel" id="pm-panel">
+  <div class="panel-drag"></div>
+  <div class="panel-scroll">
+    <p class="ptitle" id="pm-ptitle">Nuovo promemoria</p>
+    <div class="fr">
+      <label class="fl">Cosa c'è da fare *</label>
+      <input type="text" class="fi" id="pm-titolo" placeholder="es. Ritiro permesso furgone, cambio gomme" oninput="autoCapFirst(this)">
+    </div>
+    <div class="g2">
+      <div class="fr"><label class="fl">Scadenza *</label><input type="date" class="fi" id="pm-scad"></div>
+      <div class="fr"><label class="fl">Si ripete</label>
+        <select class="fi" id="pm-ripeti">
+          <option value="no">No, una volta sola</option>
+          <option value="mese">Ogni mese</option>
+          <option value="3mesi">Ogni 3 mesi</option>
+          <option value="6mesi">Ogni 6 mesi</option>
+          <option value="anno">Ogni anno</option>
+        </select>
+      </div>
+    </div>
+    <div class="fr"><label class="fl">Avvisami</label>
+      <select class="fi" id="pm-avviso">
+        <option value="1">1 giorno prima</option>
+        <option value="3">3 giorni prima</option>
+        <option value="7" selected>1 settimana prima</option>
+        <option value="14">2 settimane prima</option>
+        <option value="30">1 mese prima</option>
+      </select>
+    </div>
+    <div class="fr"><label class="fl">Note</label>
+      <textarea class="fi" id="pm-note" rows="3" placeholder="es. numero da chiamare, documenti da portare"></textarea>
+    </div>
+    <div class="btn-row">
+      <button class="btn-s" onclick="chiudiPanel()">Annulla</button>
+      <button class="btn-p" onclick="salvaPm()"><i class="fas fa-check"></i> Salva</button>
+    </div>
+  </div>
+</div>
+
+<!-- Finestra di conferma dell'app (senza "… dice" del browser) -->
+<div id="conf-ov" style="display:none;position:fixed;inset:0;z-index:9700;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:16px">
+  <div style="background:#fff;border:2px solid #B5453A;border-radius:18px;max-width:420px;width:100%;padding:22px 20px 16px;box-shadow:0 24px 60px rgba(0,0,0,.3)">
+    <div id="conf-txt" style="font-size:16px;line-height:1.5;color:#1e293b;font-weight:600"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
+      <button id="conf-no" class="btn-s" style="flex:0 0 auto;padding:10px 18px">Annulla</button>
+      <button id="conf-si" class="btn-p" style="flex:0 0 auto;padding:10px 18px">Conferma</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SB_URL='https://hsalynvxazxqtmsvjrzc.supabase.co';
+const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzYWx5bnZ4YXp4cXRtc3ZqcnpjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3MjQ3MjcsImV4cCI6MjA5MzMwMDcyN30.JW4nsMrrfuI8BTg4bn2v74seVJ-_prfxZ1PQp5T18a8';
+const db=supabase.createClient(SB_URL,SB_KEY);
+
+const EMPORI=[
+  {nome:'Casalmaggiore', img:'../../assets/images/logo_casalmaggiore.png'},
+  {nome:'Cremona',       img:'../../assets/images/logo_cremona.png'},
+  {nome:'Mantova',       img:'../../assets/images/logo_mantova.png'},
+  {nome:'Reggio Emilia', img:'../../assets/images/logo_reggio_emilia.png'},
+  {nome:'Viadana',       img:'../../assets/images/logo_viadana.png'},
+];
+
+let user=null,_selettoreEmpori=false,emporio=null;
+let promemoria=[],pmFiltro='dafare',pmEditId=null;
+const RIPETI_LBL={mese:'Ogni mese','3mesi':'Ogni 3 mesi','6mesi':'Ogni 6 mesi',anno:'Ogni anno'};
+const RIPETI_MESI={mese:1,'3mesi':3,'6mesi':6,anno:12};
+
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function capFirst(s){return s?s.charAt(0).toUpperCase()+s.slice(1):'';}
+function autoCapFirst(input){const v=input.value;if(v)input.value=v.charAt(0).toUpperCase()+v.slice(1);}
+function toast(msg,tipo=''){if(window.M361?.toast)window.M361.toast(msg,tipo);}
+function ggAlla(s){const t=new Date();t.setHours(0,0,0,0);return Math.round((new Date(s+'T00:00:00')-t)/86400000);}
+function fmtIt(s){if(!s)return'';const[y,m,d]=s.split('-');return `${d}/${m}/${y}`;}
+// colore in base a quanto manca
+function colGg(g){return g<0?'var(--r)':g<=7?'var(--r)':g<=14?'var(--o)':g<=30?'var(--y)':g<=90?'var(--g)':'var(--n)';}
+function quandoTxt(g){if(g<0)return g===-1?'Scaduto ieri':`Scaduto da ${-g} giorni`;if(g===0)return'Scade oggi';if(g===1)return'Scade domani';return `Tra ${g} giorni`;}
+// data + N mesi (se il giorno non esiste, ultimo del mese: 31/01 + 1 mese = 28/02)
+function piuMesi(s,n){
+  const[y,m,d]=s.split('-').map(Number);
+  const t=new Date(y,m-1+n,1);
+  const ult=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();
+  t.setDate(Math.min(d,ult));
+  return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+}
+
+/* ── Schermate ── */
+function mostraEmpori(){
+  document.getElementById('screen-empori').style.display='block';
+  document.getElementById('screen-pm').style.display='none';
+  document.getElementById('btn-back').style.display='none';
+  document.getElementById('btn-add').style.display='none';
+  document.getElementById('hd-sub').style.display='none';
+}
+function mostraLista(){
+  document.getElementById('screen-empori').style.display='none';
+  document.getElementById('screen-pm').style.display='block';
+  document.getElementById('btn-back').style.display=_selettoreEmpori?'flex':'none';
+  document.getElementById('btn-add').style.display='';
+  const sub=document.getElementById('hd-sub');
+  sub.textContent=emporio||'';sub.style.display=emporio?'block':'none';
+}
+function tornaEmpori(){emporio=null;mostraEmpori();}
+function selezionaEmporio(emp){emporio=emp;mostraLista();caricaPm();}
+function buildEmpiGrid(filtro=null){
+  const g=document.getElementById('sel-grid');g.innerHTML='';
+  const lista=filtro?EMPORI.filter(e=>filtro.some(f=>f.toLowerCase()===e.nome.toLowerCase())):EMPORI;
+  lista.forEach(e=>{
+    const c=document.createElement('div');c.className='emp-btn';
+    c.innerHTML=`<img src="${e.img}" alt="${e.nome}"><span>${e.nome}</span>`;
+    c.onclick=()=>selezionaEmporio(e.nome);
+    g.appendChild(c);
+  });
+}
+
+async function init(){
+  user=JSON.parse(localStorage.getItem('m361_user')||'null');
+  if(!user)return;
+  const tutti=[...new Set([user.emporio,...(Array.isArray(user.empori_aggiuntivi)?user.empori_aggiuntivi:[])].filter(Boolean))];
+  if(user.ruolo==='admin'){
+    _selettoreEmpori=true;buildEmpiGrid(null);mostraEmpori();
+  } else if(tutti.length===1){
+    _selettoreEmpori=false;emporio=tutti[0];mostraLista();await caricaPm();
+  } else {
+    _selettoreEmpori=true;buildEmpiGrid(tutti.length?tutti:null);mostraEmpori();
+  }
+}
+
+/* ── Promemoria ── */
+async function caricaPm(){
+  document.getElementById('pm-list').innerHTML='<div class="spin"></div>';
+  let q=db.from('scadenze_promemoria').select('*').order('scadenza',{ascending:true});
+  if(emporio)q=q.eq('emporio',emporio);
+  const{data,error}=await q;
+  if(error){document.getElementById('pm-list').innerHTML=`<div class="empty"><i class="fas fa-circle-exclamation"></i><p>Errore</p><small>${esc(error.message)}</small></div>`;return;}
+  promemoria=(data||[]).map(p=>({...p,_gg:ggAlla(p.scadenza)}));
+  renderPm();
+}
+function setPmF(f){
+  pmFiltro=f;
+  document.querySelectorAll('[data-pf]').forEach(b=>b.classList.toggle('on',b.dataset.pf===f));
+  renderPm();
+}
+function renderPm(){
+  const fatti=pmFiltro==='fatti';
+  let lista=promemoria.filter(p=>!!p.fatto===fatti);
+  if(fatti)lista=lista.sort((a,b)=>(b.fatto_at||'').localeCompare(a.fatto_at||''));
+  document.getElementById('pm-lbl').textContent=fatti?`${lista.length} fatt${lista.length===1?'o':'i'}`:`${lista.length} da fare`;
+  const el=document.getElementById('pm-list');
+  if(!lista.length){
+    el.innerHTML=`<div class="empty"><i class="fas fa-bell"></i><p>${fatti?'Nessun promemoria fatto':'Nessun promemoria'}</p><small>${fatti?'':'Usa Aggiungi per inserire, per esempio, il ritiro del permesso del furgone o il gommista'}</small></div>`;
+    return;
+  }
+  el.innerHTML=lista.map(p=>{
+    const col=p.fatto?'var(--g)':colGg(p._gg);
+    const quando=p.fatto?`Fatto il ${fmtIt((p.fatto_at||'').slice(0,10))}${p.fatto_da?' da '+esc(p.fatto_da):''}`:quandoTxt(p._gg);
+    return `<div class="pm-card${p.fatto?' fatto':''}">
+      <div class="card-bar" style="background:${col}"></div>
+      <div class="pm-inner">
+        <div class="pm-main">
+          <div class="pm-tit">${esc(capFirst(p.titolo))}</div>
+          <div class="pm-meta">
+            <span><i class="fas fa-calendar-day"></i>${fmtIt(p.scadenza)}</span>
+            <span style="color:${col};font-weight:800">${quando}</span>
+            ${p.ripeti&&p.ripeti!=='no'?`<span><i class="fas fa-rotate"></i>${RIPETI_LBL[p.ripeti]||''}</span>`:''}
+            ${!emporio?`<span><i class="fas fa-store"></i>${esc(p.emporio)}</span>`:''}
+          </div>
+          ${p.note?`<div class="pm-note">${esc(p.note)}</div>`:''}
+        </div>
+        <div class="pm-acts">
+          ${p.fatto
+            ?`<button class="c-act" onclick="annullaFattoPm('${p.id}')" data-tip="Rimetti tra le cose da fare"><i class="fas fa-rotate-left"></i></button>`
+            :`<button class="pm-ok" onclick="fattoPm('${p.id}')"><i class="fas fa-check"></i> Fatto</button>
+              <button class="c-act" onclick="apriFormPm('${p.id}')" data-tip="Modifica"><i class="fas fa-pen"></i></button>`}
+          <button class="c-act del" onclick="eliminaPm('${p.id}')" data-tip="Elimina"><i class="fas fa-trash"></i></button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+function apriFormPm(id){
+  const p=id?promemoria.find(x=>x.id===id):null;
+  pmEditId=p?p.id:null;
+  document.getElementById('pm-ptitle').textContent=p?'Modifica promemoria':'Nuovo promemoria';
+  document.getElementById('pm-titolo').value=p?.titolo||'';
+  document.getElementById('pm-scad').value=p?.scadenza||'';
+  document.getElementById('pm-ripeti').value=p?.ripeti||'no';
+  document.getElementById('pm-avviso').value=String(p?.avviso_giorni||7);
+  document.getElementById('pm-note').value=p?.note||'';
+  document.getElementById('pm-panel').classList.add('open');
+  document.getElementById('overlay').classList.add('open');
+  setTimeout(()=>document.getElementById('pm-titolo').focus(),250);
+}
+function chiudiPanel(){document.getElementById('pm-panel').classList.remove('open');document.getElementById('overlay').classList.remove('open');}
+async function salvaPm(){
+  const titolo=document.getElementById('pm-titolo').value.trim();
+  const scad=document.getElementById('pm-scad').value;
+  if(!titolo){document.getElementById('pm-titolo').focus();return;}
+  if(!scad){document.getElementById('pm-scad').focus();return;}
+  const payload={
+    emporio:emporio||user.emporio,
+    titolo:capFirst(titolo),
+    scadenza:scad,
+    ripeti:document.getElementById('pm-ripeti').value,
+    avviso_giorni:parseInt(document.getElementById('pm-avviso').value)||7,
+    note:document.getElementById('pm-note').value.trim()||null,
+    updated_at:new Date().toISOString(),
+  };
+  const vecchio=pmEditId?promemoria.find(x=>x.id===pmEditId):null;
+  // se cambia la data o l'anticipo, gli avvisi ripartono da capo
+  if(vecchio&&(vecchio.scadenza!==scad||vecchio.avviso_giorni!==payload.avviso_giorni)){payload.notif_avviso_at=null;payload.notif_giorno_at=null;}
+  const{error}=pmEditId
+    ?await db.from('scadenze_promemoria').update(payload).eq('id',pmEditId)
+    :await db.from('scadenze_promemoria').insert({...payload,operatore_nome:user.nome||null});
+  if(error){toast('Errore: '+error.message,'err');return;}
+  toast(pmEditId?'Aggiornato ✓':'Aggiunto ✓','ok');
+  chiudiPanel();await caricaPm();
+}
+async function fattoPm(id){
+  const p=promemoria.find(x=>x.id===id);if(!p)return;
+  const ora=new Date().toISOString();
+  const{error}=await db.from('scadenze_promemoria').update({fatto:true,fatto_at:ora,fatto_da:user.nome||null,updated_at:ora}).eq('id',id);
+  if(error){toast('Errore: '+error.message,'err');return;}
+  // se si ripete, si crea subito la prossima scadenza
+  let msg='Fatto ✓';
+  if(RIPETI_MESI[p.ripeti]){
+    const prossima=piuMesi(p.scadenza,RIPETI_MESI[p.ripeti]);
+    const{error:e2}=await db.from('scadenze_promemoria').insert({
+      emporio:p.emporio,titolo:p.titolo,scadenza:prossima,note:p.note,ripeti:p.ripeti,
+      avviso_giorni:p.avviso_giorni,operatore_nome:user.nome||null,
+    });
+    if(e2){toast('Fatto, ma non ho creato la prossima scadenza: '+e2.message,'err');}
+    else msg=`Fatto ✓ — prossima scadenza ${fmtIt(prossima)}`;
+  }
+  toast(msg,'ok');await caricaPm();
+}
+async function annullaFattoPm(id){
+  const{error}=await db.from('scadenze_promemoria').update({fatto:false,fatto_at:null,fatto_da:null,updated_at:new Date().toISOString()}).eq('id',id);
+  if(error){toast('Errore: '+error.message,'err');return;}
+  toast('Rimesso tra le cose da fare','ok');await caricaPm();
+}
+function chiediConferma(testoHtml,testoOk){
+  return new Promise(resolve=>{
+    const ov=document.getElementById('conf-ov');
+    document.getElementById('conf-txt').innerHTML=testoHtml;
+    document.getElementById('conf-si').textContent=testoOk||'Conferma';
+    ov.style.display='flex';
+    const fine=r=>{ov.style.display='none';ov.onclick=null;resolve(r);};
+    document.getElementById('conf-si').onclick=()=>fine(true);
+    document.getElementById('conf-no').onclick=()=>fine(false);
+    ov.onclick=e=>{if(e.target===ov)fine(false);};
+  });
+}
+async function eliminaPm(id){
+  const p=promemoria.find(x=>x.id===id);if(!p)return;
+  if(!(await chiediConferma(`Eliminare il promemoria <b>${esc(p.titolo)}</b> del ${fmtIt(p.scadenza)}${p.emporio?` dell'emporio di <b>${esc(p.emporio)}</b>`:''}?`,'Elimina')))return;
+  const{error}=await db.from('scadenze_promemoria').delete().eq('id',id);
+  if(error){toast('Errore: '+error.message,'err');return;}
+  toast('Eliminato','ok');await caricaPm();
+}
+
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);
+else init();
+</script>
+</body>
+</html>

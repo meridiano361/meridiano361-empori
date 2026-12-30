@@ -175,6 +175,7 @@
       { id: 'cassetta-ps', label: 'Cassetta PS', icon: 'fa-kit-medical',    href: 'pages/cassetta-ps/index.html',                    section: null, active: false },
       { id: 'conta-persone', label: 'Conta', icon: 'fa-person-walking', href: 'pages/conta-persone/conta-persone.html', section: null, active: true },
       { id: 'azienda',     label: 'Azienda',     icon: 'fa-building',       href: 'pages/azienda/index.html',                        section: null, active: true },
+      { id: 'promemoria',  label: 'Promemoria',  icon: 'fa-bell',           href: 'pages/promemoria/promemoria.html',                section: null, active: true },
     ]},
     { group: null, items: [
       { id: 'guida', label: 'Aiuto', icon: 'fa-circle-question', href: 'pages/guida/guida.html', section: null, active: true },
