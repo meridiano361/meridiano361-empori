@@ -218,6 +218,9 @@
   <select id="f-forn" style="min-width:140px;max-width:190px">
     <option value="">Tutti i fornitori</option>
   </select>
+  <select id="f-sett" style="min-width:130px;max-width:170px">
+    <option value="">Tutti i settori</option>
+  </select>
   <select id="f-cat" style="min-width:140px;max-width:200px">
     <option value="">Tutte le categorie</option>
   </select>
@@ -476,14 +479,37 @@ function populateFilters() {
     o.value = f; o.textContent = f;
     selForn.appendChild(o);
   });
+  refreshSettSelect();
   refreshCatSelect();
+}
+
+// settori presenti per il fornitore scelto
+function refreshSettSelect() {
+  const fornSel = document.getElementById('f-forn').value;
+  const setts = [...new Set(
+    catalogo
+      .filter(p => !fornSel || p.fornitore === fornSel)
+      .map(p => (p.settore || '').trim())
+      .filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b, 'it'));
+  const sel = document.getElementById('f-sett');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">Tutti i settori</option>';
+  setts.forEach(s => {
+    const o = document.createElement('option');
+    o.value = s; o.textContent = s;
+    sel.appendChild(o);
+  });
+  if (setts.includes(prev)) sel.value = prev;
 }
 
 function refreshCatSelect() {
   const fornSel = document.getElementById('f-forn').value;
+  const settSel = document.getElementById('f-sett').value;
   const cats = [...new Set(
     catalogo
       .filter(p => !fornSel || p.fornitore === fornSel)
+      .filter(p => !settSel || (p.settore || '').trim() === settSel)
       .map(p => p.category)
       .filter(Boolean)
   )].sort();
@@ -553,9 +579,11 @@ function getFilteredProducts() {
   const cat     = document.getElementById('f-cat').value;
   const soloAss = document.getElementById('f-solo-ass').checked;
   const soloQty = document.getElementById('f-solo-qty').checked;
+  const sett    = document.getElementById('f-sett').value;
 
   return catalogo.filter(p => {
     if (forn && p.fornitore !== forn) return false;
+    if (sett && (p.settore || '').trim() !== sett) return false;
     if (cat && p.category !== cat) return false;
     if (soloAss && getAss(p) === false) return false;
     if (soloQty && !righe[p.codice]?.qty) return false;
@@ -1120,16 +1148,18 @@ function stampaFoglioVuoto() {
   const cat     = document.getElementById('f-cat').value;
   const cerca   = document.getElementById('f-cerca').value.toLowerCase().trim();
   const soloAss = document.getElementById('f-solo-ass').checked;
+  const sett    = document.getElementById('f-sett').value;
   let prods = catalogo.filter(p => {
     if (forn && p.fornitore !== forn) return false;
+    if (sett && (p.settore || '').trim() !== sett) return false;
     if (cat && p.category !== cat) return false;
     if (soloAss && getAss(p) === false) return false;
     if (cerca && !((p.codice + ' ' + p.descrizione + ' ' + p.category).toLowerCase().includes(cerca))) return false;
     return true;
   });
   if (!prods.length) { alert('Nessun prodotto con questi filtri.'); return; }
-  if (!forn && !cat && prods.length > 150 &&
-      !confirm(`Non hai scelto fornitore né categoria: il foglio avrà ${prods.length} prodotti. Stampare comunque?`)) return;
+  if (!forn && !sett && !cat && prods.length > 150 &&
+      !confirm(`Non hai scelto fornitore, settore né categoria: il foglio avrà ${prods.length} prodotti. Stampare comunque?`)) return;
   prods = sortProds(prods);
 
   // raggruppa per fornitore → categoria, mantenendo l'ordine
@@ -1161,7 +1191,7 @@ function stampaFoglioVuoto() {
       });
     });
   });
-  const filtri = [forn ? 'Fornitore: ' + forn : 'Tutti i fornitori', cat ? 'Categoria: ' + cat : 'Tutte le categorie',
+  const filtri = [forn ? 'Fornitore: ' + forn : 'Tutti i fornitori', sett ? 'Settore: ' + sett : '', cat ?'Categoria: ' + cat : 'Tutte le categorie',
                   soloAss ? 'solo prodotti in assortimento' : '', cerca ? 'ricerca: "' + cerca + '"' : ''].filter(Boolean).join(' · ');
   const oggi = new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
@@ -1310,7 +1340,8 @@ function showBadge(cls, msg) {
 
 // ── FILTRI eventi ─────────────────────────────────────────────────
 document.getElementById('f-cerca').addEventListener('input', renderTable);
-document.getElementById('f-forn').addEventListener('change', () => { refreshCatSelect(); renderTable(); });
+document.getElementById('f-forn').addEventListener('change', () => { refreshSettSelect(); refreshCatSelect(); renderTable(); });
+document.getElementById('f-sett').addEventListener('change', () => { refreshCatSelect(); renderTable(); });
 document.getElementById('f-cat').addEventListener('change', renderTable);
 document.getElementById('f-solo-ass').addEventListener('change', renderTable);
 document.getElementById('f-solo-qty').addEventListener('change', renderTable);
