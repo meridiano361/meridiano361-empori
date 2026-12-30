@@ -112,7 +112,10 @@ Deno.serve(async (req) => {
       const subs = await getPushSubs(db, ids);
       const r = await sendPushBatch(db, subs, payload, vapid, log);
       res.push_inviate += r.sent; res.failed += r.failed;
-      await db.from("scadenze_promemoria").update({ [inv.campo]: new Date().toISOString() }).eq("id", p.id);
+      // avviso anticipato mandato il giorno stesso della scadenza: vale anche come avviso del giorno (niente doppione)
+      const upd: Record<string, string> = { [inv.campo]: new Date().toISOString() };
+      if (inv.campo === "notif_avviso_at" && p.scadenza === now.data) upd.notif_giorno_at = upd[inv.campo];
+      await db.from("scadenze_promemoria").update(upd).eq("id", p.id);
     }
   }
 
