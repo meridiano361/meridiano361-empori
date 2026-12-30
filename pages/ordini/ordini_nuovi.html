@@ -537,16 +537,6 @@
                     </div>
                 </div>
 
-                <!-- ORDINE INTERNO: al posto del cliente -->
-                <div class="lg:col-span-3 section-card solo-interno">
-                    <h2 class="section-title">Ordine interno</h2>
-                    <p class="text-sm text-slate-500" style="line-height:1.6">
-                        Ordine per l'emporio stesso: non serve indicare un cliente.<br>
-                        Esempi: campioncini delle creme viso, la tovaglia per la prossima vetrina, materiale di consumo.
-                    </p>
-                    <p class="text-sm text-slate-500 mt-2">Scrivi nel <strong>titolo</strong> a cosa serve l'ordine.</p>
-                </div>
-
                 <!-- CLIENTE SECTION -->
                 <div class="lg:col-span-3 section-card solo-cliente">
                     <div class="flex items-center justify-between mb-5">
@@ -880,6 +870,7 @@ document.getElementById('numero-ordine-preview').value = '';
                     document.body.classList.remove('ordine-interno');
                     ['cust-nome', 'cust-cognome', 'cust-cel'].forEach(id => { const el = document.getElementById(id); if (el) el.required = true; });
                     document.getElementById('titolo-ordine').placeholder = 'Proposta automatica — clicca Genera dopo aver inserito il cliente e i prodotti';
+                    impostaCanaliInterno(false);
                 };
                 if (modificheNonSalvate) {
                     apriModalUscita(doReset);
@@ -904,10 +895,12 @@ document.getElementById('numero-ordine-preview').value = '';
             document.getElementById('header-title').innerText = type === 'bomboniere' ? 'Ordine Bomboniere' : type === 'interno' ? 'Ordine Interno' : 'Ordine Standard';
             document.body.classList.toggle('ordine-interno', type === 'interno');
             if (type === 'interno') {
-                document.getElementById('titolo-ordine').placeholder = "A cosa serve? Es. campioncini creme viso, tovaglia per la vetrina";
+                document.getElementById('titolo-ordine').placeholder = 'Proposta automatica dai prodotti inseriti';
+                _titoloManuale = false;
                 // nessun cliente: i campi cliente non sono obbligatori
                 ['cust-nome', 'cust-cognome', 'cust-cel'].forEach(id => { const el = document.getElementById(id); if (el) el.required = false; });
             }
+            impostaCanaliInterno(type === 'interno');
             document.getElementById('back-btn').classList.remove('hidden');
             
             if (type === 'bomboniere') {
@@ -1324,6 +1317,30 @@ function calcSubtotal(groupId) {
                 bloccoTarget.forEach(el => contenitore.insertBefore(el, bloccoCorrente[0]));
             }
         }
+
+        // Ordine interno: come canale solo "emporio" (niente siti e-shop)
+        function impostaCanaliInterno(interno) {
+            const sel = document.getElementById('select-canale');
+            if (!sel) return;
+            [...sel.options].forEach(o => { if (o.value && o.value !== 'emporio') { o.hidden = interno; o.disabled = interno; } });
+            if (interno) { sel.value = 'emporio'; sel.dispatchEvent(new Event('change')); }
+        }
+
+        // Ordine interno: titolo proposto in automatico dai prodotti, finché non lo si scrive a mano
+        let _titoloManuale = false;
+        function aggiornaTitoloInterno() {
+            if (currentType !== 'interno' || _titoloManuale) return;
+            autoGenerateTitolo();
+        }
+        document.addEventListener('input', e => {
+            if (e.target.id === 'titolo-ordine') { _titoloManuale = e.target.value.trim() !== ''; return; }
+            if (e.target.classList && e.target.classList.contains('desc-input')) aggiornaTitoloInterno();
+        });
+        document.addEventListener('change', e => {
+            if (e.target.classList && e.target.classList.contains('desc-input')) aggiornaTitoloInterno();
+        });
+        // la descrizione scelta dai suggerimenti non sempre genera un evento: si ricontrolla al click
+        document.addEventListener('click', () => setTimeout(aggiornaTitoloInterno, 50));
 
         function autoGenerateTitolo() {
             const descs = [...document.querySelectorAll('.desc-input')]
@@ -1784,6 +1801,7 @@ function calcSubtotal(groupId) {
         async function validaFormOrdine() {
             const isAz = _custTipo === 'azienda';
             const interno = currentType === 'interno';
+            if (interno && !getValueSafe('titolo-ordine').trim()) autoGenerateTitolo();
             const campiObbligatori = interno ? [
                 { id: 'select-emporio', label: 'Emporio' },
                 { id: 'titolo-ordine',  label: "Titolo (a cosa serve l'ordine)" },
