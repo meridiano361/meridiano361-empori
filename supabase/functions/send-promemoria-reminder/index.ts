@@ -15,6 +15,7 @@ type Promemoria = {
   id: string; emporio: string; titolo: string; scadenza: string; ora: string | null;
   avviso_giorni: number | null; avviso_minuti: number | null;
   notif_avviso_at: string | null; notif_giorno_at: string | null;
+  condiviso_con: string[] | null; creato_da_id: string | null;
 };
 
 const MATTINA = "08:00";
@@ -57,7 +58,7 @@ Deno.serve(async (req) => {
 
   const fino = new Date(now.data + "T00:00:00Z"); fino.setUTCDate(fino.getUTCDate() + 400);
   const { data, error } = await db.from("scadenze_promemoria")
-    .select("id, emporio, titolo, scadenza, ora, avviso_giorni, avviso_minuti, notif_avviso_at, notif_giorno_at")
+    .select("id, emporio, titolo, scadenza, ora, avviso_giorni, avviso_minuti, notif_avviso_at, notif_giorno_at, condiviso_con, creato_da_id")
     .eq("fatto", false).gte("scadenza", now.data).lte("scadenza", fino.toISOString().slice(0, 10));
   if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: { "Content-Type": "application/json", ...CORS } });
 
@@ -101,7 +102,8 @@ Deno.serve(async (req) => {
     }
     if (!invii.length) continue;
 
-    const ids = await destinatari(p.emporio);
+    // responsabili dell'emporio e acquisti + chi l'ha creato + chi è coinvolto (condiviso)
+    const ids = [...new Set([...(await destinatari(p.emporio)), ...(p.condiviso_con ?? []), ...(p.creato_da_id ? [p.creato_da_id] : [])])];
     for (const inv of invii) {
       const payload = { title: `Promemoria — ${p.emporio}`, body: inv.body, url: "/pages/promemoria/promemoria.html", tag: `pm-${p.id}-${inv.campo}` };
       res.avvisi++;

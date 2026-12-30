@@ -656,9 +656,89 @@ async function loadSediPartenza(){
 
 async function loadFattorini(){
   try{
-    const {data} = await _sb.from('operatori').select('nome').or('attivo.eq.true,attivo.is.null').order('nome');
+    const {data} = await _sb.from('operatori').select('id,nome,ruolo').or('attivo.eq.true,attivo.is.null').order('nome');
     _fattorini = (data||[]).map(o=>o.nome);
+    _fattIds = {};
+    (data||[]).filter(o=>o.ruolo==='fattorino').forEach(o=>{ _fattIds[o.id]=o.nome; });
   }catch{}
+}
+
+/* ── Promemoria condivisi con il fattorino (es. appuntamento gommista) ── */
+let _fattIds = {};      // id operatore → nome, solo fattorini
+let _pmFatt  = [];      // promemoria del periodo mostrato
+async function loadPromemoriaFatt(from,to){
+  _pmFatt=[];
+  const ids=Object.keys(_fattIds);
+  if(!ids.length) return;
+  const {data,error}=await _sb.from('scadenze_promemoria')
+    .select('id,emporio,titolo,scadenza,ora,note,fatto,fatto_da,condiviso_con,ripeti_ogni,ripeti_unita,avviso_minuti,avviso_giorni,creato_da_id')
+    .gte('scadenza',from).lte('scadenza',to)
+    .overlaps('condiviso_con',ids)
+    .order('scadenza').order('ora',{nullsFirst:true});
+  if(error) return;
+  _pmFatt=(data||[]).map(p=>({...p,_fattNomi:(p.condiviso_con||[]).filter(id=>_fattIds[id]).map(id=>_fattIds[id])}));
+}
+// promemoria visibili con i filtri attuali (con filtri su stato/tipo/sede non si mostrano)
+function pmFiltrati(){
+  if(_filtri.tipo||_filtri.stato||_filtri.emporio) return [];
+  return _pmFatt.filter(p=>{
+    if(_filtri.q){const q=_filtri.q.toLowerCase();if(![p.titolo,p.note,..._fattNomiArr(p)].join(' ').toLowerCase().includes(q))return false;}
+    if(_filtri.fattorino&&!_fattNomiArr(p).some(n=>n.toLowerCase().includes(_filtri.fattorino.toLowerCase())))return false;
+    return true;
+  });
+}
+function _fattNomiArr(p){return p._fattNomi||[];}
+function _pmOraKey(p){return p.ora?fmtOra(p.ora):'99:99';}
+function _pmMese(s,n){
+  const[y,m,d]=s.split('-').map(Number);
+  const t=new Date(y,m-1+n,1);
+  t.setDate(Math.min(d,new Date(t.getFullYear(),t.getMonth()+1,0).getDate()));
+  return dateKey(t);
+}
+function _pmProssima(s,n,u){
+  if(u==='giorni'||u==='settimane'){const[y,m,d]=s.split('-').map(Number);return dateKey(new Date(y,m-1,d+n*(u==='settimane'?7:1)));}
+  return _pmMese(s,u==='anni'?n*12:n);
+}
+// card del promemoria nella vista giorno
+function _pmCardGiorno(p){
+  const col=p.fatto?'#059669':'#7c3aed', bg=p.fatto?'#f0fdf4':'#f5f3ff';
+  return `<div class="day-item" style="border-left:4px solid ${col}${p.fatto?';opacity:.7':''}">
+    <div class="di-hdr">
+      <span class="di-tipo" style="background:${bg};color:${col}"><i class="fas fa-bell"></i> Promemoria</span>
+      <span class="di-stato" style="background:${bg};color:${col}">${p.fatto?'Fatto':'Da fare'}</span>
+    </div>
+    <div class="di-dest"${p.fatto?' style="text-decoration:line-through"':''}>${esc(p.titolo)}</div>
+    <div class="di-meta">
+      ${p.ora?`<span><i class="fas fa-clock"></i> ${fmtOra(p.ora)}</span>`:'<span><i class="fas fa-clock"></i> In giornata</span>'}
+      ${_fattNomiArr(p).length?`<span><i class="fas fa-person-biking"></i> ${_fattNomiArr(p).map(esc).join(', ')}</span>`:''}
+      ${p.emporio?`<span><i class="fas fa-store"></i> ${esc(p.emporio)}</span>`:''}
+    </div>
+    ${p.note?`<div class="di-nota"><i class="fas fa-note-sticky" style="margin-top:1px"></i> ${esc(p.note)}</div>`:''}
+    ${p.fatto&&p.fatto_da?`<div class="di-nota" style="color:#059669"><i class="fas fa-check" style="margin-top:1px"></i> Fatto da ${esc(p.fatto_da)}</div>`:''}
+    <div class="di-actions"><div class="di-actions-top">
+      ${p.fatto
+        ?`<button class="btn btn-outline btn-sm" onclick="pmFattoFatt('${p.id}',false)"><i class="fas fa-rotate-left"></i> Rimetti da fare</button>`
+        :`<button class="btn btn-sm" style="background:#f0fdf4;color:#059669;border:1px solid #86efac;font-weight:700" onclick="pmFattoFatt('${p.id}',true)"><i class="fas fa-check"></i> Fatto</button>`}
+    </div></div>
+  </div>`;
+}
+async function pmFattoFatt(id,fatto){
+  const p=_pmFatt.find(x=>x.id===id); if(!p) return;
+  const u=JSON.parse(localStorage.getItem('m361_user')||'null')||{};
+  const ora=new Date().toISOString();
+  const {error}=await _sb.from('scadenze_promemoria').update(fatto?{fatto:true,fatto_at:ora,fatto_da:u.nome||null,updated_at:ora}:{fatto:false,fatto_at:null,fatto_da:null,updated_at:ora}).eq('id',id);
+  if(error){M361.toast('Errore: '+error.message,'err');return;}
+  // se si ripete, si crea la prossima scadenza (come nella pagina Promemoria)
+  if(fatto&&p.ripeti_ogni&&p.ripeti_unita){
+    let prossima=_pmProssima(p.scadenza,p.ripeti_ogni,p.ripeti_unita);
+    const oggi=dateKey(new Date());
+    for(let i=0;i<500&&prossima<oggi;i++)prossima=_pmProssima(prossima,p.ripeti_ogni,p.ripeti_unita);
+    await _sb.from('scadenze_promemoria').insert({emporio:p.emporio,titolo:p.titolo,scadenza:prossima,ora:p.ora||null,note:p.note,ripeti:'si',
+      ripeti_ogni:p.ripeti_ogni,ripeti_unita:p.ripeti_unita,avviso_minuti:p.avviso_minuti,avviso_giorni:p.avviso_giorni,
+      condiviso_con:p.condiviso_con||[],creato_da_id:p.creato_da_id||null,operatore_nome:u.nome||null});
+  }
+  M361.toast(fatto?'Fatto ✓':'Rimesso da fare','ok');
+  await loadAndRender();
 }
 
 /* ── Data ───────────────────────────────────────────────── */
@@ -697,6 +777,7 @@ async function loadAndRender(){
       .eq('da_concordare',true)
       .not('data_consegna_fine','is',null)
       .order('data_consegna'),
+    loadPromemoriaFatt(from,to),
   ]);
 
   if(rangeRes.error) M361.toast('Errore caricamento: '+rangeRes.error.message,'err');
@@ -881,6 +962,11 @@ function renderMese(){
     cm[c.data_consegna].tot++;
     if(c.tipo_destinazione==='emporio') cm[c.data_consegna].trasf++;
   });
+  // i promemoria del fattorino contano come impegni della giornata
+  pmFiltrati().filter(p=>!p.fatto).forEach(p=>{
+    if(!cm[p.scadenza]) cm[p.scadenza]={tot:0,trasf:0};
+    cm[p.scadenza].tot++;
+  });
 
   const startOffset=(firstDay.getDay()+6)%7; // 0=lun
   let html='<div class="mese-grid">';
@@ -961,7 +1047,17 @@ function renderSettimana(){
     html+=`<span class="day-num">${day.getDate()}</span>`;
     html+=`</div><div class="day-col-list">`;
 
+    // promemoria del fattorino intercalati per orario
+    const _pmW=pmFiltrati().filter(p=>p.scadenza===dk).sort((a,b)=>_pmOraKey(a)>_pmOraKey(b)?1:-1);
+    let _pmJ=0;
+    const _pmCardW=p=>`<div class="cns-card" style="border-left-color:${p.fatto?'#059669':'#7c3aed'}${p.fatto?';opacity:.65':''}" onclick="goToDay('${dk}')">
+        <div class="cc-r1">${p.ora?`<span class="cc-ora">${fmtOra(p.ora)}</span>`:''}<span class="cc-stato" style="color:${p.fatto?'#059669':'#7c3aed'}">${p.fatto?'Fatto':'Promemoria'}</span></div>
+        <div class="cc-dest"><i class="fas fa-bell" style="color:#7c3aed;font-size:9px;margin-right:3px"></i>${esc(p.titolo)}</div>
+        ${_fattNomiArr(p).length?`<div class="cc-fatt"><i class="fas fa-person-biking" style="font-size:8px"></i> ${_fattNomiArr(p).map(esc).join(', ')}</div>`:''}
+      </div>`;
     dayCns.forEach(c=>{
+      const _kC=c.ora_prevista?fmtOra(c.ora_prevista):'99:99';
+      while(_pmJ<_pmW.length&&_pmOraKey(_pmW[_pmJ])<=_kC) html+=_pmCardW(_pmW[_pmJ++]);
       const st=STATI[c.stato]||STATI.da_programmare;
       const _tappeStr = Array.isArray(c.tappe)&&c.tappe.length ? c.tappe.join(' → ') : (c.emporio_destinazione||'');
       const dest=c.tipo_destinazione==='emporio'?((c.emporio_partenza||'?')+(_tappeStr?' → '+_tappeStr:'')):(c.tipo_destinazione==='azienda'&&c.destinatario_azienda?(c.destinatario_azienda+(c.destinatario_nome?' · '+c.destinatario_nome:'')):(c.destinatario_nome||'—'));
@@ -978,6 +1074,7 @@ function renderSettimana(){
       if(c.tipo_pagamento==='da_pagare') html+=`<div style="font-size:9px;color:#dc2626;margin-top:1px"><i class="fas fa-coins"></i> Da pagare${c.tempo_pagamento==='dopo'?' dopo':''}${c.importo?' — €'+c.importo:''}</div>`;
       html+=`</div>`;
     });
+    while(_pmJ<_pmW.length) html+=_pmCardW(_pmW[_pmJ++]);
 
     html+=`</div>`;
     html+=`<button class="day-add-btn" onclick="apriNuova('${dk}')" title="Nuova consegna per questo giorno">+</button>`;
@@ -1000,8 +1097,10 @@ function renderGiorno(){
   }).sort((a,b)=>(a.ora_prevista||'99:99')>(b.ora_prevista||'99:99')?1:-1);
 
   const container=document.getElementById('view-container');
+  // promemoria del fattorino di questo giorno, da intercalare per orario con le consegne
+  const pmDay=pmFiltrati().filter(p=>p.scadenza===dk).sort((a,b)=>_pmOraKey(a)>_pmOraKey(b)?1:-1);
 
-  if(!filt.length){
+  if(!filt.length&&!pmDay.length){
     container.innerHTML=`
       <div class="empty-state">
         <i class="fas fa-truck-fast" style="font-size:38px;color:#cbd5e1;margin-bottom:14px"></i>
@@ -1013,7 +1112,11 @@ function renderGiorno(){
   }
 
   let html='<div class="day-list">';
+  let _pmI=0;
   filt.forEach(c=>{
+    // prima i promemoria che vengono prima (o alla stessa ora) di questa consegna
+    const _kC=c.ora_prevista?fmtOra(c.ora_prevista):'99:99';
+    while(_pmI<pmDay.length&&_pmOraKey(pmDay[_pmI])<=_kC) html+=_pmCardGiorno(pmDay[_pmI++]);
     const st=STATI[c.stato]||STATI.da_programmare;
     const icon=c.tipo_destinazione==='emporio'?'fa-right-left':(c.tipo_destinazione==='azienda'?'fa-building':'fa-user');
     const tipoLabel=c.tipo_destinazione==='emporio'?'Trasferimento':(c.tipo_destinazione==='azienda'?'Azienda':'Cliente');
@@ -1114,6 +1217,7 @@ function renderGiorno(){
     if(c.tipo_destinazione==='emporio') html+=`<button class="btn btn-outline btn-sm" onclick="apriPeriodico('${c.id}')"><i class="fas fa-rotate"></i> Periodico</button>`;
     html+=`</div></div></div>`;
   });
+  while(_pmI<pmDay.length) html+=_pmCardGiorno(pmDay[_pmI++]);
   html+='</div>';
   container.innerHTML=html;
 }

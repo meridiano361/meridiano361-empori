@@ -89,6 +89,14 @@
     .pers input{width:80px;text-align:center}
     .pers select{flex:1}
     .pers-hint{font-size:12px;color:var(--G);margin-top:6px}
+    .sh-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+    .sh-chip{display:inline-flex;align-items:center;gap:6px;background:var(--R-l);color:var(--R);border-radius:20px;padding:5px 6px 5px 11px;font-size:12.5px;font-weight:700}
+    .sh-chip button{border:none;background:none;color:var(--R);cursor:pointer;font-size:12px;padding:0 4px}
+    .sh-drop{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:#fff;border:1.5px solid var(--Gl);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);max-height:220px;overflow-y:auto;z-index:20;display:none}
+    .sh-drop.open{display:block}
+    .sh-it{padding:9px 12px;cursor:pointer;font-size:13.5px;display:flex;justify-content:space-between;gap:8px}
+    .sh-it:hover{background:var(--bg)}
+    .sh-it small{color:var(--G);font-size:11.5px}
     .btn-row{display:flex;gap:8px;margin-top:4px}
     .btn-p{background:var(--R);color:#fff;border:none;border-radius:9px;padding:12px;font-weight:800;cursor:pointer;font-family:inherit;font-size:14px;flex:1;transition:background .15s}
     .btn-p:hover{background:#8c362d}
@@ -190,6 +198,14 @@
       </div>
       <div class="pers-hint" id="pm-avviso-hint"></div>
     </div>
+    <div class="fr"><label class="fl">Condividi con</label>
+      <div class="sh-chips" id="pm-sh-chips"></div>
+      <div style="position:relative">
+        <input type="text" class="fi" id="pm-sh-q" placeholder="Cerca un operatore…" autocomplete="off" oninput="cercaOperatori(this.value)" onfocus="cercaOperatori(this.value)">
+        <div class="sh-drop" id="pm-sh-drop"></div>
+      </div>
+      <div class="pers-hint">Riceve anche lui gli avvisi. Se è il fattorino, l'impegno compare nella sua giornata in Consegne.</div>
+    </div>
     <div class="fr"><label class="fl">Note</label>
       <textarea class="fi" id="pm-note" rows="3" placeholder="es. numero da chiamare, documenti da portare"></textarea>
     </div>
@@ -268,6 +284,40 @@ function leggiAvviso(){
   if(v==='custom')return Math.max(1,parseInt(document.getElementById('pm-avviso-n').value)||1)*parseInt(document.getElementById('pm-avviso-u').value);
   return parseInt(v)||0;
 }
+/* ── Condivisione con altri operatori ── */
+let operatori=[],pmCondivisi=[];
+async function caricaOperatori(){
+  if(operatori.length)return;
+  const{data}=await db.from('operatori').select('id,nome,emporio,ruolo,attivo').or('attivo.eq.true,attivo.is.null').order('nome');
+  operatori=data||[];
+}
+function opNome(id){const o=operatori.find(x=>x.id===id);return o?o.nome:'';}
+function ruoloTxt(o){return o.ruolo==='fattorino'?'Fattorino':(o.emporio||'');}
+function renderChips(){
+  document.getElementById('pm-sh-chips').innerHTML=pmCondivisi.map(id=>{
+    const o=operatori.find(x=>x.id===id);
+    return `<span class="sh-chip">${o&&o.ruolo==='fattorino'?'<i class="fas fa-truck"></i>':'<i class="fas fa-user"></i>'} ${esc(o?o.nome:'Operatore')}<button onclick="togliCondiviso('${id}')" aria-label="Togli"><i class="fas fa-xmark"></i></button></span>`;
+  }).join('');
+}
+function cercaOperatori(q){
+  const drop=document.getElementById('pm-sh-drop');
+  const ql=(q||'').trim().toLowerCase();
+  const io=user&&user.id;
+  const lista=operatori.filter(o=>o.id!==io&&!pmCondivisi.includes(o.id)&&(!ql||(o.nome||'').toLowerCase().includes(ql)||(o.emporio||'').toLowerCase().includes(ql)))
+    // il fattorino in cima
+    .sort((a,b)=>(a.ruolo==='fattorino'?0:1)-(b.ruolo==='fattorino'?0:1)).slice(0,12);
+  drop.innerHTML=lista.length?lista.map(o=>`<div class="sh-it" onmousedown="event.preventDefault();aggiungiCondiviso('${o.id}')"><span>${esc(o.nome)}</span><small>${esc(ruoloTxt(o))}</small></div>`).join(''):'<div class="sh-it"><small>Nessun operatore</small></div>';
+  drop.classList.add('open');
+}
+function aggiungiCondiviso(id){
+  if(!pmCondivisi.includes(id))pmCondivisi.push(id);
+  const q=document.getElementById('pm-sh-q');q.value='';
+  document.getElementById('pm-sh-drop').classList.remove('open');
+  renderChips();
+}
+function togliCondiviso(id){pmCondivisi=pmCondivisi.filter(x=>x!==id);renderChips();}
+document.addEventListener('click',e=>{if(!e.target.closest('#pm-sh-q')&&!e.target.closest('#pm-sh-drop'))document.getElementById('pm-sh-drop')?.classList.remove('open');});
+
 function minutiPromemoria(p){return p.avviso_minuti!=null?p.avviso_minuti:(p.avviso_giorni||7)*1440;}
 
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
@@ -334,8 +384,10 @@ async function init(){
 async function caricaPm(){
   document.getElementById('pm-list').innerHTML='<div class="spin"></div>';
   let q=db.from('scadenze_promemoria').select('*').order('scadenza',{ascending:true}).order('ora',{ascending:true,nullsFirst:true});
-  if(emporio)q=q.eq('emporio',emporio);
-  const{data,error}=await q;
+  // quelli dell'emporio + quelli condivisi con me (anche di altri empori)
+  if(emporio&&user&&user.id)q=q.or(`emporio.eq."${emporio}",condiviso_con.cs.{${user.id}}`);
+  else if(emporio)q=q.eq('emporio',emporio);
+  const[{data,error}]=await Promise.all([q,caricaOperatori()]);
   if(error){document.getElementById('pm-list').innerHTML=`<div class="empty"><i class="fas fa-circle-exclamation"></i><p>Errore</p><small>${esc(error.message)}</small></div>`;return;}
   promemoria=(data||[]).map(p=>({...p,_gg:ggAlla(p.scadenza)}));
   renderPm();
@@ -368,7 +420,8 @@ function renderPm(){
             <span style="color:${col};font-weight:800">${quando}</span>
             ${p.ripeti_ogni?`<span><i class="fas fa-rotate"></i>${ripetiTxt(p.ripeti_ogni,p.ripeti_unita)}</span>`:''}
             ${!p.fatto?`<span><i class="fas fa-bell"></i>${avvisoTxt(minutiPromemoria(p))}</span>`:''}
-            ${!emporio?`<span><i class="fas fa-store"></i>${esc(p.emporio)}</span>`:''}
+            ${!emporio||p.emporio!==emporio?`<span><i class="fas fa-store"></i>${esc(p.emporio)}</span>`:''}
+            ${(p.condiviso_con||[]).length?`<span><i class="fas fa-user-group"></i>${(p.condiviso_con||[]).map(id=>esc(opNome(id)||'operatore')).join(', ')}</span>`:''}
           </div>
           ${p.note?`<div class="pm-note">${esc(p.note)}</div>`:''}
         </div>
@@ -406,6 +459,10 @@ function apriFormPm(id){
     document.getElementById('pm-avviso-n').value=min/u;
   }
   aggiornaPersonalizza();
+  pmCondivisi=[...(p?.condiviso_con||[])];
+  document.getElementById('pm-sh-q').value='';
+  renderChips();
+  caricaOperatori().then(renderChips);
   document.getElementById('pm-note').value=p?.note||'';
   document.getElementById('pm-panel').classList.add('open');
   document.getElementById('overlay').classList.add('open');
@@ -430,6 +487,7 @@ async function salvaPm(){
     avviso_minuti:avvMin,
     avviso_giorni:Math.round(avvMin/1440),
     note:document.getElementById('pm-note').value.trim()||null,
+    condiviso_con:pmCondivisi,
     updated_at:new Date().toISOString(),
   };
   const vecchio=pmEditId?promemoria.find(x=>x.id===pmEditId):null;
@@ -437,7 +495,7 @@ async function salvaPm(){
   if(vecchio&&(vecchio.scadenza!==scad||oraTxt(vecchio.ora)!==(ora||'')||minutiPromemoria(vecchio)!==avvMin)){payload.notif_avviso_at=null;payload.notif_giorno_at=null;}
   const{error}=pmEditId
     ?await db.from('scadenze_promemoria').update(payload).eq('id',pmEditId)
-    :await db.from('scadenze_promemoria').insert({...payload,operatore_nome:user.nome||null});
+    :await db.from('scadenze_promemoria').insert({...payload,operatore_nome:user.nome||null,creato_da_id:user.id||null});
   if(error){toast('Errore: '+error.message,'err');return;}
   toast(pmEditId?'Aggiornato ✓':'Aggiunto ✓','ok');
   chiudiPanel();await caricaPm();
@@ -457,6 +515,7 @@ async function fattoPm(id){
       emporio:p.emporio,titolo:p.titolo,scadenza:prossima,ora:p.ora||null,note:p.note,ripeti:'si',
       ripeti_ogni:p.ripeti_ogni,ripeti_unita:p.ripeti_unita,
       avviso_minuti:minutiPromemoria(p),avviso_giorni:p.avviso_giorni,operatore_nome:user.nome||null,
+      condiviso_con:p.condiviso_con||[],creato_da_id:p.creato_da_id||null,
     });
     if(e2){toast('Fatto, ma non ho creato la prossima scadenza: '+e2.message,'err');}
     else msg=`Fatto ✓ — prossima scadenza ${fmtIt(prossima)}`;
