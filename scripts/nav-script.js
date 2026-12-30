@@ -115,7 +115,9 @@
   /* Logout */
   async function doLogout() {
     const db = getSupabase();
-    if (db) { try { await db.auth.signOut(); } catch {} }
+    // scope 'local': esce solo da questo dispositivo (con 'global', il default, l'uscita dal telefono
+    // invalidava anche il PC, che restava "collegato" nell'app ma veniva rifiutato dal server)
+    if (db) { try { await db.auth.signOut({ scope: 'local' }); } catch {} }
     localStorage.removeItem('m361_user');
     sessionStorage.removeItem('m361_impersonate');
     sessionStorage.removeItem('ruolo');

@@ -3077,7 +3077,7 @@
             });
             const json = await res.json();
             if (!res.ok || json.error) {
-                showToast('Operatore salvato, ma account Auth non creato: ' + (json.error || res.statusText), 'err');
+                showToast('Operatore salvato, ma accesso app non creato. ' + _msgErrInvito(json.error || res.statusText), 'err');
             } else {
                 // Collega auth_id all'operatore così il login funziona subito
                 if (json.user_id) {
@@ -3097,6 +3097,15 @@
     }
 
     // token della sessione dell'admin collegato (la funzione invite-user accetta solo admin)
+    // Messaggio chiaro quando l'accesso al server è scaduto (es. uscita dall'app su un altro dispositivo)
+    function _msgErrInvito(err) {
+        const m = String(err || '');
+        if (/sessione non valida|non autorizzato|unauthorized|jwt/i.test(m)) {
+            return 'Il tuo accesso è scaduto: esci dall\'app (icona in alto a destra), rientra e riprova.';
+        }
+        return 'Errore: ' + m;
+    }
+
     async function _tokenSessione() {
         const { data } = await db.auth.getSession();
         return data?.session?.access_token || '';
@@ -3123,7 +3132,7 @@
             });
             const json = await res.json();
             if (!res.ok || json.error) {
-                showToast('Errore: ' + (json.error || res.statusText), 'err');
+                showToast(_msgErrInvito(json.error || res.statusText), 'err');
                 return false;
             }
             // Collega l'account all'operatore (serve per i permessi delle sezioni)
@@ -3161,7 +3170,7 @@
             });
             const json = await res.json();
             if (!res.ok || json.error) {
-                showToast('Errore: ' + (json.error || res.statusText), 'err');
+                showToast(_msgErrInvito(json.error || res.statusText), 'err');
             } else {
                 showToast(`Password di ${email} reimpostata a "${pw}"`, 'ok');
                 await _salvaPwTemp(email, pw);
