@@ -85,6 +85,10 @@
     .fi:focus{border-color:var(--R)}
     .fr{margin-bottom:12px}
     .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .pers{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;font-weight:700;color:var(--S3)}
+    .pers input{width:80px;text-align:center}
+    .pers select{flex:1}
+    .pers-hint{font-size:12px;color:var(--G);margin-top:6px}
     .btn-row{display:flex;gap:8px;margin-top:4px}
     .btn-p{background:var(--R);color:#fff;border:none;border-radius:9px;padding:12px;font-weight:800;cursor:pointer;font-family:inherit;font-size:14px;flex:1;transition:background .15s}
     .btn-p:hover{background:#8c362d}
@@ -139,24 +143,52 @@
     </div>
     <div class="g2">
       <div class="fr"><label class="fl">Scadenza *</label><input type="date" class="fi" id="pm-scad"></div>
-      <div class="fr"><label class="fl">Si ripete</label>
-        <select class="fi" id="pm-ripeti">
-          <option value="no">No, una volta sola</option>
-          <option value="mese">Ogni mese</option>
-          <option value="3mesi">Ogni 3 mesi</option>
-          <option value="6mesi">Ogni 6 mesi</option>
-          <option value="anno">Ogni anno</option>
+      <div class="fr"><label class="fl">Orario (facoltativo)</label><input type="time" class="fi" id="pm-ora"></div>
+    </div>
+    <div class="fr"><label class="fl">Si ripete</label>
+      <select class="fi" id="pm-ripeti" onchange="aggiornaPersonalizza()">
+        <option value="no">No, una volta sola</option>
+        <option value="1:giorni">Ogni giorno</option>
+        <option value="1:settimane">Ogni settimana</option>
+        <option value="1:mesi">Ogni mese</option>
+        <option value="3:mesi">Ogni 3 mesi</option>
+        <option value="6:mesi">Ogni 6 mesi</option>
+        <option value="1:anni">Ogni anno</option>
+        <option value="custom">Personalizza…</option>
+      </select>
+      <div class="pers" id="pm-ripeti-pers" style="display:none">
+        <span>Ogni</span>
+        <input type="number" class="fi" id="pm-ripeti-n" min="1" value="2">
+        <select class="fi" id="pm-ripeti-u">
+          <option value="giorni">giorni</option>
+          <option value="settimane">settimane</option>
+          <option value="mesi" selected>mesi</option>
+          <option value="anni">anni</option>
         </select>
       </div>
     </div>
     <div class="fr"><label class="fl">Avvisami</label>
-      <select class="fi" id="pm-avviso">
-        <option value="1">1 giorno prima</option>
-        <option value="3">3 giorni prima</option>
-        <option value="7" selected>1 settimana prima</option>
-        <option value="14">2 settimane prima</option>
-        <option value="30">1 mese prima</option>
+      <select class="fi" id="pm-avviso" onchange="aggiornaPersonalizza()">
+        <option value="0">Solo il giorno stesso</option>
+        <option value="60">1 ora prima</option>
+        <option value="1440">1 giorno prima</option>
+        <option value="4320">3 giorni prima</option>
+        <option value="10080" selected>1 settimana prima</option>
+        <option value="20160">2 settimane prima</option>
+        <option value="43200">1 mese prima</option>
+        <option value="custom">Personalizza…</option>
       </select>
+      <div class="pers" id="pm-avviso-pers" style="display:none">
+        <input type="number" class="fi" id="pm-avviso-n" min="1" value="2">
+        <select class="fi" id="pm-avviso-u">
+          <option value="1">minuti</option>
+          <option value="60">ore</option>
+          <option value="1440" selected>giorni</option>
+          <option value="10080">settimane</option>
+        </select>
+        <span>prima</span>
+      </div>
+      <div class="pers-hint" id="pm-avviso-hint"></div>
     </div>
     <div class="fr"><label class="fl">Note</label>
       <textarea class="fi" id="pm-note" rows="3" placeholder="es. numero da chiamare, documenti da portare"></textarea>
@@ -194,8 +226,49 @@ const EMPORI=[
 
 let user=null,_selettoreEmpori=false,emporio=null;
 let promemoria=[],pmFiltro='dafare',pmEditId=null;
-const RIPETI_LBL={mese:'Ogni mese','3mesi':'Ogni 3 mesi','6mesi':'Ogni 6 mesi',anno:'Ogni anno'};
-const RIPETI_MESI={mese:1,'3mesi':3,'6mesi':6,anno:12};
+const UNITA_SING={giorni:'giorno',settimane:'settimana',mesi:'mese',anni:'anno'};
+function ripetiTxt(n,u){
+  if(!n||!u)return'';
+  if(n===1)return u==='settimane'?'Ogni settimana':`Ogni ${UNITA_SING[u]}`;
+  return `Ogni ${n} ${u}`;
+}
+function avvisoTxt(min){
+  if(min==null)return'';
+  if(min===0)return'Avviso il giorno stesso';
+  const t=min%10080===0?[min/10080,'settimana','settimane']:min%1440===0?[min/1440,'giorno','giorni']:min%60===0?[min/60,'ora','ore']:[min,'minuto','minuti'];
+  return `Avviso ${t[0]} ${t[0]===1?t[1]:t[2]} prima`;
+}
+function oraTxt(o){return o?String(o).slice(0,5):'';}
+// prossima data di un promemoria che si ripete
+function prossimaData(s,n,u){
+  if(u==='giorni'||u==='settimane'){
+    const[y,m,d]=s.split('-').map(Number);
+    const t=new Date(y,m-1,d+n*(u==='settimane'?7:1));
+    return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+  }
+  return piuMesi(s,u==='anni'?n*12:n);
+}
+// mostra/nasconde le righe "Personalizza…"
+function aggiornaPersonalizza(){
+  document.getElementById('pm-ripeti-pers').style.display=document.getElementById('pm-ripeti').value==='custom'?'flex':'none';
+  const av=document.getElementById('pm-avviso').value;
+  document.getElementById('pm-avviso-pers').style.display=av==='custom'?'flex':'none';
+  document.getElementById('pm-avviso-hint').textContent=av==='0'
+    ?"Arriva la mattina del giorno di scadenza (o all'orario indicato)."
+    :"Inoltre arriva un avviso anche la mattina del giorno di scadenza.";
+}
+function leggiRipeti(){
+  const v=document.getElementById('pm-ripeti').value;
+  if(v==='no')return{n:null,u:null};
+  if(v==='custom')return{n:Math.max(1,parseInt(document.getElementById('pm-ripeti-n').value)||1),u:document.getElementById('pm-ripeti-u').value};
+  const[n,u]=v.split(':');return{n:parseInt(n),u};
+}
+function leggiAvviso(){
+  const v=document.getElementById('pm-avviso').value;
+  if(v==='custom')return Math.max(1,parseInt(document.getElementById('pm-avviso-n').value)||1)*parseInt(document.getElementById('pm-avviso-u').value);
+  return parseInt(v)||0;
+}
+function minutiPromemoria(p){return p.avviso_minuti!=null?p.avviso_minuti:(p.avviso_giorni||7)*1440;}
 
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function capFirst(s){return s?s.charAt(0).toUpperCase()+s.slice(1):'';}
@@ -260,7 +333,7 @@ async function init(){
 /* ── Promemoria ── */
 async function caricaPm(){
   document.getElementById('pm-list').innerHTML='<div class="spin"></div>';
-  let q=db.from('scadenze_promemoria').select('*').order('scadenza',{ascending:true});
+  let q=db.from('scadenze_promemoria').select('*').order('scadenza',{ascending:true}).order('ora',{ascending:true,nullsFirst:true});
   if(emporio)q=q.eq('emporio',emporio);
   const{data,error}=await q;
   if(error){document.getElementById('pm-list').innerHTML=`<div class="empty"><i class="fas fa-circle-exclamation"></i><p>Errore</p><small>${esc(error.message)}</small></div>`;return;}
@@ -284,16 +357,17 @@ function renderPm(){
   }
   el.innerHTML=lista.map(p=>{
     const col=p.fatto?'var(--g)':colGg(p._gg);
-    const quando=p.fatto?`Fatto il ${fmtIt((p.fatto_at||'').slice(0,10))}${p.fatto_da?' da '+esc(p.fatto_da):''}`:quandoTxt(p._gg);
+    const quando=p.fatto?`Fatto il ${fmtIt((p.fatto_at||'').slice(0,10))}${p.fatto_da?' da '+esc(p.fatto_da):''}`:(p._gg===0&&p.ora?`Oggi alle ${oraTxt(p.ora)}`:p._gg===1&&p.ora?`Domani alle ${oraTxt(p.ora)}`:quandoTxt(p._gg));
     return `<div class="pm-card${p.fatto?' fatto':''}">
       <div class="card-bar" style="background:${col}"></div>
       <div class="pm-inner">
         <div class="pm-main">
           <div class="pm-tit">${esc(capFirst(p.titolo))}</div>
           <div class="pm-meta">
-            <span><i class="fas fa-calendar-day"></i>${fmtIt(p.scadenza)}</span>
+            <span><i class="fas fa-calendar-day"></i>${fmtIt(p.scadenza)}${p.ora?` ore ${oraTxt(p.ora)}`:''}</span>
             <span style="color:${col};font-weight:800">${quando}</span>
-            ${p.ripeti&&p.ripeti!=='no'?`<span><i class="fas fa-rotate"></i>${RIPETI_LBL[p.ripeti]||''}</span>`:''}
+            ${p.ripeti_ogni?`<span><i class="fas fa-rotate"></i>${ripetiTxt(p.ripeti_ogni,p.ripeti_unita)}</span>`:''}
+            ${!p.fatto?`<span><i class="fas fa-bell"></i>${avvisoTxt(minutiPromemoria(p))}</span>`:''}
             ${!emporio?`<span><i class="fas fa-store"></i>${esc(p.emporio)}</span>`:''}
           </div>
           ${p.note?`<div class="pm-note">${esc(p.note)}</div>`:''}
@@ -315,8 +389,23 @@ function apriFormPm(id){
   document.getElementById('pm-ptitle').textContent=p?'Modifica promemoria':'Nuovo promemoria';
   document.getElementById('pm-titolo').value=p?.titolo||'';
   document.getElementById('pm-scad').value=p?.scadenza||'';
-  document.getElementById('pm-ripeti').value=p?.ripeti||'no';
-  document.getElementById('pm-avviso').value=String(p?.avviso_giorni||7);
+  document.getElementById('pm-ora').value=p?.ora?oraTxt(p.ora):'';
+  // si ripete: valore predefinito se c'è, altrimenti "Personalizza…"
+  const selR=document.getElementById('pm-ripeti');
+  const kR=p&&p.ripeti_ogni?`${p.ripeti_ogni}:${p.ripeti_unita}`:'no';
+  if([...selR.options].some(o=>o.value===kR))selR.value=kR;
+  else{selR.value='custom';document.getElementById('pm-ripeti-n').value=p.ripeti_ogni;document.getElementById('pm-ripeti-u').value=p.ripeti_unita;}
+  // avvisami: idem
+  const selA=document.getElementById('pm-avviso');
+  const min=p?minutiPromemoria(p):10080;
+  if([...selA.options].some(o=>o.value===String(min)))selA.value=String(min);
+  else{
+    selA.value='custom';
+    const u=min%10080===0?10080:min%1440===0?1440:min%60===0?60:1;
+    document.getElementById('pm-avviso-u').value=String(u);
+    document.getElementById('pm-avviso-n').value=min/u;
+  }
+  aggiornaPersonalizza();
   document.getElementById('pm-note').value=p?.note||'';
   document.getElementById('pm-panel').classList.add('open');
   document.getElementById('overlay').classList.add('open');
@@ -328,18 +417,24 @@ async function salvaPm(){
   const scad=document.getElementById('pm-scad').value;
   if(!titolo){document.getElementById('pm-titolo').focus();return;}
   if(!scad){document.getElementById('pm-scad').focus();return;}
+  const rip=leggiRipeti(), avvMin=leggiAvviso();
+  const ora=document.getElementById('pm-ora').value||null;
   const payload={
     emporio:emporio||user.emporio,
     titolo:capFirst(titolo),
     scadenza:scad,
-    ripeti:document.getElementById('pm-ripeti').value,
-    avviso_giorni:parseInt(document.getElementById('pm-avviso').value)||7,
+    ora,
+    ripeti:rip.n?'si':'no',
+    ripeti_ogni:rip.n,
+    ripeti_unita:rip.u,
+    avviso_minuti:avvMin,
+    avviso_giorni:Math.round(avvMin/1440),
     note:document.getElementById('pm-note').value.trim()||null,
     updated_at:new Date().toISOString(),
   };
   const vecchio=pmEditId?promemoria.find(x=>x.id===pmEditId):null;
-  // se cambia la data o l'anticipo, gli avvisi ripartono da capo
-  if(vecchio&&(vecchio.scadenza!==scad||vecchio.avviso_giorni!==payload.avviso_giorni)){payload.notif_avviso_at=null;payload.notif_giorno_at=null;}
+  // se cambia data, orario o anticipo, gli avvisi ripartono da capo
+  if(vecchio&&(vecchio.scadenza!==scad||oraTxt(vecchio.ora)!==(ora||'')||minutiPromemoria(vecchio)!==avvMin)){payload.notif_avviso_at=null;payload.notif_giorno_at=null;}
   const{error}=pmEditId
     ?await db.from('scadenze_promemoria').update(payload).eq('id',pmEditId)
     :await db.from('scadenze_promemoria').insert({...payload,operatore_nome:user.nome||null});
@@ -354,11 +449,14 @@ async function fattoPm(id){
   if(error){toast('Errore: '+error.message,'err');return;}
   // se si ripete, si crea subito la prossima scadenza
   let msg='Fatto ✓';
-  if(RIPETI_MESI[p.ripeti]){
-    const prossima=piuMesi(p.scadenza,RIPETI_MESI[p.ripeti]);
+  if(p.ripeti_ogni&&p.ripeti_unita){
+    // la prossima scadenza deve cadere dopo oggi (se il promemoria era in ritardo si salta avanti)
+    let prossima=prossimaData(p.scadenza,p.ripeti_ogni,p.ripeti_unita);
+    for(let i=0;i<500&&ggAlla(prossima)<0;i++)prossima=prossimaData(prossima,p.ripeti_ogni,p.ripeti_unita);
     const{error:e2}=await db.from('scadenze_promemoria').insert({
-      emporio:p.emporio,titolo:p.titolo,scadenza:prossima,note:p.note,ripeti:p.ripeti,
-      avviso_giorni:p.avviso_giorni,operatore_nome:user.nome||null,
+      emporio:p.emporio,titolo:p.titolo,scadenza:prossima,ora:p.ora||null,note:p.note,ripeti:'si',
+      ripeti_ogni:p.ripeti_ogni,ripeti_unita:p.ripeti_unita,
+      avviso_minuti:minutiPromemoria(p),avviso_giorni:p.avviso_giorni,operatore_nome:user.nome||null,
     });
     if(e2){toast('Fatto, ma non ho creato la prossima scadenza: '+e2.message,'err');}
     else msg=`Fatto ✓ — prossima scadenza ${fmtIt(prossima)}`;
