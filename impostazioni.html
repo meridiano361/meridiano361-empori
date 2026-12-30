@@ -3004,7 +3004,14 @@
 
     async function toggleAttivo(id, attivo) {
         const nuovoStato = !attivo;
-        const { error } = await db.rpc('imposta_operatore_attivo', { p_id: id, p_attivo: nuovoStato });
+        if (!_isAdmin) {
+            // Responsabile del personale: solo operatori del proprio emporio, mai se stesso
+            const op = (utentiCache || []).find(o => String(o.id) === String(id));
+            if (!op || normalizzaEmporio(op.emporio) !== _respEmporioChiave) { showToast('Puoi cambiare solo gli operatori del tuo emporio', 'err'); return; }
+            if (currentUser && String(currentUser.id) === String(id)) { showToast('Non puoi disattivare te stesso', 'err'); return; }
+        }
+        // stesso salvataggio usato dalla scheda operatore (✏️)
+        const { error } = await db.from('operatori').update({ attivo: nuovoStato }).eq('id', id);
         if (error) { showToast('Errore: ' + error.message, 'err'); return; }
         showToast(nuovoStato ? 'Operatore riattivato' : 'Operatore disattivato', 'ok');
         if (_isAdmin) loadUsers();
