@@ -64,6 +64,7 @@
     .fp[data-f="r30"].on{background:var(--y)}
     .fp[data-f="r90"].on{background:var(--g)}
     .fp[data-f="promo"].on{background:#B5453A}
+    .fp[data-pf].on{background:var(--S)}
 
     /* ── Titolo sezione ── */
     .sec{display:flex;align-items:center;gap:8px;padding:10px 14px 4px;font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.14em;color:var(--G)}
@@ -204,6 +205,28 @@
     .btn-p{background:var(--R);color:#fff;border:none;border-radius:9px;padding:12px;font-weight:800;cursor:pointer;font-family:inherit;font-size:14px;flex:1;transition:background .15s}
     .btn-p:hover{background:#8c362d}
     .btn-s{background:#fff;color:var(--S3);border:1.5px solid var(--Gl);border-radius:9px;padding:12px;font-weight:700;cursor:pointer;font-family:inherit;font-size:14px;flex:1}
+    /* ── Schede Prodotti / Promemoria ── */
+    .tabs{display:flex;gap:6px;padding:10px 14px;background:#fff;border-bottom:1px solid var(--Gl)}
+    .tab{flex:1;max-width:240px;padding:10px 12px;border-radius:11px;border:1.5px solid var(--Gl);background:#fff;color:var(--S3);font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:7px;transition:all .12s}
+    .tab:hover:not(.on){border-color:#cbd5e1}
+    .tab.on{background:var(--R);border-color:var(--R);color:#fff}
+    .tab .tab-n{font-size:11px;padding:1px 7px;border-radius:8px;background:rgba(0,0,0,.08)}
+    .tab.on .tab-n{background:rgba(255,255,255,.25)}
+
+    /* ── Promemoria ── */
+    .pm-list{padding:4px 14px 14px;display:flex;flex-direction:column;gap:10px;max-width:900px}
+    .pm-card{background:#fff;border-radius:14px;border:1px solid var(--Gl);box-shadow:0 2px 8px rgba(0,0,0,.05);display:flex;overflow:hidden}
+    .pm-card.fatto{opacity:.6}
+    .pm-inner{flex:1;padding:13px 14px;min-width:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .pm-main{flex:1;min-width:200px}
+    .pm-tit{font-size:16px;font-weight:800;color:var(--S);line-height:1.3}
+    .pm-card.fatto .pm-tit{text-decoration:line-through}
+    .pm-meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:5px;font-size:13px;color:var(--S3);font-weight:600}
+    .pm-meta i{font-size:11px;color:var(--G);margin-right:4px}
+    .pm-note{font-size:12.5px;color:var(--G);margin-top:5px;white-space:pre-line}
+    .pm-acts{display:flex;gap:6px;flex-shrink:0}
+    .pm-ok{background:#f0fdf4;color:#059669;border:1.5px solid #86efac;border-radius:9px;padding:8px 12px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px}
+    .pm-ok:hover{background:#059669;color:#fff;border-color:#059669}
 [data-tip]{position:relative}
 [data-tip]::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%);background:#1e293b;color:#fff;font-size:11px;font-weight:500;font-family:'CenturyGothic','Century Gothic',sans-serif;white-space:nowrap;padding:5px 10px;border-radius:7px;pointer-events:none;opacity:0;transition:opacity .15s;z-index:9999;line-height:1.4;max-width:220px;white-space:normal;text-align:center}
 [data-tip]::before{content:'';position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);border:5px solid transparent;border-top-color:#1e293b;pointer-events:none;opacity:0;transition:opacity .15s;z-index:9999}
@@ -230,6 +253,22 @@
     <div class="sec-t">Seleziona emporio</div>
     <div class="sel-grid" id="sel-grid"></div>
   </div>
+</div>
+
+<!-- Schede: Prodotti / Promemoria -->
+<div class="tabs" id="tabs" style="display:none">
+  <button class="tab on" id="tab-prodotti" onclick="setTab('prodotti')"><i class="fas fa-box"></i> Prodotti <span class="tab-n" id="tab-n-prodotti"></span></button>
+  <button class="tab" id="tab-promemoria" onclick="setTab('promemoria')"><i class="fas fa-bell"></i> Promemoria <span class="tab-n" id="tab-n-promemoria"></span></button>
+</div>
+
+<!-- Screen: Promemoria (cose con una scadenza che non sono prodotti) -->
+<div id="screen-pm" style="display:none">
+  <div class="filters">
+    <button class="fp on" data-pf="dafare" onclick="setPmF('dafare')">Da fare</button>
+    <button class="fp" data-pf="fatti" onclick="setPmF('fatti')"><i class="fas fa-check"></i> Fatti</button>
+  </div>
+  <div class="sec" id="pm-lbl">Caricamento…</div>
+  <div class="pm-list" id="pm-list"><div class="spin"></div></div>
 </div>
 
 <!-- Screen: Lista prodotti -->
@@ -280,6 +319,57 @@
 </div><!-- /screen-list -->
 
 <div id="overlay" onclick="chiudiPanel()"></div>
+
+<!-- Form promemoria -->
+<div class="panel" id="pm-panel">
+  <div class="panel-drag"></div>
+  <div class="panel-scroll">
+    <p class="ptitle" id="pm-ptitle">Nuovo promemoria</p>
+    <div class="fr">
+      <label class="fl">Cosa c'è da fare *</label>
+      <input type="text" class="fi" id="pm-titolo" placeholder="es. Ritiro permesso furgone, cambio gomme" oninput="autoCapFirst(this)">
+    </div>
+    <div class="g2">
+      <div class="fr"><label class="fl">Scadenza *</label><input type="date" class="fi" id="pm-scad"></div>
+      <div class="fr"><label class="fl">Si ripete</label>
+        <select class="fi" id="pm-ripeti">
+          <option value="no">No, una volta sola</option>
+          <option value="mese">Ogni mese</option>
+          <option value="3mesi">Ogni 3 mesi</option>
+          <option value="6mesi">Ogni 6 mesi</option>
+          <option value="anno">Ogni anno</option>
+        </select>
+      </div>
+    </div>
+    <div class="fr"><label class="fl">Avvisami</label>
+      <select class="fi" id="pm-avviso">
+        <option value="1">1 giorno prima</option>
+        <option value="3">3 giorni prima</option>
+        <option value="7" selected>1 settimana prima</option>
+        <option value="14">2 settimane prima</option>
+        <option value="30">1 mese prima</option>
+      </select>
+    </div>
+    <div class="fr"><label class="fl">Note</label>
+      <textarea class="fi" id="pm-note" rows="3" placeholder="es. numero da chiamare, documenti da portare"></textarea>
+    </div>
+    <div class="btn-row">
+      <button class="btn-s" onclick="chiudiPanel()">Annulla</button>
+      <button class="btn-p" onclick="salvaPm()"><i class="fas fa-check"></i> Salva</button>
+    </div>
+  </div>
+</div>
+
+<!-- Finestra di conferma dell'app (senza "… dice" del browser) -->
+<div id="conf-ov" style="display:none;position:fixed;inset:0;z-index:9700;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:16px">
+  <div style="background:#fff;border:2px solid #B5453A;border-radius:18px;max-width:420px;width:100%;padding:22px 20px 16px;box-shadow:0 24px 60px rgba(0,0,0,.3)">
+    <div id="conf-txt" style="font-size:16px;line-height:1.5;color:#1e293b;font-weight:600"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
+      <button id="conf-no" class="btn-s" style="flex:0 0 auto;padding:10px 18px">Annulla</button>
+      <button id="conf-si" class="btn-p" style="flex:0 0 auto;padding:10px 18px">Conferma</button>
+    </div>
+  </div>
+</div>
 
 <!-- Form panel -->
 <div class="panel" id="form-panel">
@@ -400,20 +490,32 @@ function autoCapFirst(input){const v=input.value;if(v)input.value=v.charAt(0).to
 function mostraEmpori(){
   document.getElementById('screen-empori').style.display='block';
   document.getElementById('screen-list').style.display='none';
+  document.getElementById('screen-pm').style.display='none';
+  document.getElementById('tabs').style.display='none';
   document.getElementById('btn-back').style.display='none';
   document.getElementById('btn-add-prod').style.display='none';
   document.getElementById('hd-sub').style.display='none';
 }
 function mostraLista(){
   document.getElementById('screen-empori').style.display='none';
-  document.getElementById('screen-list').style.display='block';
+  document.getElementById('tabs').style.display='flex';
+  document.getElementById('screen-list').style.display=tab==='prodotti'?'block':'none';
+  document.getElementById('screen-pm').style.display=tab==='promemoria'?'block':'none';
+  document.getElementById('tab-prodotti').classList.toggle('on',tab==='prodotti');
+  document.getElementById('tab-promemoria').classList.toggle('on',tab==='promemoria');
   document.getElementById('btn-back').style.display=_selettoreEmpori?'flex':'none';
-  document.getElementById('btn-add-prod').style.display='';
+  const add=document.getElementById('btn-add-prod');
+  add.style.display='';
+  add.setAttribute('data-tip',tab==='promemoria'?'Aggiungi un promemoria con scadenza':'Aggiungi un nuovo prodotto in scadenza');
   const sub=document.getElementById('hd-sub');
   sub.textContent=emporio||'';sub.style.display=emporio?'block':'none';
 }
 function tornaEmpori(){emporio=null;clearSearch();mostraEmpori();}
-function selezionaEmporio(emp){emporio=emp;mostraLista();carica();}
+function selezionaEmporio(emp){emporio=emp;mostraLista();carica();caricaPm();}
+
+/* ── Schede: Prodotti / Promemoria ── */
+let tab=new URLSearchParams(location.search).get('tab')==='promemoria'?'promemoria':(sessionStorage.getItem('scad_tab')||'prodotti');
+function setTab(t){tab=t;sessionStorage.setItem('scad_tab',t);chiudiPanel();mostraLista();}
 
 /* ── Empori grid ── */
 function buildEmpiGrid(filtro=null){
@@ -445,6 +547,7 @@ async function init(){
     _selettoreEmpori=false;
     emporio=uniqEmpori[0];
     mostraLista();
+    caricaPm();
     await carica();
   } else {
     _selettoreEmpori=true;
@@ -467,6 +570,7 @@ async function carica(){
     return;
   }
   prodotti=(data||[]).map(p=>({...p,_gg:ggAlla(p.scadenza),_sc:calcSconto(p.quantita,ggAlla(p.scadenza))}));
+  document.getElementById('tab-n-prodotti').textContent=prodotti.length||'';
   render();
 }
 
@@ -728,6 +832,7 @@ function aggPrezzo(){
 
 /* ── Form ── */
 function apriForm(){
+  if(tab==='promemoria'){apriFormPm();return;}
   editId=null;
   document.getElementById('ptitle').textContent='Aggiungi prodotto';
   ['f-desc','f-codice','f-prezzo'].forEach(i=>document.getElementById(i).value='');
@@ -819,14 +924,164 @@ async function salva(){
 }
 
 async function elimina(id){
-  if(!confirm('Eliminare questo prodotto?'))return;
+  const pr=prodotti.find(x=>x.id===id);
+  if(!(await chiediConferma(`Eliminare <b>${esc(pr?capFirst(pr.descrizione):'questo prodotto')}</b>${pr&&pr.emporio?` dell'emporio di <b>${esc(pr.emporio)}</b>`:''} dalle scadenze?`,'Elimina')))return;
   const{error}=await db.from('prodotti_scadenza').delete().eq('id',id);
   if(error){toast('Errore: '+error.message,'err');return;}
   toast('Eliminato','ok');await carica();
 }
 
 function apriPanel(){document.getElementById('form-panel').classList.add('open');document.getElementById('overlay').classList.add('open');}
-function chiudiPanel(){document.getElementById('form-panel').classList.remove('open');document.getElementById('overlay').classList.remove('open');}
+function chiudiPanel(){['form-panel','pm-panel'].forEach(id=>document.getElementById(id).classList.remove('open'));document.getElementById('overlay').classList.remove('open');}
+
+/* ── Conferma con finestra dell'app ── */
+function chiediConferma(testoHtml,testoOk){
+  return new Promise(resolve=>{
+    const ov=document.getElementById('conf-ov');
+    document.getElementById('conf-txt').innerHTML=testoHtml;
+    document.getElementById('conf-si').textContent=testoOk||'Conferma';
+    ov.style.display='flex';
+    const fine=r=>{ov.style.display='none';ov.onclick=null;resolve(r);};
+    document.getElementById('conf-si').onclick=()=>fine(true);
+    document.getElementById('conf-no').onclick=()=>fine(false);
+    ov.onclick=e=>{if(e.target===ov)fine(false);};
+  });
+}
+
+/* ══ PROMEMORIA: cose con una scadenza che non sono prodotti ══ */
+let promemoria=[],pmFiltro='dafare',pmEditId=null;
+const RIPETI_LBL={mese:'Ogni mese','3mesi':'Ogni 3 mesi','6mesi':'Ogni 6 mesi',anno:'Ogni anno'};
+const RIPETI_MESI={mese:1,'3mesi':3,'6mesi':6,anno:12};
+function fmtIt(s){if(!s)return'';const[y,m,d]=s.split('-');return `${d}/${m}/${y}`;}
+function quandoTxt(g){if(g<0)return g===-1?'Scaduto ieri':`Scaduto da ${-g} giorni`;if(g===0)return'Scade oggi';if(g===1)return'Scade domani';return `Tra ${g} giorni`;}
+// data + N mesi (se il giorno non esiste, ultimo del mese: 31/01 + 1 mese = 28/02)
+function piuMesi(s,n){
+  const[y,m,d]=s.split('-').map(Number);
+  const t=new Date(y,m-1+n,1);
+  const ult=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();
+  t.setDate(Math.min(d,ult));
+  return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+}
+
+async function caricaPm(){
+  let q=db.from('scadenze_promemoria').select('*').order('scadenza',{ascending:true});
+  if(emporio)q=q.eq('emporio',emporio);
+  const{data,error}=await q;
+  if(error){document.getElementById('pm-list').innerHTML=`<div class="empty"><i class="fas fa-circle-exclamation"></i><p>Errore</p><small>${esc(error.message)}</small></div>`;return;}
+  promemoria=(data||[]).map(p=>({...p,_gg:ggAlla(p.scadenza)}));
+  const daFare=promemoria.filter(p=>!p.fatto).length;
+  document.getElementById('tab-n-promemoria').textContent=daFare||'';
+  renderPm();
+}
+function setPmF(f){
+  pmFiltro=f;
+  document.querySelectorAll('[data-pf]').forEach(b=>b.classList.toggle('on',b.dataset.pf===f));
+  renderPm();
+}
+function renderPm(){
+  const fatti=pmFiltro==='fatti';
+  let lista=promemoria.filter(p=>!!p.fatto===fatti);
+  if(fatti)lista=lista.sort((a,b)=>(b.fatto_at||'').localeCompare(a.fatto_at||''));
+  document.getElementById('pm-lbl').textContent=fatti?`${lista.length} fatt${lista.length===1?'o':'i'}`:`${lista.length} da fare`;
+  const el=document.getElementById('pm-list');
+  if(!lista.length){
+    el.innerHTML=`<div class="empty"><i class="fas fa-bell"></i><p>${fatti?'Nessun promemoria fatto':'Nessun promemoria'}</p><small>${fatti?'':'Usa Aggiungi per inserire, per esempio, il ritiro del permesso del furgone o il gommista'}</small></div>`;
+    return;
+  }
+  el.innerHTML=lista.map(p=>{
+    const col=p.fatto?'var(--g)':urgColor(Math.max(p._gg,0));
+    const quando=p.fatto?`Fatto il ${fmtIt((p.fatto_at||'').slice(0,10))}${p.fatto_da?' da '+esc(p.fatto_da):''}`:quandoTxt(p._gg);
+    return `<div class="pm-card${p.fatto?' fatto':''}">
+      <div class="card-bar" style="background:${p.fatto?'var(--g)':p._gg<0?'var(--r)':col}"></div>
+      <div class="pm-inner">
+        <div class="pm-main">
+          <div class="pm-tit">${esc(capFirst(p.titolo))}</div>
+          <div class="pm-meta">
+            <span><i class="fas fa-calendar-day"></i>${fmtIt(p.scadenza)}</span>
+            <span style="color:${p.fatto?'var(--g)':p._gg<0?'var(--r)':col};font-weight:800">${quando}</span>
+            ${p.ripeti&&p.ripeti!=='no'?`<span><i class="fas fa-rotate"></i>${RIPETI_LBL[p.ripeti]||''}</span>`:''}
+            ${!emporio?`<span><i class="fas fa-store"></i>${esc(p.emporio)}</span>`:''}
+          </div>
+          ${p.note?`<div class="pm-note">${esc(p.note)}</div>`:''}
+        </div>
+        <div class="pm-acts">
+          ${p.fatto
+            ?`<button class="c-act" style="flex:0 0 auto" onclick="annullaFattoPm('${p.id}')" data-tip="Rimetti tra le cose da fare"><i class="fas fa-rotate-left"></i></button>`
+            :`<button class="pm-ok" onclick="fattoPm('${p.id}')"><i class="fas fa-check"></i> Fatto</button>
+              <button class="c-act" style="flex:0 0 auto" onclick="apriFormPm('${p.id}')" data-tip="Modifica"><i class="fas fa-pen"></i></button>`}
+          <button class="c-act del" style="flex:0 0 auto" onclick="eliminaPm('${p.id}')" data-tip="Elimina"><i class="fas fa-trash"></i></button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+function apriFormPm(id){
+  const p=id?promemoria.find(x=>x.id===id):null;
+  pmEditId=p?p.id:null;
+  document.getElementById('pm-ptitle').textContent=p?'Modifica promemoria':'Nuovo promemoria';
+  document.getElementById('pm-titolo').value=p?.titolo||'';
+  document.getElementById('pm-scad').value=p?.scadenza||'';
+  document.getElementById('pm-ripeti').value=p?.ripeti||'no';
+  document.getElementById('pm-avviso').value=String(p?.avviso_giorni||7);
+  document.getElementById('pm-note').value=p?.note||'';
+  document.getElementById('pm-panel').classList.add('open');
+  document.getElementById('overlay').classList.add('open');
+  setTimeout(()=>document.getElementById('pm-titolo').focus(),250);
+}
+async function salvaPm(){
+  const titolo=document.getElementById('pm-titolo').value.trim();
+  const scad=document.getElementById('pm-scad').value;
+  if(!titolo){document.getElementById('pm-titolo').focus();return;}
+  if(!scad){document.getElementById('pm-scad').focus();return;}
+  const payload={
+    emporio:emporio||user.emporio,
+    titolo:capFirst(titolo),
+    scadenza:scad,
+    ripeti:document.getElementById('pm-ripeti').value,
+    avviso_giorni:parseInt(document.getElementById('pm-avviso').value)||7,
+    note:document.getElementById('pm-note').value.trim()||null,
+    updated_at:new Date().toISOString(),
+  };
+  const vecchio=pmEditId?promemoria.find(x=>x.id===pmEditId):null;
+  // se cambia la data o l'anticipo, gli avvisi ripartono da capo
+  if(vecchio&&(vecchio.scadenza!==scad||vecchio.avviso_giorni!==payload.avviso_giorni)){payload.notif_avviso_at=null;payload.notif_giorno_at=null;}
+  const{error}=pmEditId
+    ?await db.from('scadenze_promemoria').update(payload).eq('id',pmEditId)
+    :await db.from('scadenze_promemoria').insert({...payload,operatore_nome:user.nome||null});
+  if(error){toast('Errore: '+error.message,'err');return;}
+  toast(pmEditId?'Aggiornato ✓':'Aggiunto ✓','ok');
+  chiudiPanel();await caricaPm();
+}
+async function fattoPm(id){
+  const p=promemoria.find(x=>x.id===id);if(!p)return;
+  const ora=new Date().toISOString();
+  const{error}=await db.from('scadenze_promemoria').update({fatto:true,fatto_at:ora,fatto_da:user.nome||null,updated_at:ora}).eq('id',id);
+  if(error){toast('Errore: '+error.message,'err');return;}
+  // se si ripete, si crea subito la prossima scadenza
+  let msg='Fatto ✓';
+  if(RIPETI_MESI[p.ripeti]){
+    const prossima=piuMesi(p.scadenza,RIPETI_MESI[p.ripeti]);
+    const{error:e2}=await db.from('scadenze_promemoria').insert({
+      emporio:p.emporio,titolo:p.titolo,scadenza:prossima,note:p.note,ripeti:p.ripeti,
+      avviso_giorni:p.avviso_giorni,operatore_nome:user.nome||null,
+    });
+    if(e2){toast('Fatto, ma non ho creato la prossima scadenza: '+e2.message,'err');}
+    else msg=`Fatto ✓ — prossima scadenza ${fmtIt(prossima)}`;
+  }
+  toast(msg,'ok');await caricaPm();
+}
+async function annullaFattoPm(id){
+  const{error}=await db.from('scadenze_promemoria').update({fatto:false,fatto_at:null,fatto_da:null,updated_at:new Date().toISOString()}).eq('id',id);
+  if(error){toast('Errore: '+error.message,'err');return;}
+  toast('Rimesso tra le cose da fare','ok');await caricaPm();
+}
+async function eliminaPm(id){
+  const p=promemoria.find(x=>x.id===id);if(!p)return;
+  if(!(await chiediConferma(`Eliminare il promemoria <b>${esc(p.titolo)}</b> del ${fmtIt(p.scadenza)}${p.emporio?` dell'emporio di <b>${esc(p.emporio)}</b>`:''}?`,'Elimina')))return;
+  const{error}=await db.from('scadenze_promemoria').delete().eq('id',id);
+  if(error){toast('Errore: '+error.message,'err');return;}
+  toast('Eliminato','ok');await caricaPm();
+}
 
 document.addEventListener('DOMContentLoaded',()=>{
   ['f-qty','f-scad','f-prezzo'].forEach(id=>{
