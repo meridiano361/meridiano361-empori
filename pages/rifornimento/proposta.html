@@ -439,6 +439,18 @@ function renderToolbar() {
       </button>`;
   }
 
+  // per tutti: foglio vuoto da compilare a penna (filtrato per fornitore e categoria)
+  actions.innerHTML += `
+    <button onclick="stampaFoglioVuoto()"
+      class="bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold px-3 py-2 rounded-xl transition-colors border border-slate-300 flex items-center gap-1"
+      data-tip="Stampa la tabella senza quantità, con i filtri fornitore e categoria scelti, da compilare a penna in emporio">
+      <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+      </svg>
+      Foglio da compilare
+    </button>`;
+
   actions.innerHTML += `
     <div style="display:flex;align-items:center;gap:3px;margin-left:2px">
       <span style="font-size:11px;color:#94a3b8;font-weight:600;padding-right:1px">Esporta:</span>
@@ -1098,6 +1110,98 @@ function stampa() {
   </body></html>`);
   win.document.close();
   win.print();
+}
+
+// ── FOGLIO VUOTO DA COMPILARE A PENNA ─────────────────────────────
+// Usa i filtri della pagina (fornitore, categoria, ricerca, solo assortimento) ma ignora
+// "Solo compilati" e le quantità: le colonne Qtà e Note restano vuote.
+function stampaFoglioVuoto() {
+  const forn    = document.getElementById('f-forn').value;
+  const cat     = document.getElementById('f-cat').value;
+  const cerca   = document.getElementById('f-cerca').value.toLowerCase().trim();
+  const soloAss = document.getElementById('f-solo-ass').checked;
+  let prods = catalogo.filter(p => {
+    if (forn && p.fornitore !== forn) return false;
+    if (cat && p.category !== cat) return false;
+    if (soloAss && getAss(p) === false) return false;
+    if (cerca && !((p.codice + ' ' + p.descrizione + ' ' + p.category).toLowerCase().includes(cerca))) return false;
+    return true;
+  });
+  if (!prods.length) { alert('Nessun prodotto con questi filtri.'); return; }
+  if (!forn && !cat && prods.length > 150 &&
+      !confirm(`Non hai scelto fornitore né categoria: il foglio avrà ${prods.length} prodotti. Stampare comunque?`)) return;
+  prods = sortProds(prods);
+
+  // raggruppa per fornitore → categoria, mantenendo l'ordine
+  const gruppi = new Map();
+  prods.forEach(p => {
+    const f = p.fornitore || 'Altro', c = p.category || 'Senza categoria';
+    if (!gruppi.has(f)) gruppi.set(f, new Map());
+    const gc = gruppi.get(f);
+    if (!gc.has(c)) gc.set(c, []);
+    gc.get(c).push(p);
+  });
+  const td = 'padding:7px 6px;border:1px solid #94a3b8;font-size:11.5px;vertical-align:middle';
+  let corpo = '';
+  gruppi.forEach((gc, f) => {
+    corpo += `<tr class="g-forn"><td colspan="7">${escHtml(f)}</td></tr>`;
+    gc.forEach((arr, c) => {
+      corpo += `<tr class="g-cat"><td colspan="7">${escHtml(c)} <span style="font-weight:400">(${arr.length})</span></td></tr>`;
+      arr.forEach(p => {
+        const pack = p.pack_size && p.pack_size > 1 ? '×' + p.pack_size : '';
+        corpo += `<tr>
+          <td style="${td};font-family:monospace;font-size:10.5px;color:#334155;white-space:nowrap">${escHtml(p.codice || '')}</td>
+          <td style="${td}">${escHtml(p.descrizione || '')}</td>
+          <td style="${td};font-size:10.5px;color:#475569">${escHtml(p.marchio || '')}</td>
+          <td style="${td};text-align:right;white-space:nowrap">${p.prezzo != null ? '€ ' + Number(p.prezzo).toFixed(2).replace('.', ',') : ''}</td>
+          <td style="${td};text-align:center">${pack}</td>
+          <td style="${td}"></td>
+          <td style="${td}"></td>
+        </tr>`;
+      });
+    });
+  });
+  const filtri = [forn ? 'Fornitore: ' + forn : 'Tutti i fornitori', cat ? 'Categoria: ' + cat : 'Tutte le categorie',
+                  soloAss ? 'solo prodotti in assortimento' : '', cerca ? 'ricerca: "' + cerca + '"' : ''].filter(Boolean).join(' · ');
+  const oggi = new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+  const win = window.open('', '_blank');
+  if (!win) { alert('Abilita i popup del browser per stampare.'); return; }
+  win.document.write(`<!DOCTYPE html><html><head>
+    <meta charset="UTF-8">
+    <title>Prodotti da riordinare — ${escHtml(proposta.emporio)} — ${oggi}</title>
+    <style>
+      @page { size: A4 portrait; margin: 12mm 10mm; }
+      body { font-family: Arial, sans-serif; padding: 16px; color: #0f172a; }
+      .top { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
+      h1 { font-size: 18px; margin: 2px 0 4px; }
+      .filtri { font-size: 12px; color: #334155; margin-bottom: 10px; }
+      .firma { display: flex; gap: 28px; font-size: 12px; margin: 0 0 12px; }
+      .firma span { flex: 1; border-bottom: 1px solid #0f172a; padding-bottom: 14px; }
+      table { border-collapse: collapse; width: 100%; }
+      thead { display: table-header-group; }
+      thead th { background: #1e293b; color: #fff; padding: 6px; font-size: 11px; text-align: left; border: 1px solid #1e293b; }
+      tr { page-break-inside: avoid; }
+      .g-forn td { background: #334155; color: #fff; font-weight: 800; font-size: 12.5px; padding: 6px; border: 1px solid #334155; }
+      .g-cat td { background: #e2e8f0; font-weight: 700; font-size: 11.5px; padding: 5px 6px; border: 1px solid #94a3b8; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      @media print { body { padding: 0; } }
+    </style>
+  </head><body>
+    <div class="top">Meridiano 361 — Richiesta di fornitura</div>
+    <h1>Prodotti da riordinare — ${escHtml(proposta.emporio)}</h1>
+    <div class="filtri">${escHtml(filtri)} · ${prods.length} prodotti · stampato il ${oggi}</div>
+    <div class="firma"><span>Compilato da:</span><span>Data:</span></div>
+    <table>
+      <thead><tr>
+        <th style="width:13%">Codice</th><th>Descrizione</th><th style="width:12%">Marchio</th>
+        <th style="width:8%">PVP</th><th style="width:5%">Conf</th><th style="width:9%">Qtà</th><th style="width:17%">Note</th>
+      </tr></thead>
+      <tbody>${corpo}</tbody>
+    </table>
+  </body></html>`);
+  win.document.close();
+  setTimeout(() => win.print(), 300);
 }
 
 // ── EXPORT ────────────────────────────────────────────────────────
