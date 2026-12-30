@@ -6938,10 +6938,19 @@
             ? await db.from('prodotti_catalogo').update(payload).eq('id', _prodEditRifId)
             : await db.from('prodotti_catalogo').insert(payload);
         btn.disabled = false; btn.textContent = 'Salva';
-        if (error) { _showProdMsg('rif', error.message, 'error'); return; }
+        if (error) { _showProdMsg('rif', _msgErrProd(error, payload), 'error'); return; }
         chiudiModalFornituraProd();
         showToast(_prodEditRifId ? 'Prodotto aggiornato' : 'Prodotto aggiunto', 'ok');
         await caricaProdotti(true);
+    }
+    // messaggio comprensibile quando il salvataggio di un prodotto non riesce
+    function _msgErrProd(error, payload) {
+        const m = (error && error.message) || '';
+        if (error && (error.code === '23505' || /duplicate key/i.test(m))) {
+            if (/codice/i.test(m)) return `Esiste già un prodotto con il codice ${payload && payload.codice ? payload.codice : 'indicato'}: cercalo nell'elenco e modifica quello.`;
+            return 'Esiste già un prodotto con questi dati: cercalo nell\'elenco e modifica quello.';
+        }
+        return m;
     }
     async function eliminaProdFornitura(id) {
         if (!confirm('Eliminare questo prodotto dal catalogo fornitura?')) return;
@@ -7118,7 +7127,7 @@
             ? await db.from('prodotti_catalogo').update(payload).eq('id', _prodEditUnifId)
             : await db.from('prodotti_catalogo').insert(payload);
         btn.disabled = false; btn.textContent = 'Salva';
-        if (error) { _showProdMsg('unif', error.message, 'error'); return; }
+        if (error) { _showProdMsg('unif', _msgErrProd(error, payload), 'error'); return; }
         const _eraModifica = _prodEditUnifId != null;
         if (window._tornaDopoProd && !_eraModifica) { chiudiModalProdUnif(true); return; }
         chiudiModalProdUnif();
