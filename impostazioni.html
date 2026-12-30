@@ -3003,10 +3003,11 @@
 
     async function toggleAttivo(id, attivo) {
         const nuovoStato = !attivo;
-        const { error } = await db.from('operatori').update({ attivo: nuovoStato }).eq('id', id);
+        const { error } = await db.rpc('imposta_operatore_attivo', { p_id: id, p_attivo: nuovoStato });
         if (error) { showToast('Errore: ' + error.message, 'err'); return; }
         showToast(nuovoStato ? 'Operatore riattivato' : 'Operatore disattivato', 'ok');
-        loadUsers();
+        if (_isAdmin) loadUsers();
+        else if (_respEmporioChiave) loadUsersEmporio(_respEmporioChiave);
     }
 
     async function _riattivaOperatore() {
@@ -3566,6 +3567,7 @@
                         <div class="op-avatar-small">${iniziali}</div>
                         <span onclick="apriModalModifica('${safeId}')" style="cursor:pointer;text-decoration:underline;text-decoration-color:#cbd5e1">${op.nome || '—'}</span>
                         ${op.is_readonly ? '<span style="font-size:10px;background:#fef2f2;color:#dc2626;padding:1px 5px;border-radius:3px;font-weight:700;margin-left:4px">Sola lettura</span>' : ''}
+                        ${op.attivo === false ? '<span style="font-size:10px;background:#fef2f2;color:#dc2626;padding:1px 5px;border-radius:3px;font-weight:700;margin-left:4px" title="Operatore non attivo">⏸ Non attivo</span>' : ''}
                     </div>
                 </td>
                 <td style="min-width:80px"><span class="badge-ruolo ${ruoloNorm}">${labelRuolo(op.ruolo)}</span></td>
@@ -3578,7 +3580,8 @@
                 <td>
                     <div class="op-azioni-riga">
                         <button onclick="apriModalModifica('${safeId}')" data-tip="Modifica anagrafica operatore">✏️</button>
-                        <button onclick="apriRichiestaRuolo('${safeId}','${(op.nome||'').replace(/'/g,"\\'")}')" data-tip="Richiedi assegnazione ruolo" style="font-size:11px;background:#f0f9ff;border:1px solid #bae6fd;color:#0369a1;border-radius:5px;padding:2px 7px;cursor:pointer">+ Ruolo</button>
+                        <button onclick="apriRichiestaRuolo('${safeId}','${(op.nome||'').replace(/'/g,"\\'")}')" data-tip="Richiedi assegnazione ruolo" style="width:auto;font-size:11px;font-weight:700;background:#f0f9ff;border:1px solid #bae6fd;color:#0369a1;border-radius:6px;padding:0 8px;cursor:pointer">+ Ruolo</button>
+                        <button onclick="toggleAttivo('${safeId}',${op.attivo !== false})" data-tip="${op.attivo !== false ? 'Disattiva operatore' : 'Riattiva operatore'}" style="width:auto;padding:0 8px;font-size:10px;font-weight:700;background:${op.attivo !== false ? '#dcfce7' : '#fef2f2'};border-color:${op.attivo !== false ? '#86efac' : '#fca5a5'};color:${op.attivo !== false ? '#166534' : '#dc2626'}">${op.attivo !== false ? 'ATTIVO' : 'NON ATTIVO'}</button>
                     </div>
                 </td>
             </tr>`;
