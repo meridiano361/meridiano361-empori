@@ -125,7 +125,7 @@ async function carica() {
           <span class="stat">📦 ${prodotti} prodotti</span><span class="stat">🔢 ${INV.num(pezzi)} pezzi</span><span class="stat">🗺️ ${zc}/${z.length} zone completate</span>
         </div>
         ${INV.puoGestire(s.emporio) ? `<button class="btn-del btn-ren" title="Rinomina inventario" onclick="event.stopPropagation();rinomina(${s.id},this)" data-titolo="${INV.esc(s.titolo || s.note || 'Inventario')}">✏️</button>` : ''}
-        ${INV.puoGestire(s.emporio) ? `<button class="btn-del" title="Elimina inventario" data-titolo="${INV.esc(s.titolo || 'Inventario')}" data-emporio="${INV.esc(s.emporio || '')}" onclick="event.stopPropagation();elimina(${s.id},this)">🗑</button>` : ''}
+        ${INV.puoGestire(s.emporio) ? `<button class="btn-del" title="Elimina inventario" data-titolo="${INV.esc(s.titolo || 'Inventario')}" data-emporio="${INV.esc(s.emporio || '')}" data-prodotti="${prodotti}" data-pezzi="${INV.num(pezzi)}" onclick="event.stopPropagation();elimina(${s.id},this)">🗑</button>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -178,7 +178,13 @@ function chiediConferma(domandaHtml, testoOk) {
 async function elimina(id, btn) {
   const titolo = btn.dataset.titolo || 'Inventario', emporio = btn.dataset.emporio || '';
   const domanda = `Eliminare <b>${INV.esc(titolo)}</b>${emporio ? ` dell'emporio di <b>${INV.esc(emporio)}</b>` : ''} con tutti i suoi conteggi?`;
-  if (!(await chiediConferma(domanda, 'Elimina'))) return;
+  if (!(await chiediConferma(domanda, 'Continua'))) return;
+  // seconda conferma: si elimina solo se lo si conferma due volte
+  const prod = parseInt(btn.dataset.prodotti) || 0, pezzi = btn.dataset.pezzi || '0';
+  const domanda2 = `Sei sicuro? ` + (prod
+    ? `Verranno cancellati <b>${prod} prodotti</b> e <b>${INV.esc(pezzi)} pezzi</b> contati${emporio ? ` a <b>${INV.esc(emporio)}</b>` : ''}.`
+    : `<b>${INV.esc(titolo)}</b> verrà eliminato definitivamente.`);
+  if (!(await chiediConferma(domanda2, 'Sì, elimina'))) return;
   const { error: e1 } = await INV.db.from('inventario_righe').delete().eq('sessione_id', id);
   const { error } = await INV.db.from('inventario_sessioni').delete().eq('id', id);
   if (error || e1) { alert('Errore: ' + (error || e1).message); return; }
