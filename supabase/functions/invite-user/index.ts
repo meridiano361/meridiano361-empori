@@ -24,15 +24,13 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "sessione non valida: rientra nell'app" }), { status: 401, headers: CORS });
   }
   const { data: isAdmin } = await asUser.rpc("is_admin_user");
-  if (isAdmin !== true) {
-    return new Response(JSON.stringify({ error: "solo un amministratore può creare accessi o reimpostare password" }), { status: 403, headers: CORS });
-  }
 
   let body: { email?: string; password?: string; reset?: boolean };
   try { body = await req.json(); }
   catch { return new Response(JSON.stringify({ error: "invalid json" }), { status: 400, headers: CORS }); }
 
-  const { email, password = DEFAULT_PASSWORD, reset = false } = body;
+  const { email, reset = false } = body;
+  let { password = DEFAULT_PASSWORD } = body;
   if (!email) {
     return new Response(JSON.stringify({ error: "email mancante" }), { status: 400, headers: CORS });
   }
@@ -41,6 +39,24 @@ Deno.serve(async (req) => {
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
+
+  // Non admin: il responsabile del personale può solo CREARE l'accesso (password iniziale standard)
+  // per un operatore del proprio emporio; mai reimpostare password.
+  if (isAdmin !== true) {
+    const norm = (s: string | null | undefined) => (s || "").toLowerCase().replace(/[^a-z]/g, "");
+    const { data: me } = await db.from("operatori")
+      .select("id,emporio,is_resp_personale,attivo")
+      .or(`auth_id.eq.${who.user.id},email.ilike.${who.user.email}`)
+      .limit(1).maybeSingle();
+    const { data: target } = await db.from("operatori")
+      .select("id,emporio").ilike("email", email).limit(1).maybeSingle();
+    const ok = me && me.attivo !== false && me.is_resp_personale === true && !reset &&
+      target && norm(target.emporio) === norm(me.emporio);
+    if (!ok) {
+      return new Response(JSON.stringify({ error: "solo un amministratore (o il responsabile del personale, per gli operatori del proprio emporio) può creare accessi" }), { status: 403, headers: CORS });
+    }
+    password = DEFAULT_PASSWORD;
+  }
 
   // Prova a creare l'utente
   const { data, error } = await db.auth.admin.createUser({
