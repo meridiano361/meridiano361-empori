@@ -245,7 +245,38 @@ function acRender(results,targetId){
         if(desc) desc.value =p.descrizione||'';
         if(prezzo&&p.prezzo!=null) prezzo.value=p.prezzo.toFixed(2);
         acCloseAll();
+        bloccaDaAnagrafica();
     };
+}
+
+// ── DATI DA ANAGRAFICA: solo l'admin può cambiarli ──
+// Se il codice è in anagrafica prodotti, chi non è admin non può modificare descrizione e prezzo:
+// restano quelli dell'anagrafica (che si cambia solo da Admin → Anagrafica prodotti).
+function _eAdmin(){return typeof isAdmin==='function' && isAdmin();}
+function catDaCodice(cod){
+    const c=String(cod||'').trim().toLowerCase();
+    if(!c)return null;
+    return _catalogo.find(p=>(p.codice||'').trim().toLowerCase()===c)||null;
+}
+function _blocca(el,on){
+    if(!el)return;
+    el.readOnly=on;
+    el.style.background=on?'#f1f5f9':'';
+    el.style.color=on?'#64748b':'';
+    el.title=on?"Dato dell'anagrafica prodotti: lo può modificare solo l'admin":'';
+}
+async function bloccaDaAnagrafica(){
+    if(_eAdmin())return;
+    await ensureCatalogo();
+    const p=catDaCodice(g('f-cod')?.value);
+    const desc=g('f-desc'),prezzo=g('f-prezzo'),nota=g('f-nota-anag');
+    if(p){
+        if(desc)desc.value=p.descrizione||'';
+        if(prezzo&&p.prezzo!=null)prezzo.value=p.prezzo.toFixed(2);
+    }
+    _blocca(desc,!!p);
+    _blocca(prezzo,!!(p&&p.prezzo!=null));
+    if(nota)nota.style.display=p?'block':'none';
 }
 function acCloseAll(){
     document.querySelectorAll('.ac-drop').forEach(d=>d.classList.remove('open'));
@@ -284,8 +315,15 @@ const setFilt   = f =>{ V.filt=f; R(); };
 
 // ── CRUD ──
 async function addItem(){
-    const cod=g('f-cod').value.trim(), desc=g('f-desc').value.trim();
-    const qta=parseInt(g('f-qta').value)||1, prezzo=parseFloat(g('f-prezzo').value)||0;
+    const cod=g('f-cod').value.trim();
+    let desc=g('f-desc').value.trim();
+    const qta=parseInt(g('f-qta').value)||1;
+    let prezzo=parseFloat(g('f-prezzo').value)||0;
+    if(!_eAdmin()){
+        await ensureCatalogo();
+        const p=catDaCodice(cod);
+        if(p){ desc=p.descrizione||desc; if(p.prezzo!=null)prezzo=p.prezzo; }
+    }
     if(!cod&&!desc){ g('af-inner').style.animation='shake .3s'; setTimeout(()=>g('af-inner').style.animation='',400); return; }
     const row={emporio:V.emp,tipo:V.tipo,codice:cod,descrizione:desc,qta,prezzo,fatto:false,created_at:new Date().toISOString()};
     const {data,error}=await db.from('prezzi_da_fare').insert([row]).select().single();
@@ -293,6 +331,7 @@ async function addItem(){
     ['f-cod','f-desc','f-prezzo'].forEach(id=>g(id).value='');
     g('f-qta').value='1';
     R();
+    bloccaDaAnagrafica();
     // Keep form open and re-focus
     const wrap=g('af-wrap'),btn=g('btn-af');
     if(wrap){wrap.style.display='block';if(btn)btn.style.display='none';}
@@ -314,8 +353,9 @@ async function removeItem(id){
 }
 
 // ── INLINE EDIT ──
-function startEdit(id){
+async function startEdit(id){
     const it=items.find(i=>i.id===id); if(!it)return;
+    if(!_eAdmin())await ensureCatalogo();
     editState={id,codice:it.codice||'',descrizione:it.descrizione||'',qta:it.qta||1,prezzo:it.prezzo||0};
     R();
     // focus first field
@@ -329,7 +369,10 @@ function editField(field,val){
 
 async function saveEdit(){
     if(!editState.id)return;
-    const {id,codice,descrizione,qta,prezzo}=editState;
+    const {id,codice,qta}=editState;
+    let {descrizione,prezzo}=editState;
+    const pa=_eAdmin()?null:catDaCodice(codice);
+    if(pa){ descrizione=pa.descrizione||descrizione; if(pa.prezzo!=null)prezzo=pa.prezzo; }
     const qtaN=parseInt(qta)||1, prezzoN=parseFloat(prezzo)||0;
     const it=items.find(i=>i.id===id); if(!it)return;
     it.codice=codice; it.descrizione=descrizione; it.qta=qtaN; it.prezzo=prezzoN;
@@ -401,12 +444,16 @@ function rEmp(){
     const rows=shown.map(it=>{
         const isEditing=editState.id===it.id;
         if(isEditing){
+            // chi non è admin non cambia descrizione e prezzo dei prodotti presenti in anagrafica
+            const pa=_eAdmin()?null:catDaCodice(editState.codice);
+            const roD=pa?` readonly title="Dato dell'anagrafica prodotti: lo può modificare solo l'admin" style="background:#f1f5f9;color:#64748b"`:'';
+            const roP=pa&&pa.prezzo!=null?` readonly title="Dato dell'anagrafica prodotti: lo può modificare solo l'admin"`:'';
             return`<tr style="background:#fffbf5">
                 <td style="text-align:center;width:34px"><input type="checkbox" class="pz-check" ${it.fatto?'checked':''} onchange="toggleDone('${it.id}',this.checked)"></td>
                 <td class="mono" style="min-width:150px"><input class="edit-input mono-in" value="${escH(editState.codice)}" placeholder="Codice" oninput="editField('codice',this.value)" onkeydown="handleEditKey(event)"></td>
-                <td class="c-desc"><input class="edit-input" value="${escH(editState.descrizione)}" placeholder="Descrizione" oninput="editField('descrizione',this.value)" onkeydown="handleEditKey(event)"></td>
+                <td class="c-desc"><input class="edit-input" value="${escH(pa?pa.descrizione||editState.descrizione:editState.descrizione)}" placeholder="Descrizione"${roD} oninput="editField('descrizione',this.value)" onkeydown="handleEditKey(event)"></td>
                 <td style="text-align:center"><input class="edit-input mono-in" value="${editState.qta}" type="number" min="1" style="width:54px;text-align:center" oninput="editField('qta',this.value)" onkeydown="handleEditKey(event)"></td>
-                <td style="text-align:right"><input class="edit-input mono-in" value="${editState.prezzo}" type="number" step="0.01" min="0" style="width:80px;text-align:right" oninput="editField('prezzo',this.value)" onkeydown="handleEditKey(event)"></td>
+                <td style="text-align:right"><input class="edit-input mono-in" value="${roP?pa.prezzo:editState.prezzo}" type="number" step="0.01" min="0"${roP} style="width:80px;text-align:right${roP?';background:#f1f5f9;color:#64748b':''}" oninput="editField('prezzo',this.value)" onkeydown="handleEditKey(event)"></td>
                 <td style="text-align:center"><span class="pill ${it.fatto?'p-done':'p-todo'}">${it.fatto?'Fatto':'Da fare'}</span></td>
                 <td class="c-act" style="text-align:right">
                     <div style="display:flex;gap:6px;justify-content:flex-end">
@@ -456,7 +503,7 @@ function rEmp(){
                     <span class="f-l">Codice</span>
                     <div class="ac-wrap">
                         <input id="f-cod" class="f-i mono" placeholder="Es: 7599" autocomplete="off"
-                            oninput="acInput(this.value,'cod')"
+                            oninput="acInput(this.value,'cod');bloccaDaAnagrafica()"
                             onkeydown="acKey(event,'cod');handleAddKey(event)">
                         <div class="ac-drop" id="ac-drop-cod"></div>
                     </div>
@@ -473,6 +520,7 @@ function rEmp(){
                 <div class="f-g"><span class="f-l">Qtà</span><input id="f-qta" class="f-i mono" type="number" min="1" value="1" style="text-align:center" onkeydown="handleAddKey(event)"></div>
                 <div class="f-g"><span class="f-l">Prezzo €</span><input id="f-prezzo" class="f-i mono" type="number" step="0.01" min="0" placeholder="0.00" style="text-align:right" onkeydown="handleAddKey(event)"></div>
             </div>
+            <div id="f-nota-anag" style="display:none;margin-top:8px;font-size:12px;color:#64748b"><i class="fas fa-lock" style="margin-right:5px"></i>Descrizione e prezzo vengono dall'anagrafica prodotti: li può cambiare solo l'admin.</div>
             <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
                 <button onclick="addItem()" data-tip="Salva il nuovo prezzo da fare" style="background:var(--red);color:#fff;border:none;padding:10px 18px;border-radius:10px;font-size:12px;font-weight:800;cursor:pointer" onmouseover="this.style.background='var(--red-dark)'" onmouseout="this.style.background='var(--red)'"><i class="fas fa-plus"></i> Aggiungi</button>
                 <button onclick="toggleAF()" style="background:var(--s100);color:var(--s500);border:none;padding:10px 14px;border-radius:10px;font-size:12px;font-weight:800;cursor:pointer">Annulla</button>
