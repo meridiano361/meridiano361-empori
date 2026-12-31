@@ -389,7 +389,7 @@
   <div class="box" id="box-dacreare" style="display:none">
     <details>
       <summary class="dc-sum">📦 Prodotti da creare in anagrafica (<span id="dc-n">0</span>)</summary>
-      <div class="muted" style="margin:6px 0 8px">Contati come "NON IN APP". Crea il prodotto: i conteggi si collegano da soli entro un minuto.</div>
+      <div class="muted" id="dc-info" style="margin:6px 0 8px">Contati come "NON IN APP". Crea il prodotto: i conteggi si collegano da soli entro un minuto.</div>
       <div id="dc-lista"></div>
     </details>
   </div>
@@ -552,6 +552,13 @@ function renderDaCreare() {
   box.style.display = arr.length ? '' : 'none';
   if (!arr.length) return;
   document.getElementById('dc-n').textContent = arr.length;
+  // Solo l'admin può creare prodotti in anagrafica: il responsabile inventario deve avvisarlo
+  const admin = !!INV.isAdmin;
+  document.getElementById('dc-info').innerHTML = admin
+    ? 'Contati come "NON IN APP". Crea il prodotto: i conteggi si collegano da soli entro un minuto.'
+    : `Contati come "NON IN APP". <b>Solo l'amministratore può creare i prodotti in anagrafica, e non sa che questi mancano: contattalo tu</b> e mandagli l'elenco. Quando li avrà creati, i conteggi si collegheranno da soli.
+       <div style="margin-top:8px"><button class="btn-s" id="dc-copia" onclick="copiaDaCreare()">⧉ Copia elenco da mandare all'admin</button></div>`;
+  window._dcArr = arr;
   document.getElementById('dc-lista').innerHTML = arr.map(x => {
     // barcode uguale al codice = scritto per sbaglio: non lo passiamo all'anagrafica
     const bcOk = x.bc && up(x.bc) !== up(x.cod) ? x.bc : '';
@@ -561,9 +568,18 @@ function renderDaCreare() {
     return `<div class="dc-row">
       <div style="flex:1;min-width:0"><div class="it-desc">${esc(x.desc || 'Senza descrizione')}</div>
       <div class="it-meta">${esc(x.cod)} · ${bcInfo} · ${INV.num(x.pz)} pz · ${esc([...x.zone].join(', '))} · contato da ${esc([...x.chi].join(', '))}</div></div>
-      <a class="btn-s" href="${url}">＋ Crea in anagrafica</a>
+      ${admin ? `<a class="btn-s" href="${url}">＋ Crea in anagrafica</a>` : '<span class="dc-warn" style="white-space:nowrap">da creare dall\'admin</span>'}
     </div>`;
   }).join('');
+}
+async function copiaDaCreare() {
+  const arr = window._dcArr || [];
+  const testo = `Ciao, nell'inventario "${inv.titolo || ''}" (${inv.emporio}) abbiamo contato ${arr.length} prodott${arr.length === 1 ? 'o' : 'i'} che non ${arr.length === 1 ? 'è' : 'sono'} in anagrafica. Puoi crearl${arr.length === 1 ? 'o' : 'i'}?\n\n` +
+    arr.map(x => `- ${x.desc || 'Senza descrizione'} · codice ${x.cod || '—'}${x.bc && up(x.bc) !== up(x.cod) ? ' · barcode ' + x.bc : ''}`).join('\n');
+  try { await navigator.clipboard.writeText(testo); }
+  catch (_) { const t = document.createElement('textarea'); t.value = testo; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  const b = document.getElementById('dc-copia');
+  if (b) { b.textContent = '✓ Copiato: incollalo in un messaggio all\'admin'; setTimeout(() => { b.textContent = '⧉ Copia elenco da mandare all\'admin'; }, 2500); }
 }
 
 async function ricarica() {

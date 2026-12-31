@@ -294,7 +294,7 @@ function renderAnag() {
     <summary>📦 ${n} prodott${n === 1 ? 'o' : 'i'} del file Amshop non ${n === 1 ? 'è' : 'sono'} nell'anagrafica prodotti <span style="font-weight:600;color:#a21caf">· ${anagAperto ? 'nascondi' : 'vedi'}</span></summary>
     <div class="muted" style="margin-top:8px">${INV.isAdmin
       ? 'Il confronto funziona lo stesso, ma senza anagrafica questi prodotti non si trovano cercandoli durante la conta. <b>Crea in anagrafica</b> apre la scheda nuova già compilata con i dati di Amshop: controlla e salva, e torni qui da solo.'
-      : 'Il confronto funziona lo stesso. L\'amministratore è stato avvisato e li inserirà nell\'anagrafica prodotti.'}</div>
+      : 'Il confronto funziona lo stesso. <b>Solo l\'amministratore può creare i prodotti in anagrafica: contattalo tu</b> e mandagli l\'elenco, altrimenti non sa che mancano. <div style="margin-top:8px"><button class="btn-s" id="anag-copia" onclick="copiaNonAnag()">⧉ Copia elenco da mandare all\'admin</button></div>'}</div>
     <div class="anag-l">${righeHtml}</div>
   </details>`;
   if (anagAperto && location.hash === '#anagrafica') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100); }
@@ -308,6 +308,17 @@ document.addEventListener('visibilitychange', async () => {
   _anagCheckAt = Date.now();
   await controllaAnagrafica(); calcola(); render();
 });
+
+// Testo pronto da incollare in un messaggio all'admin con i prodotti da creare in anagrafica
+async function copiaNonAnag() {
+  const n = nonAnag.length;
+  const testo = `Ciao, nel confronto Amshop dell'inventario "${inv.titolo || ''}" (${inv.emporio}) ci ${n === 1 ? 'è 1 prodotto che non è' : `sono ${n} prodotti che non sono`} in anagrafica. Puoi crearl${n === 1 ? 'o' : 'i'}?\n\n` +
+    nonAnag.map(x => `- ${x.descrizione || 'Senza descrizione'} · codice ${x.codice || '—'}${x.barcode && U(x.barcode) !== U(x.codice) ? ' · barcode ' + x.barcode : ''}`).join('\n');
+  try { await navigator.clipboard.writeText(testo); }
+  catch (_) { const t = document.createElement('textarea'); t.value = testo; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  const b = document.getElementById('anag-copia');
+  if (b) { b.textContent = '✓ Copiato: incollalo in un messaggio all\'admin'; setTimeout(() => { b.textContent = '⧉ Copia elenco da mandare all\'admin'; }, 2500); }
+}
 
 // dopo un'importazione: una sola notifica agli amministratori, se manca qualcosa in anagrafica
 async function avvisaAdminAnag() {
