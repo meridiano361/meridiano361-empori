@@ -1080,7 +1080,13 @@ function onFileSelected(input){
   reader.onload=(e)=>{
     try{
       let headers,rows;
-      if(isCsv){({headers,rows}=parseCSV(e.target.result||''));}
+      if(isCsv){
+        // i file esportati dal gestionale sono spesso Latin-1/Windows-1252: senza questo si perdono le lettere accentate (TÈ, CAFFÈ)
+        const buf=e.target.result;
+        let txt=new TextDecoder('utf-8',{fatal:false}).decode(buf);
+        if(txt.includes('\uFFFD'))txt=new TextDecoder('windows-1252').decode(buf);
+        ({headers,rows}=parseCSV(txt||''));
+      }
       else{
         if(typeof XLSX==='undefined')throw new Error('Libreria XLSX non caricata. Ricarica la pagina.');
         const wb=XLSX.read(e.target.result,{type:'array'});
@@ -1109,8 +1115,7 @@ function onFileSelected(input){
       document.getElementById('modal-import').classList.add('show');
     }catch(err){alert('Errore elaborazione file:\n'+err.message);}
   };
-  if(isCsv)reader.readAsText(file,'UTF-8');
-  else reader.readAsArrayBuffer(file);
+  reader.readAsArrayBuffer(file);
 }
 
 async function confirmImport(){
