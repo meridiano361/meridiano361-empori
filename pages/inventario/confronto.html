@@ -104,6 +104,10 @@
     .tab .big{font-size:18px;font-weight:900;color:var(--S);background:#fef2f2;border:2px solid var(--R);border-radius:9px;padding:1px 10px;display:inline-block}
     .tab tr.fatto td{background:#f0fdf4}
     .tab tr.fatto .t-desc{color:#64748b;text-decoration:line-through}
+    /* ultimo spuntato, lasciato visibile con "Nascondi già inseriti" */
+    .row.fatto.ultimo{background:#e5e7eb;border-color:#cbd5e1}
+    .tab tr.fatto.ultimo td{background:#e5e7eb}
+    .row.fatto.ultimo .desc::after,.tab tr.fatto.ultimo .t-desc::after{content:'ultimo fatto';display:inline-block;margin-left:6px;padding:2px 7px;border-radius:6px;background:#6b7280;color:#fff;font-size:10px;font-weight:800;text-decoration:none;vertical-align:middle;text-transform:uppercase;letter-spacing:.04em}
     .tab .btn-zero{width:auto;padding:7px 10px}
     .ver-az{display:flex;gap:6px;flex-shrink:0}
     .sel-ver{position:sticky;top:56px;z-index:15;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#eef2ff;border:1.5px solid #c7d2fe;border-radius:12px;padding:8px 12px;margin-bottom:8px}
@@ -472,7 +476,9 @@ function render() {
   const q = document.getElementById('q').value.trim().toLowerCase();
   const nasc = vista === 'ins' && document.getElementById('nascondi-fatti').checked;
   aggiornaCtrlOrdine();
-  const lista = filtrate(q).filter(v => !(nasc && v.inserito));
+  // con "Nascondi già inseriti" resta visibile (in grigio) solo l'ultimo spuntato, finché non spunti il successivo
+  const lista = filtrate(q).filter(v => !(nasc && v.inserito && v.chiave !== _ultimoIns));
+  _nascIns = nasc;
   const el = document.getElementById('lista');
   if (!lista.length) { el.innerHTML = `<div class="empty">${q ? 'Nessun risultato.' : 'Niente in questa lista.'}</div>`; return; }
   const max = 300;
@@ -529,7 +535,7 @@ function tabellaHtml(lista) {
 function rigaTab(v) {
   const i = voci.indexOf(v);
   const p = partiRiga(v, i);
-  return `<tr class="${v.cat === 'ins' && v.inserito ? 'fatto' : ''}${v.cat === 'ver' && _selVer.has(v.chiave) ? ' sel' : ''}">
+  return `<tr class="${v.cat === 'ins' && v.inserito ? 'fatto' : ''}${_nascIns && v.inserito && v.chiave === _ultimoIns ? ' ultimo' : ''}${v.cat === 'ver' && _selVer.has(v.chiave) ? ' sel' : ''}">
     ${vista === 'ver' ? `<td>${v.cat === 'ver' ? chkVer(v) : ''}</td>` : ''}
     <td><div class="t-desc">${esc(v.descrizione || '(senza descrizione)')}${p.tags}</div></td>
     <td class="t-mono">${v.codice ? `<button class="cp" title="Copia il codice, poi incollalo in Amshop" onclick="copiaCodice(this, ${i})"><b>${esc(v.codice)}</b> <span class="cp-i">⧉ copia</span></button>` : '—'}</td>
@@ -565,7 +571,7 @@ function rigaHtml(v) {
   const i = voci.indexOf(v);
   const { tags, qty, azione } = partiRiga(v, i);
   const sel = v.cat === 'ver' && _selVer.has(v.chiave);
-  return `<div class="row${v.cat === 'ins' && v.inserito ? ' fatto' : ''}${sel ? ' sel' : ''}">
+  return `<div class="row${v.cat === 'ins' && v.inserito ? ' fatto' : ''}${_nascIns && v.inserito && v.chiave === _ultimoIns ? ' ultimo' : ''}${sel ? ' sel' : ''}">
     ${v.cat === 'ver' ? chkVer(v) : ''}
     <div style="flex:1;min-width:0">
       <div class="desc">${esc(v.descrizione || '(senza descrizione)')}${tags}</div>
@@ -584,6 +590,7 @@ async function copiaCodice(btn, i) {
 function setVista(k) { vista = k; try { sessionStorage.setItem('inv_conf_vista_' + ID, k); } catch (_) {} render(); }
 
 /* ── Stato differenze ── */
+let _ultimoIns = null, _nascIns = false;   // ultimo prodotto spuntato "Fatto in Amshop"
 async function salvaStato(v, campi) {
   const prec = diffStato.get(v.chiave) || {};
   const rec = { sessione_id: ID, chiave: v.chiave, zero_confermato: !!prec.zero_confermato, inserito: !!prec.inserito, ...campi, updated_at: new Date().toISOString(), updated_by: INV.nome };
@@ -594,7 +601,11 @@ async function salvaStato(v, campi) {
 }
 async function setInserito(i, val) {
   const v = voci[i]; if (!v) return;
-  if (await salvaStato(v, { inserito: val })) { v.inserito = val; render(); }
+  if (await salvaStato(v, { inserito: val })) {
+    v.inserito = val;
+    if (val) _ultimoIns = v.chiave; else if (_ultimoIns === v.chiave) _ultimoIns = null;
+    render();
+  }
 }
 async function setZero(i, val) {
   const v = voci[i]; if (!v) return;
