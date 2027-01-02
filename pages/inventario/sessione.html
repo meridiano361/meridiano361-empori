@@ -117,6 +117,15 @@
     .dc-sum{cursor:pointer;font-weight:800;color:#9a3412;font-size:14px}
     .dc-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #fde6cc}
     .dc-row .btn-s{text-decoration:none;flex-shrink:0}
+    .dc-item{border-top:1px solid #fde6cc;padding-bottom:8px}
+    .dc-item .dc-row{border-top:none}
+    .sim-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px;margin:4px 0 8px}
+    .dc-sim{margin:0 0 0 12px}
+    .sim-tit{font-size:12px;font-weight:700;color:#9a3412;margin:2px 0 4px}
+    .sim-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px dashed #e2e8f0}
+    .sim-tit+.sim-row{border-top:none}
+    .sim-row .btn-s{flex-shrink:0}
+    .sim-box details summary{cursor:pointer;font-size:12px;font-weight:700;color:#475569;padding:4px 0}
     .it-main{flex:1;min-width:0}
     .exp-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px}
     .exp-lbl{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--G)}
@@ -210,7 +219,7 @@
     @media (min-width:641px){ #box-zona .zona-head{flex-basis:100%} #box-zona .zb-spacer{display:none} #box-zona #btn-fine-zona,#box-zona #btn-riapri-zona{margin-left:auto} }
     @media (max-width:640px){ #box-zona .zona-bar .btn-s,#box-zona .zona-bar .btn-v{padding:13px 8px;font-size:14px;border-radius:12px} #box-zona .zona-nome{font-size:20px}
       /* "Ho finito questa zona": grande e ben visibile come "Scansiona codice a barre" */
-      #box-zona .zona-bar #btn-fine-zona{grid-column:1/-1;background:var(--V);padding:17px 12px;font-size:16px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;border-radius:14px;box-shadow:0 3px 10px rgba(22,163,74,.3)}
+      #box-zona .zona-bar #btn-fine-zona{grid-column:1/-1;background:#111;padding:17px 12px;font-size:16px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;border-radius:14px;box-shadow:0 3px 10px rgba(0,0,0,.25)}
       #box-zona .zona-bar #btn-fine-zona:active{transform:scale(.98)} }
     .btn-scan-big{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;background:var(--R);color:#fff;border:none;border-radius:14px;padding:15px 14px;font-family:inherit;font-size:15px;font-weight:900;letter-spacing:.04em;cursor:pointer;box-shadow:0 3px 10px rgba(181,69,58,.28)}
     .btn-scan-big:active{transform:scale(.98)}
@@ -366,15 +375,16 @@
       <div id="p-nuovo" style="display:none">
         <div style="font-size:12px;color:#9a3412;background:#fff7ed;border-radius:10px;padding:8px 10px;margin-bottom:8px">Prodotto non presente nell'app: registralo comunque. Scrivi il <b>codice</b> e il <b>codice a barre</b> (i numeri sotto le barre dell'etichetta). Se il codice a barre non c'è, dichiaralo qui sotto. L'amministratore riceverà una notifica per creare il prodotto.</div>
         <div class="row2">
-          <div><label class="lbl">Codice *</label><input class="inp" id="n-cod" autocomplete="off" oninput="this.value=this.value.toUpperCase()"></div>
-          <div><label class="lbl">Codice a barre *</label><input class="inp" id="n-bc" autocomplete="off" inputmode="numeric" placeholder="es. 8012345678901"></div>
+          <div><label class="lbl">Codice *</label><input class="inp" id="n-cod" autocomplete="off" oninput="this.value=this.value.toUpperCase();mostraSimiliNuovo()"></div>
+          <div><label class="lbl">Codice a barre *</label><input class="inp" id="n-bc" autocomplete="off" inputmode="numeric" placeholder="es. 8012345678901" oninput="mostraSimiliNuovo()"></div>
         </div>
         <div class="bcs-scelta">
           <label><input type="radio" name="n-bcs" value="" checked onchange="cambiaBcs()"> Ho scritto il codice a barre</label>
           <label><input type="radio" name="n-bcs" value="non_trovato" onchange="cambiaBcs()"> Non lo trovo sull'etichetta</label>
           <label><input type="radio" name="n-bcs" value="non_esiste" onchange="cambiaBcs()"> Il prodotto non ha codice a barre</label>
         </div>
-        <div style="margin-bottom:8px"><label class="lbl">Descrizione</label><input class="inp" id="n-desc" autocomplete="off" placeholder="es. Sapone artigianale lavanda"></div>
+        <div style="margin-bottom:8px"><label class="lbl">Descrizione</label><input class="inp" id="n-desc" autocomplete="off" placeholder="es. Sapone artigianale lavanda" oninput="mostraSimiliNuovo()"></div>
+        <div id="n-simili"></div>
       </div>
       <label class="lbl" style="text-align:center">Quantità — tocca il numero per cambiarlo</label>
       <input class="inp qty-big" id="p-qty" type="number" min="0" step="any" inputmode="decimal" value="1"
@@ -561,19 +571,113 @@ function renderDaCreare() {
     ? 'Contati come "NON IN APP". Crea il prodotto: i conteggi si collegano da soli entro un minuto.'
     : `Contati come "NON IN APP". <b>Solo l'admin può creare prodotti in anagrafica. Contattalo per crearli prima di chiudere l'inventario.</b> Quando li avrà creati, i conteggi si collegheranno da soli.
        <div style="margin-top:8px"><button class="btn-s" id="dc-copia" onclick="copiaDaCreare()">⧉ Copia elenco da mandare all'admin</button></div>`;
+  // l'aggiornamento automatico (ogni 20 s) non deve chiudere la ricerca aperta né cancellare quello che si sta scrivendo
+  const prima = {};
+  (window._dcArr || []).forEach((x, i) => {
+    const d = document.querySelector(`#dc-lista .dc-item:nth-child(${i + 1}) details`), q = document.getElementById('dc-q' + i);
+    if (d && d.open) prima[up(x.bc) + '|' + up(x.cod)] = { q: q ? q.value : '', focus: q && document.activeElement === q };
+  });
   window._dcArr = arr;
-  document.getElementById('dc-lista').innerHTML = arr.map(x => {
+  const lista = document.getElementById('dc-lista');
+  lista.innerHTML = arr.map((x, i) => {
     // barcode uguale al codice = scritto per sbaglio: non lo passiamo all'anagrafica
     const bcOk = x.bc && up(x.bc) !== up(x.cod) ? x.bc : '';
     const url = '/impostazioni.html?section=prodotti&nuovo=1&codice=' + encodeURIComponent(x.cod) + '&barcode=' + encodeURIComponent(bcOk) + '&descrizione=' + encodeURIComponent(x.desc) + '&torna=' + encodeURIComponent(location.pathname + location.search);
     const bcInfo = bcOk ? esc(bcOk)
       : `<span class="dc-warn">${x.bcs === 'non_esiste' ? 'senza codice a barre' : x.bcs === 'non_trovato' ? 'codice a barre non trovato' : 'codice a barre da verificare'}</span>`;
-    return `<div class="dc-row">
+    const sim = simili(x.cod, x.bc, x.desc, 3);
+    return `<div class="dc-item"><div class="dc-row">
       <div style="flex:1;min-width:0"><div class="it-desc">${esc(x.desc || 'Senza descrizione')}</div>
       <div class="it-meta">${esc(x.cod)} · ${bcInfo} · ${INV.num(x.pz)} pz · ${esc([...x.zone].join(', '))} · contato da ${esc([...x.chi].join(', '))}</div></div>
       ${admin ? `<a class="btn-s" href="${url}">＋ Crea in anagrafica</a>` : '<span class="dc-warn" style="white-space:nowrap">da creare dall\'admin</span>'}
-    </div>`;
+    </div>
+    <div class="sim-box dc-sim">
+      ${sim.length ? `<div class="sim-tit">Forse è già in anagrafica (codice scritto incompleto o sbagliato):</div>${sim.map(p => simRiga(i, p)).join('')}` : ''}
+      <details><summary>🔍 ${sim.length ? 'Non è nessuno di questi: cerca' : 'Esiste già? Cercalo e collegalo'}</summary>
+        <input class="inp" id="dc-q${i}" placeholder="Nome, codice o codice a barre" autocomplete="off" oninput="cercaCollega(${i})" style="margin-top:6px">
+        <div id="dc-r${i}"></div></details>
+    </div></div>`;
   }).join('');
+  arr.forEach((x, i) => {
+    const s = prima[up(x.bc) + '|' + up(x.cod)]; if (!s) return;
+    lista.querySelectorAll('.dc-item')[i].querySelector('details').open = true;
+    const q = document.getElementById('dc-q' + i); q.value = s.q; if (s.q) cercaCollega(i);
+    if (s.focus) q.focus();
+  });
+}
+/* ── Prodotti simili: codice o barcode scritti incompleti o con una cifra sbagliata ── */
+const soloAlfa = s => up(s).replace(/[^A-Z0-9]/g, '');
+// differiscono al massimo di un carattere (uno in più, in meno o diverso)?
+function quasiUguali(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
+}
+function simili(cod, bc, desc, max = 4) {
+  const scritti = [soloAlfa(cod), soloAlfa(bc)].filter(s => s.length >= 4);
+  const parole = String(desc || '').toLowerCase().split(/[^a-zà-ú0-9]+/).filter(w => w.length >= 3);
+  const out = [];
+  catalogo.forEach(p => {
+    const suoi = [soloAlfa(p.codice), soloAlfa(p.barcode)].filter(s => s.length >= 4);
+    let punti = 0;
+    scritti.forEach(s => suoi.forEach(t => {
+      if (s === t) punti = Math.max(punti, 10);
+      else if (t.includes(s) || s.includes(t)) punti = Math.max(punti, 6);      // incompleto (o con cifre in più)
+      else if (s.length >= 6 && quasiUguali(s, t)) punti = Math.max(punti, 5);  // una cifra sbagliata
+    }));
+    if (parole.length) {
+      const d = String(p.descrizione || '').toLowerCase();
+      const n = parole.filter(w => d.includes(w)).length;
+      if (n === parole.length) punti += 3; else if (n >= 2) punti += 1;
+    }
+    if (punti >= 3) out.push([punti, p]);
+  });
+  return out.sort((a, b) => b[0] - a[0]).slice(0, max).map(x => x[1]);
+}
+const metaProd = p => esc([p.codice, p.barcode].filter(Boolean).join(' · ')) + (p.prezzo != null ? ' · € ' + Number(p.prezzo).toFixed(2).replace('.', ',') : '');
+// operatore: mentre registra un prodotto "non nell'app" gli mostriamo quelli che gli somigliano
+function mostraSimiliNuovo() {
+  const el = document.getElementById('n-simili'); if (!el) return;
+  const s = simili(document.getElementById('n-cod').value, document.getElementById('n-bc').value, document.getElementById('n-desc').value);
+  el.innerHTML = s.length ? `<div class="sim-box"><div class="sim-tit">⚠️ Forse è già nell'app? Controlla il codice sull'etichetta:</div>` +
+    s.map(p => `<div class="sim-row"><div style="flex:1;min-width:0"><div class="it-desc">${esc(p.descrizione)}</div><div class="it-meta">${metaProd(p)}</div></div>
+      <button class="btn-s" onclick="usaSimile(${p.id})">È questo</button></div>`).join('') + '</div>' : '';
+}
+function usaSimile(id) {
+  const qty = document.getElementById('p-qty').value;
+  scegliProdotto(id);
+  document.getElementById('p-qty').value = qty;
+}
+// responsabile inventario / admin: collega i conteggi "NON IN APP" a un prodotto già in anagrafica
+function righeDaCreare(x) {
+  const k = up(x.bc) + '|' + up(x.cod);
+  return righe.filter(r => !r.prodotto_id && r.id > 0 && up(r.codice_barre) + '|' + up(r.codice_articolo) === k);
+}
+function cercaCollega(i) {
+  const q = (document.getElementById('dc-q' + i).value || '').trim().toLowerCase();
+  const el = document.getElementById('dc-r' + i);
+  if (q.length < 2) { el.innerHTML = ''; return; }
+  const parole = q.split(/\s+/);
+  const hit = catalogo.filter(p => parole.every(w => ((p.descrizione || '') + ' ' + (p.codice || '') + ' ' + (p.barcode || '')).toLowerCase().includes(w))).slice(0, 8);
+  el.innerHTML = hit.length ? hit.map(p => simRiga(i, p)).join('') : '<div class="muted" style="padding:6px 0">Nessun prodotto trovato.</div>';
+}
+const simRiga = (i, p) => `<div class="sim-row"><div style="flex:1;min-width:0"><div class="it-desc">${esc(p.descrizione)}</div><div class="it-meta">${metaProd(p)}</div></div>
+  <button class="btn-s" onclick="collegaDaCreare(${i}, ${p.id})">🔗 Collega</button></div>`;
+async function collegaDaCreare(i, pid) {
+  const x = (window._dcArr || [])[i], p = catalogo.find(c => c.id === pid); if (!x || !p) return;
+  const rr = righeDaCreare(x);
+  if (!rr.length) { alert('Questi conteggi non sono ancora stati inviati: riprova tra poco.'); return; }
+  if (!confirm(`Collegare ${rr.length === 1 ? 'il conteggio' : 'i ' + rr.length + ' conteggi'} di "${x.desc || x.cod}" (${[x.cod, x.bc].filter(Boolean).join(' · ')}) al prodotto\n\n"${p.descrizione}" (${[p.codice, p.barcode].filter(Boolean).join(' · ')})?\n\nCodice e codice a barre scritti dall'operatore verranno sostituiti con quelli dell'anagrafica.`)) return;
+  const upd = { prodotto_id: p.id, descrizione: p.descrizione || null, codice_articolo: p.codice || null, codice_barre: p.barcode || null, barcode_stato: null };
+  const { error } = await db.from('inventario_righe').update(upd).in('id', rr.map(r => r.id)).is('prodotto_id', null);
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
+  await ricarica();
 }
 async function copiaDaCreare() {
   const arr = window._dcArr || [];
@@ -1037,6 +1141,7 @@ function prodottoNuovo() {
   document.getElementById('n-cod').value = /^\d{6,}$/.test(v) ? '' : up(v).slice(0, 40);
   document.getElementById('n-desc').value = '';
   document.querySelector('input[name="n-bcs"][value=""]').checked = true; cambiaBcs();
+  mostraSimiliNuovo();
   apriPanel();
   document.getElementById(document.getElementById('n-cod').value ? 'n-bc' : 'n-cod').focus();
 }
