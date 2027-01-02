@@ -100,6 +100,18 @@
     .tab tr.fatto td{background:#f0fdf4}
     .tab tr.fatto .t-desc{color:#64748b;text-decoration:line-through}
     .tab .btn-zero{width:auto;padding:7px 10px}
+    .ver-az{display:flex;gap:6px;flex-shrink:0}
+    .btn-trovato{flex-shrink:0;background:#ecfdf5;color:#065f46;border:1.5px solid #a7f3d0;border-radius:10px;padding:10px 10px;font-size:12px;font-weight:800;cursor:pointer;width:104px;line-height:1.2;font-family:inherit}
+    .tab .btn-trovato{width:auto;padding:7px 10px}
+    @media (max-width:520px){ .ver-az{flex-direction:column} .btn-trovato,.btn-zero{width:96px} }
+    .ov-tr{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.5);display:none;align-items:center;justify-content:center;padding:16px}
+    .ov-tr.open{display:flex}
+    .ov-tr .bx{background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+    .ov-tr .lb{display:block;font-size:11px;font-weight:800;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 5px}
+    .ov-tr .in{width:100%;border:1.5px solid #e2e8f0;border-radius:10px;padding:11px 12px;font-size:16px;font-family:inherit;box-sizing:border-box;background:#f8fafc}
+    .ov-tr .qrow{display:flex;align-items:center;gap:8px}
+    .ov-tr .qb{width:46px;height:46px;border-radius:12px;border:1.5px solid #e2e8f0;background:#fff;font-size:22px;font-weight:800;cursor:pointer;color:#334155}
+    .ov-tr .qrow .in{text-align:center;font-size:22px;font-weight:900}
     @media (max-width:640px){
       .wrap{padding:10px}
       .box{padding:13px 12px}
@@ -214,6 +226,24 @@
     <div style="display:flex;gap:8px;margin-top:14px">
       <button class="btn-s" style="flex:1;padding:13px" onclick="document.getElementById('ov-imp').classList.remove('open')">Annulla</button>
       <button class="btn-p" id="btn-imp-ok" style="flex:2" onclick="confermaImport()">✓ Importa</button>
+    </div>
+  </div>
+</div>
+
+<!-- Da verificare → prodotto trovato: aggiungi il conteggio -->
+<div id="ov-trovato" class="ov-tr" onclick="if(event.target===this)chiudiTrovato()">
+  <div class="bx">
+    <div style="font-size:12px;font-weight:800;color:#065f46;text-transform:uppercase;letter-spacing:.06em">＋ Prodotto trovato</div>
+    <div id="tr-nome" style="font-size:16px;font-weight:800;color:#1e293b;margin-top:6px"></div>
+    <div id="tr-meta" style="font-size:12px;color:#64748b;margin-top:3px"></div>
+    <label class="lb">Quantità contata</label>
+    <div class="qrow"><button class="qb" onclick="trQta(-1)">−</button><input id="tr-qta" class="in" inputmode="decimal" onkeydown="if(event.key==='Enter')salvaTrovato()"><button class="qb" onclick="trQta(1)">+</button></div>
+    <label class="lb">In quale zona</label>
+    <select id="tr-zona" class="in"></select>
+    <div style="font-size:12px;color:#64748b;margin-top:10px;line-height:1.45">Il conteggio viene aggiunto all'inventario come se fosse stato contato in quella zona. Il prodotto esce da «Da verificare».</div>
+    <div style="display:flex;gap:10px;margin-top:16px">
+      <button onclick="chiudiTrovato()" style="flex:1;border:1.5px solid #e2e8f0;background:#fff;border-radius:10px;padding:12px;font-size:14px;font-weight:700;color:#64748b;cursor:pointer;font-family:inherit">Annulla</button>
+      <button id="tr-ok" onclick="salvaTrovato()" style="flex:1;border:none;background:#059669;color:#fff;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">Aggiungi</button>
     </div>
   </div>
 </div>
@@ -413,7 +443,7 @@ function render() {
   document.getElementById('btn-zero-tutti').style.display = vista === 'ver' && cnt.ver ? '' : 'none';
   document.getElementById('hint').innerHTML = {
     ins: 'In Amshop (modalità <b>assoluta</b>) scrivi il codice e la <b>quantità contata</b> evidenziata, poi spunta ✓ qui.',
-    ver: 'Prodotti che in Amshop risultano presenti ma <b>nessuno ha contato</b>. Cercali: se li trovi, contali normalmente in una zona; se non ci sono, premi <b>Confermo 0</b>.',
+    ver: 'Prodotti che in Amshop risultano presenti ma <b>nessuno ha contato</b>. Cercali: se li trovi premi <b>＋ Trovato</b> e scrivi quanti sono; se non ci sono, premi <b>Confermo 0</b>.',
     ok: 'La quantità contata coincide con Amshop: non serve fare nulla.',
     tutti: '',
   }[vista];
@@ -499,7 +529,7 @@ function partiRiga(v, i) {
   let qty, azione = '';
   if (v.cat === 'ver') {
     qty = `<span class="a">Amshop: <b>${INV.num(v.giacenza)}</b> | Inventario:</span><span class="c">nessuno</span>`;
-    azione = `<button class="btn-zero" onclick="setZero(${i},true)">Confermo 0<br><span style="font-weight:600">non c'è</span></button>`;
+    azione = `<div class="ver-az">${inv.stato !== 'chiuso' ? `<button class="btn-trovato" onclick="apriTrovato(${i})">＋ Trovato<br><span style="font-weight:600">aggiungi conteggio</span></button>` : ''}<button class="btn-zero" onclick="setZero(${i},true)">Confermo 0<br><span style="font-weight:600">non c'è</span></button></div>`;
   } else {
     qty = `<span class="a">Amshop: ${INV.num(v.giacenza)} | Inventario:</span><span class="big">${INV.num(v.finale)}</span>${d}`;
     if (v.cat === 'ins') azione = `<button class="chk${v.inserito ? ' on' : ''}" onclick="setInserito(${i},${!v.inserito})"><div class="box2">${v.inserito ? '✓' : ''}</div><span>${v.inserito ? 'Inserito' : 'Fatto in Amshop'}</span></button>`;
@@ -545,6 +575,69 @@ async function setZero(i, val) {
   if (val && !confirm(`"${v.descrizione}"\n\nConfermi che NON c'è (quantità 0)?\nIn Amshop la giacenza ${INV.num(v.giacenza)} andrà portata a 0.`)) return;
   if (await salvaStato(v, { zero_confermato: val, inserito: val ? false : !!(diffStato.get(v.chiave) || {}).inserito })) { calcola(); render(); }
 }
+/* ── "Da verificare": prodotto trovato → aggiungo il conteggio all'inventario ── */
+let _trov = null, _zone = null;
+async function apriTrovato(i) {
+  const v = voci[i]; if (!v) return;
+  _trov = v;
+  if (!_zone) {
+    const { data } = await db.from('inventario_zone').select('id,nome').eq('emporio', inv.emporio).order('nome');
+    _zone = data || [];
+  }
+  const ultima = (() => { try { return parseInt(localStorage.getItem('inv_conf_zona_' + ID)); } catch (_) { return null; } })();
+  document.getElementById('tr-nome').textContent = v.descrizione || '(senza nome)';
+  document.getElementById('tr-meta').textContent = [v.codice, v.barcode && U(v.barcode) !== U(v.codice) ? v.barcode : ''].filter(Boolean).join(' · ') + ' · in Amshop: ' + INV.num(v.giacenza);
+  document.getElementById('tr-zona').innerHTML = _zone.map(z => `<option value="${z.id}"${z.id === ultima ? ' selected' : ''}>${esc(z.nome)}</option>`).join('')
+    + '<option value="nuova">＋ Nuova zona…</option>';
+  if (!_zone.length) document.getElementById('tr-zona').value = 'nuova';
+  document.getElementById('tr-qta').value = v.giacenza > 0 ? v.giacenza : 1;
+  document.getElementById('ov-trovato').classList.add('open');
+  setTimeout(() => document.getElementById('tr-qta').select(), 60);
+}
+function chiudiTrovato() { document.getElementById('ov-trovato').classList.remove('open'); _trov = null; }
+function trQta(d) { const el = document.getElementById('tr-qta'); el.value = Math.max(0, n3((parseFloat(String(el.value).replace(',', '.')) || 0) + d)); }
+async function salvaTrovato() {
+  const v = _trov; if (!v) return;
+  const qta = n3(parseFloat(String(document.getElementById('tr-qta').value).replace(',', '.')));
+  if (!(qta > 0)) { alert('Scrivi la quantità trovata (maggiore di 0). Se non c\'è, usa "Confermo 0".'); return; }
+  const btn = document.getElementById('tr-ok'); btn.disabled = true;
+  try {
+    let zonaId = document.getElementById('tr-zona').value;
+    if (zonaId === 'nuova') {
+      const nome = (prompt('Nome della nuova zona (es. Trovati in verifica):', 'Trovati in verifica') || '').trim();
+      if (!nome) return;
+      const es = _zone.find(z => z.nome.trim().toLowerCase() === nome.toLowerCase());
+      if (es) zonaId = es.id;
+      else {
+        const { data, error } = await db.from('inventario_zone').insert({ emporio: inv.emporio, nome, created_by: INV.nome }).select('id,nome').single();
+        if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
+        _zone.push(data); zonaId = data.id;
+      }
+    }
+    zonaId = parseInt(zonaId);
+    // prodotto in anagrafica (per codice o codice a barre), così il conteggio è collegato
+    let p = null;
+    const cod = String(v.codice || '').trim(), bc = String(v.barcode || '').trim();
+    if (cod) { const { data } = await db.from('prodotti_catalogo').select('id,codice,barcode,descrizione').ilike('codice', cod).limit(1); p = (data || [])[0] || null; }
+    if (!p && bc) { const { data } = await db.from('prodotti_catalogo').select('id,codice,barcode,descrizione').eq('barcode', bc).limit(1); p = (data || [])[0] || null; }
+    const riga = {
+      sessione_id: ID, zona_id: zonaId, quantita: qta, operatore: INV.nome,
+      prodotto_id: p ? p.id : null,
+      codice_articolo: (p && p.codice) || cod || null,
+      codice_barre: (p && p.barcode) || bc || null,
+      descrizione: (p && p.descrizione) || v.descrizione || null,
+      client_uid: 'conf-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    };
+    const { error } = await db.from('inventario_righe').insert(riga);
+    if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
+    try { localStorage.setItem('inv_conf_zona_' + ID, zonaId); } catch (_) {}
+    // se era stato confermato 0 per sbaglio, lo togliamo
+    if (v.zero) await salvaStato(v, { zero_confermato: false });
+    chiudiTrovato();
+    await carica();
+  } finally { btn.disabled = false; }
+}
+
 async function zeroTutti() {
   const lista = filtrate(document.getElementById('q').value.trim().toLowerCase()).filter(v => v.cat === 'ver');
   if (!lista.length) return;
