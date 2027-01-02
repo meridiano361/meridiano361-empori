@@ -121,6 +121,15 @@
     .btn-trovato{flex-shrink:0;background:#ecfdf5;color:#065f46;border:1.5px solid #a7f3d0;border-radius:10px;padding:10px 10px;font-size:12px;font-weight:800;cursor:pointer;width:104px;line-height:1.2;font-family:inherit}
     .tab .btn-trovato{width:auto;padding:7px 10px}
     @media (max-width:520px){ .ver-az{flex-direction:column} .btn-trovato,.btn-zero{width:96px} }
+    .big-ed{cursor:pointer;font-family:inherit;line-height:1.2}
+    .big-ed .ed-i{font-size:.6em;color:#b91c1c;vertical-align:middle}
+    .big-ed:hover{background:#fee2e2}
+    .co-r{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9}
+    .co-z{flex:1;min-width:0;font-size:13px;color:#1e293b}
+    .co-z span{display:block;font-size:11px;color:#94a3b8;margin-top:1px}
+    .co-r .qrow{flex-shrink:0}
+    .ov-tr .co-r .qb{width:40px;height:40px;font-size:20px}
+    .ov-tr .co-r .qrow .in{width:70px;padding:8px 6px;font-size:18px}
     .ov-tr{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.5);display:none;align-items:center;justify-content:center;padding:16px}
     .ov-tr.open{display:flex}
     .ov-tr .bx{background:#fff;border-radius:18px;padding:20px;width:100%;max-width:420px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
@@ -255,6 +264,22 @@
   </div>
 </div>
 
+<!-- Correzione quantità contata -->
+<div id="ov-corr" class="ov-tr" onclick="if(event.target===this)chiudiCorreggi()">
+  <div class="bx">
+    <div style="font-size:12px;font-weight:800;color:#b91c1c;text-transform:uppercase;letter-spacing:.06em">✎ Correggi quantità contata</div>
+    <div id="co-nome" style="font-size:16px;font-weight:800;color:#1e293b;margin-top:6px"></div>
+    <div id="co-meta" style="font-size:12px;color:#64748b;margin-top:3px"></div>
+    <label class="lb">Conteggi per zona</label>
+    <div id="co-righe" style="max-height:46vh;overflow-y:auto"></div>
+    <div id="co-tot" style="font-size:13px;color:#334155;margin-top:12px;background:#f8fafc;border-radius:10px;padding:9px 11px"></div>
+    <div style="display:flex;gap:10px;margin-top:16px">
+      <button onclick="chiudiCorreggi()" style="flex:1;border:1.5px solid #e2e8f0;background:#fff;border-radius:10px;padding:12px;font-size:14px;font-weight:700;color:#64748b;cursor:pointer;font-family:inherit">Annulla</button>
+      <button id="co-ok" onclick="salvaCorreggi()" style="flex:1;border:none;background:#b91c1c;color:#fff;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">Salva correzione</button>
+    </div>
+  </div>
+</div>
+
 <!-- Da verificare → prodotto trovato: aggiungi il conteggio -->
 <div id="ov-trovato" class="ov-tr" onclick="if(event.target===this)chiudiTrovato()">
   <div class="bx">
@@ -300,7 +325,7 @@ async function init() {
 async function carica() {
   const [a, r, d, s] = await Promise.all([
     INV.tutte(() => db.from('inventario_amshop').select('codice,barcode,descrizione,giacenza,prezzo').eq('sessione_id', ID).order('id')),
-    INV.tutte(() => db.from('inventario_righe').select('codice_articolo,codice_barre,descrizione,quantita,prodotto_id,created_at').eq('sessione_id', ID).order('id')),
+    INV.tutte(() => db.from('inventario_righe').select('id,zona_id,operatore,codice_articolo,codice_barre,descrizione,quantita,prodotto_id,created_at').eq('sessione_id', ID).order('id')),
     INV.tutte(() => db.from('inventario_diff').select('*').eq('sessione_id', ID).order('id')),
     db.from('inventario_sessioni').select('*').eq('id', ID).maybeSingle(),
   ]);
@@ -414,6 +439,7 @@ function calcola() {
     const v = map.get(k);
     v.contato = n3(v.contato + (parseFloat(r.quantita) || 0));
     v.contati++;
+    (v.righe = v.righe || []).push(r);   // conteggi di questo prodotto (per la correzione)
     if (!v.descrizione && r.descrizione) v.descrizione = r.descrizione;
   });
   voci = [...map.values()].map(v => {
@@ -542,7 +568,7 @@ function rigaTab(v) {
     <td class="t-mono">${v.barcode && U(v.barcode) !== U(v.codice) ? esc(v.barcode) : ''}</td>
     <td class="r" style="white-space:nowrap">${euro(v.prezzo)}</td>
     <td class="r">${INV.num(v.giacenza)}</td>
-    <td class="c">${v.cat === 'ver' ? '<span style="color:#94a3b8">nessuno</span>' : `<span class="big">${INV.num(v.finale)}</span>`}</td>
+    <td class="c">${v.cat === 'ver' ? '<span style="color:#94a3b8">nessuno</span>' : bigQta(v, i)}</td>
     <td class="c">${p.d}</td>
     <td class="c">${p.azione}</td></tr>`;
 }
@@ -561,7 +587,7 @@ function partiRiga(v, i) {
     qty = `<span class="a">Amshop: <b>${INV.num(v.giacenza)}</b> | Inventario:</span><span class="c">nessuno</span>`;
     azione = `<div class="ver-az">${inv.stato !== 'chiuso' ? `<button class="btn-trovato" onclick="apriTrovato(${i})">＋ Trovato<br><span style="font-weight:600">aggiungi conteggio</span></button>` : ''}<button class="btn-zero" onclick="setZero(${i},true)">Confermo 0<br><span style="font-weight:600">non c'è</span></button></div>`;
   } else {
-    qty = `<span class="a">Amshop: ${INV.num(v.giacenza)} | Inventario:</span><span class="big">${INV.num(v.finale)}</span>${d}`;
+    qty = `<span class="a">Amshop: ${INV.num(v.giacenza)} | Inventario:</span>${bigQta(v, i)}${d}`;
     if (v.cat === 'ins') azione = `<button class="chk${v.inserito ? ' on' : ''}" onclick="setInserito(${i},${!v.inserito})"><div class="box2">${v.inserito ? '✓' : ''}</div><span>${v.inserito ? 'Inserito' : 'Fatto in Amshop'}</span></button>`;
     if (v.zero && !v.inserito) azione = `<div class="zwrap">${azione}<button class="btn-undo" onclick="setZero(${i},false)">↺ annulla 0</button></div>`;
   }
@@ -588,6 +614,67 @@ async function copiaCodice(btn, i) {
   if (ic) { ic.textContent = '✓ copiato'; btn.classList.add('ok'); setTimeout(() => { ic.textContent = '⧉ copia'; btn.classList.remove('ok'); }, 1500); }
 }
 function setVista(k) { vista = k; try { sessionStorage.setItem('inv_conf_vista_' + ID, k); } catch (_) {} render(); }
+
+/* ── Correzione della quantità contata (responsabile inventario / admin) ── */
+function puoCorreggere(v) { return inv.stato !== 'chiuso' && INV.puoGestire(inv.emporio) && v.righe && v.righe.length; }
+function bigQta(v, i) {
+  if (!puoCorreggere(v)) return `<span class="big">${INV.num(v.finale)}</span>`;
+  return `<button class="big big-ed" title="Correggi la quantità contata" onclick="apriCorreggi(${i})">${INV.num(v.finale)} <span class="ed-i">✎</span></button>`;
+}
+let _corr = null;
+async function apriCorreggi(i) {
+  const v = voci[i]; if (!v || !puoCorreggere(v)) return;
+  if (!_zone) { const { data } = await db.from('inventario_zone').select('id,nome').eq('emporio', inv.emporio).order('nome'); _zone = data || []; }
+  _corr = v;
+  const nomeZona = id => (_zone.find(z => z.id === id) || {}).nome || 'Senza zona';
+  document.getElementById('co-nome').textContent = v.descrizione || '(senza nome)';
+  document.getElementById('co-meta').textContent = (v.codice || '') + ' · in Amshop: ' + INV.num(v.giacenza);
+  document.getElementById('co-righe').innerHTML = v.righe.map((r, k) => `
+    <div class="co-r">
+      <div class="co-z"><b>${esc(nomeZona(r.zona_id))}</b><span>${esc(r.operatore || '')}${r.created_at ? ' · ' + INV.data(r.created_at) : ''}</span></div>
+      <div class="qrow"><button class="qb" onclick="coQta(${k},-1)">−</button><input id="co-q${k}" class="in" inputmode="decimal" value="${INV.num(r.quantita)}" data-prima="${r.quantita}" oninput="coTot()"><button class="qb" onclick="coQta(${k},1)">+</button></div>
+    </div>`).join('');
+  coTot();
+  document.getElementById('ov-corr').classList.add('open');
+}
+function chiudiCorreggi() { document.getElementById('ov-corr').classList.remove('open'); _corr = null; }
+const coVal = k => n3(parseFloat(String(document.getElementById('co-q' + k).value).replace(',', '.')));
+function coQta(k, d) { const el = document.getElementById('co-q' + k); el.value = Math.max(0, n3((coVal(k) || 0) + d)); coTot(); }
+function coTot() {
+  const v = _corr; if (!v) return;
+  const tot = n3(v.righe.reduce((a, r, k) => a + (coVal(k) || 0), 0));
+  const diff = n3(tot - v.giacenza);
+  document.getElementById('co-tot').innerHTML = `Totale inventario: <b>${INV.num(tot)}</b> · Amshop: ${INV.num(v.giacenza)} · ${diff ? `differenza <b>${diff > 0 ? '+' : ''}${INV.num(diff)}</b>` : '<b style="color:#059669">uguale ad Amshop</b>'}`;
+}
+async function salvaCorreggi() {
+  const v = _corr; if (!v) return;
+  const nomeZona = id => (_zone.find(z => z.id === id) || {}).nome || 'Senza zona';
+  const mod = [];
+  for (let k = 0; k < v.righe.length; k++) {
+    const q = coVal(k), r = v.righe[k];
+    if (isNaN(q) || q < 0) { alert('Quantità non valida in ' + nomeZona(r.zona_id) + '.'); return; }
+    if (q !== n3(r.quantita)) mod.push({ r, q });
+  }
+  if (!mod.length) { chiudiCorreggi(); return; }
+  const prima = v.finale, dopo = n3(v.righe.reduce((a, r, k) => a + coVal(k), 0));
+  // controllo prima di confermare
+  const msg = `CONTROLLA LA CORREZIONE\n\n${v.descrizione || v.codice}\n${v.codice || ''}\n\n`
+    + mod.map(m => `• ${nomeZona(m.r.zona_id)}${m.r.operatore ? ' (' + m.r.operatore + ')' : ''}: ${INV.num(m.r.quantita)} → ${INV.num(m.q)}`).join('\n')
+    + `\n\nTotale inventario: ${INV.num(prima)} → ${INV.num(dopo)}\nGiacenza Amshop: ${INV.num(v.giacenza)}`
+    + (v.inserito ? `\n\n⚠️ Era già segnato "Fatto in Amshop": la spunta verrà tolta, va reinserito in Amshop con la nuova quantità.` : '')
+    + `\n\nÈ tutto corretto? Premi OK per confermare.`;
+  if (!confirm(msg)) return;
+  const btn = document.getElementById('co-ok'); btn.disabled = true;
+  try {
+    for (const m of mod) {
+      const { error } = await db.from('inventario_righe').update({ quantita: m.q }).eq('id', m.r.id);
+      if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
+    }
+    if (v.inserito) await salvaStato(v, { inserito: false });
+    chiudiCorreggi();
+    await carica();
+  } finally { btn.disabled = false; }
+}
 
 /* ── Stato differenze ── */
 let _ultimoIns = null, _nascIns = false;   // ultimo prodotto spuntato "Fatto in Amshop"
