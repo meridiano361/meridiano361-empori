@@ -1382,6 +1382,12 @@
             .prod-count{font-size:11px;color:#94a3b8;margin-left:auto;white-space:nowrap}
             .prod-admin-only{display:none}
             body.adm-mode .prod-admin-only{display:inline-flex}
+            /* colonna Nome allargabile (larghezza salvata sul dispositivo) */
+            .prod-tbl .td-nome-prod{max-width:var(--nome-w,160px);min-width:var(--nome-w,160px)}
+            .prod-tbl th.th-nome-prod{position:relative;min-width:var(--nome-w,160px);padding-right:14px}
+            .col-grip{position:absolute;top:0;right:0;width:10px;height:100%;cursor:col-resize;touch-action:none}
+            .col-grip::after{content:'';position:absolute;top:20%;bottom:20%;right:3px;width:3px;border-radius:2px;background:#cbd5e1}
+            .col-grip:hover::after,.col-grip.on::after{background:#B5453A}
             .prod-tbl th.sortable{cursor:pointer;user-select:none}
             .prod-tbl th.sortable:hover{color:#334155;background:#f1f5f9}
             .prod-tbl th.sort-active{color:#1e293b}
@@ -1397,7 +1403,7 @@
           <!-- ── Tab Prodotti (catalogo unificato) ── -->
           <div id="prod-tab-prodotti">
             <div class="prod-toolbar">
-              <input id="prod-all-search" placeholder="🔍  Cerca descrizione / codice…" oninput="renderProdAll()" style="flex:1;min-width:160px">
+              <input id="prod-all-search" placeholder="🔍  Cerca nome / codice…" oninput="renderProdAll()" style="flex:1;min-width:160px">
               <input id="prod-all-barcode" placeholder="🔍 Barcode…" oninput="renderProdAll()" style="width:120px;flex-shrink:0">
               <select id="prod-all-forn" autocomplete="off" onchange="renderProdAll()" style="max-width:150px"><option value="">Tutti i fornitori</option></select>
               <select id="prod-all-marc" autocomplete="off" onchange="renderProdAll()" style="max-width:140px"><option value="">Tutti i marchi</option></select>
@@ -1493,7 +1499,7 @@
                 <thead><tr id="prod-all-thead">
                   <th style="width:32px;text-align:center"><input type="checkbox" id="prod-sel-all" onchange="_selTutti(this.checked)" style="accent-color:#3b82f6;cursor:pointer"></th>
                   <th class="sortable" onclick="sortProdAll('codice')">Codice<i class="sort-arrow" id="sa-codice">↕</i></th>
-                  <th class="sortable" onclick="sortProdAll('descrizione')">Descrizione<i class="sort-arrow" id="sa-descrizione">↕</i></th>
+                  <th class="sortable th-nome-prod" onclick="sortProdAll('descrizione')">Nome<i class="sort-arrow" id="sa-descrizione">↕</i><span class="col-grip" title="Trascina per allargare la colonna · doppio clic: adatta al nome più lungo" onclick="event.stopPropagation()" onmousedown="_nomeColDrag(event)" ontouchstart="_nomeColDrag(event)" ondblclick="event.stopPropagation();_nomeColAuto()"></span></th>
                   <th class="sortable" onclick="sortProdAll('pvp')">PVP<i class="sort-arrow" id="sa-pvp">↕</i></th>
                   <th class="sortable" onclick="sortProdAll('fornitore')">Fornitore<i class="sort-arrow" id="sa-fornitore">↕</i></th>
                   <th class="sortable" onclick="sortProdAll('marchio')">Marchio<i class="sort-arrow" id="sa-marchio">↕</i></th>
@@ -1602,7 +1608,7 @@
                   <input id="prif-code" class="form-input" placeholder="es. AM-001">
                 </div>
                 <div style="grid-column:1/-1;display:flex;flex-direction:column;gap:4px">
-                  <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">Descrizione *</label>
+                  <label style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase">Nome *</label>
                   <input id="prif-desc" class="form-input" placeholder="NOME PRODOTTO" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()">
                 </div>
                 <div style="display:flex;flex-direction:column;gap:4px">
@@ -6243,6 +6249,35 @@
 
     let _prodTotalFiltered = 0;
 
+    // ── Colonna "Nome" dell'anagrafica: larghezza regolabile trascinando ──
+    function _nomeColSet(w) {
+        w = Math.max(120, Math.min(900, Math.round(w)));
+        document.querySelectorAll('.prod-tbl').forEach(t => t.style.setProperty('--nome-w', w + 'px'));
+        try { localStorage.setItem('anag_nome_w', w); } catch (_) {}
+    }
+    (function(){ const w = parseInt(localStorage.getItem('anag_nome_w')); if (!w) return;
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => _nomeColSet(w)); else _nomeColSet(w); })();
+    function _nomeColDrag(e) {
+        e.preventDefault(); e.stopPropagation();
+        const th = e.target.closest('th'), grip = e.target;
+        const x0 = (e.touches ? e.touches[0] : e).clientX, w0 = th.getBoundingClientRect().width - 21;
+        grip.classList.add('on'); document.body.style.cursor = 'col-resize';
+        const move = ev => { const x = (ev.touches ? ev.touches[0] : ev).clientX; _nomeColSet(w0 + x - x0); };
+        const stop = () => { grip.classList.remove('on'); document.body.style.cursor = '';
+            ['mousemove','touchmove'].forEach(t => document.removeEventListener(t, move));
+            ['mouseup','touchend'].forEach(t => document.removeEventListener(t, stop)); };
+        document.addEventListener('mousemove', move); document.addEventListener('touchmove', move, { passive: false });
+        document.addEventListener('mouseup', stop); document.addEventListener('touchend', stop);
+    }
+    // doppio clic sulla maniglia: larga quanto il nome più lungo della pagina
+    function _nomeColAuto() {
+        const c = document.createElement('canvas').getContext('2d');
+        const td = document.querySelector('.prod-tbl .td-nome-prod'); if (!td) return;
+        const st = getComputedStyle(td); c.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+        let max = 0; document.querySelectorAll('.prod-tbl .td-nome-prod').forEach(el => { max = Math.max(max, c.measureText(el.textContent).width); });
+        _nomeColSet(max + 30);
+    }
+
     function renderProdAll(skipResetPage) {
         if (!skipResetPage) _prodPage = 0;
         const q    = (document.getElementById('prod-all-search')?.value || '').toLowerCase();
@@ -6414,7 +6449,7 @@
             return `<tr data-sel-key="${selKey}" style="${_selProd.has(selKey)?'background:#eff6ff':''}" >
               <td style="text-align:center"><input type="checkbox" ${checked} onchange="_toggleSelProd('${selKey}',this.checked)" style="accent-color:#3b82f6;cursor:pointer"></td>
               <td style="color:#94a3b8;font-size:10px;font-family:monospace;white-space:nowrap">${escHtml(p.codice||'—')}</td>
-              <td style="font-weight:700;color:#1e293b;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.descrizione)}">${bcDuplBadge}${codDuplBadge}${escHtml(p.descrizione)}</td>
+              <td class="td-nome-prod" style="font-weight:700;color:#1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.descrizione)}">${bcDuplBadge}${codDuplBadge}${escHtml(p.descrizione)}</td>
               <td style="font-weight:600;white-space:nowrap">${p.pvp != null ? _fmtP(p.pvp) : '<span style="color:#cbd5e1">—</span>'}</td>
               <td style="max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.fornitore||'')}">${escHtml(p.fornitore||'—')}</td>
               <td style="max-width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(p.marchio||'')}">${escHtml(p.marchio||'—')}</td>
@@ -7294,7 +7329,7 @@
     let _duplUnita     = [];
 
     const DUPL_FIELDS = [
-      { k:'descrizione',              label:'Descrizione',     type:'text' },
+      { k:'descrizione',              label:'Nome',            type:'text' },
       { k:'codice',                   label:'Codice',          type:'text' },
       { k:'barcode',                  label:'Barcode',         type:'text' },
       { k:'fornitore',                label:'Fornitore',       type:'text' },
