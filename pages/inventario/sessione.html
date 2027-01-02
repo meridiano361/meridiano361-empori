@@ -328,7 +328,7 @@
     <div id="zona-scelta">
       <div class="zs-tit">📍 Scegli una zona in cui contare</div>
       <div class="zs-row">
-        <select class="zs-sel" id="zs-sel" onchange="if(this.value)scegliZona(parseInt(this.value))"><option value="">Caricamento zone…</option></select>
+        <select class="zs-sel" id="zs-sel" onchange="if(this.value){const v=parseInt(this.value);this.value='';scegliZona(v)}"><option value="">Caricamento zone…</option></select>
         <button type="button" class="zs-new" id="zs-new" onclick="nuovaZonaPrompt()">＋ Crea nuova zona</button>
       </div>
       <button type="button" class="zs-ren" id="zs-ren" style="display:none" onclick="apriZone()">✏️ Rinomina o elimina una zona</button>
@@ -728,8 +728,7 @@ function renderTutto() {
   const fz = document.getElementById('btn-fine-zona');
   fz.style.display = z && aperto() && (!l || l.stato !== 'completata') ? '' : 'none';
   // riapre chi ha lavorato in quella zona (o il responsabile/admin)
-  const haLavorato = z && (gestore() || (l && (l.completata_da === INV.nome || l.iniziata_da === INV.nome)) || righe.some(r => r.zona_id === z.id && r.operatore === INV.nome));
-  document.getElementById('btn-riapri-zona').style.display = z && aperto() && l && l.stato === 'completata' && haLavorato ? '' : 'none';
+  document.getElementById('btn-riapri-zona').style.display = z && aperto() && l && l.stato === 'completata' && puoRiaprireZona(z) ? '' : 'none';
   renderLista();
   renderDaCreare();
 }
@@ -899,7 +898,25 @@ async function creaZona(nome) {
   zone.push(data); zone.sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
   scegliZona(data.id);
 }
-function scegliZona(id) {
+// chi può riaprire una zona completata: admin, responsabile inventario, chi l'ha creata o chi ci ha lavorato
+function puoRiaprireZona(z) {
+  const l = z && lavoroDi(z.id);
+  return !!z && (gestore() || (!!z.created_by && z.created_by === INV.nome) ||
+    (l && (l.completata_da === INV.nome || l.iniziata_da === INV.nome)) || righe.some(r => r.zona_id === z.id && r.operatore === INV.nome));
+}
+const zonaCompletata = z => { const l = z && lavoroDi(z.id); return !!(l && l.stato === 'completata'); };
+async function scegliZona(id) {
+  const z = zonaById(id);
+  if (z && aperto() && id !== zonaId && zonaCompletata(z)) {
+    const l = lavoroDi(z.id);
+    const chi = `completata da ${l.completata_da || '—'}${l.completata_at ? ' il ' + INV.dataOra(l.completata_at) : ''}`;
+    if (!puoRiaprireZona(z)) {
+      alert(`La zona "${z.nome}" è già completata (${chi}).\n\nPuò riaprirla solo chi l'ha creata, il responsabile inventario o l'admin.`);
+      return;
+    }
+    if (!confirm(`La zona "${z.nome}" è già completata (${chi}).\n\nVuoi riaprirla per modificarla?`)) return;
+    if (!(await riapriZonaDb(z))) return;
+  }
   zonaId = id; expScelta = null; try { localStorage.setItem('inv_zona_' + ID, id); } catch (_) {}
   chiudiZone(); setVista('zona'); renderTutto();
   setTimeout(() => document.getElementById('q')?.focus(), 80);
@@ -920,9 +937,13 @@ async function fineZona() {
 async function riapriZona() {
   const z = zonaById(zonaId); if (!z) return;
   if (!confirm(`Riaprire "${z.nome}" per continuare a contare?`)) return;
+  if (await riapriZonaDb(z)) await ricarica();
+}
+async function riapriZonaDb(z) {
   const { error } = await db.from('inventario_zone_lavoro').update({ stato: 'in_corso', completata_at: null, completata_da: null }).eq('sessione_id', ID).eq('zona_id', z.id);
-  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return; }
-  await ricarica();
+  if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); return false; }
+  const l = lavoroDi(z.id); if (l) { l.stato = 'in_corso'; l.completata_at = null; l.completata_da = null; }
+  return true;
 }
 async function rinominaZona(id) {
   const z = zonaById(id); if (!puoModificareZona(z)) { alert('Puoi modificare solo le zone che hai creato tu.'); return; }
@@ -980,7 +1001,13 @@ function invioRicerca() {
   const p = trovaEsatto(v); if (p) scegliProdotto(p.id); else cerca();
 }
 function controllaZona() {
-  if (zonaId) return true;
+  if (zonaId) {
+    const z = zonaById(zonaId);
+    if (!zonaCompletata(z)) return true;
+    if (!puoRiaprireZona(z)) { alert(`La zona "${z.nome}" è già completata: può riaprirla solo chi l'ha creata, il responsabile inventario o l'admin.`); return false; }
+    if (confirm(`La zona "${z.nome}" è già completata.\n\nVuoi riaprirla per modificarla?`)) riapriZonaDb(z).then(ok => { if (ok) renderTutto(); });
+    return false;
+  }
   alert('Prima scegli la zona in cui stai contando.'); apriZone(); return false;
 }
 function scegliProdotto(id) {
