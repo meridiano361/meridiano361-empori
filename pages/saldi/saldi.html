@@ -386,7 +386,8 @@ function renderCampagne(){
 async function newCampagna(){
   const nome = prompt('Nome tabella saldi (es. Saldi PE26, Saldi Casa):','');
   if(!nome?.trim()) return;
-  const {data,error} = await db.from('saldi_campagne').insert({emporio:EMP,nome:nome.trim()}).select().single();
+  // la nuova tabella eredita l'impostazione "senza online" dell'emporio
+  const {data,error} = await db.from('saldi_campagne').insert({emporio:EMP,nome:nome.trim(),senza_online:_campagne.some(c=>c.senza_online)}).select().single();
   if(error){alert('Errore: '+error.message);return;}
   _campagne.push(data);
   await selectCampagna(data.id);
@@ -516,6 +517,9 @@ function updatePeriodToggle(){
     `<button onclick="${onclick}" style="display:inline-flex;align-items:center;gap:6px;background:none;border:1.5px solid var(--s200);border-radius:20px;padding:4px 12px;font-size:11px;font-weight:700;color:var(--s500);cursor:pointer;font-family:'CenturyGothic', 'Century Gothic', sans-serif;transition:all .15s" onmouseover="this.style.borderColor='var(--red)';this.style.color='var(--red)'" onmouseout="this.style.borderColor='var(--s200)';this.style.color='var(--s500)'"><i class="fas ${ico}"></i> ${lbl}</button>`;
   let html = '';
   if(_selCampId) html += BTN('printSaldi()','fa-print','Stampa PDF');
+  if(_selCampId && _canEdit) html += noOnline()
+    ? BTN('toggleOnline()','fa-globe','Mostra colonne online')
+    : BTN('toggleOnline()','fa-eye-slash','Nascondi colonne online (emporio senza online)');
   const hasPast = _campagnaPeriodi.some(cp => cp.data_fine && cp.data_fine < TODAY);
   if(hasPast && _campagnaPeriodi.length){
     const ico = _showAllPeriods ? 'fa-eye-slash' : 'fa-eye';
@@ -523,6 +527,21 @@ function updatePeriodToggle(){
     html += BTN('togglePeriods()',ico,lbl);
   }
   bar.innerHTML = html;
+}
+
+// Emporio senza vendita online: niente colonne "Prezzato online" e "Non presente online" (vale per tutte le tabelle dell'emporio)
+function noOnline(){ return !!(_campagne.find(c=>c.id===_selCampId)||{}).senza_online; }
+async function toggleOnline(){
+  const nuovo = !noOnline();
+  const msg = nuovo
+    ? 'Nascondere le colonne "Prezzato online" e "Non presente online" in tutte le tabelle saldi di questo emporio?\n\nI dati già inseriti non vengono cancellati: puoi farle ricomparire quando vuoi.'
+    : 'Far ricomparire le colonne online in tutte le tabelle saldi di questo emporio?';
+  if(!confirm(msg)) return;
+  const {error} = await db.from('saldi_campagne').update({senza_online:nuovo}).eq('emporio',EMP);
+  if(error){alert('Errore: '+error.message);return;}
+  _campagne.forEach(c=>c.senza_online=nuovo);
+  if(nuovo){ delete _filter.prezzato_online; delete _filter.non_presente_online; }
+  renderTable();
 }
 
 async function addPeriodCol(){
@@ -604,9 +623,10 @@ function buildThead(){
     </th>`;
   }
 
+  const NO = noOnline();
   h1 += `
-    <th colspan="2" style="text-align:center;${PB};background:var(--s50);font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--s600)">PREZZATO</th>
-    <th class="sortable" style="text-align:center;${PB}" onclick="sortBy('non_presente_online')" id="th-pnop">Non presente online</th>
+    <th colspan="${NO?1:2}" style="text-align:center;${PB};background:var(--s50);font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--s600)">PREZZATO</th>
+    ${NO?'':`<th class="sortable" style="text-align:center;${PB}" onclick="sortBy('non_presente_online')" id="th-pnop">Non presente online</th>`}
     <th></th>
   `;
 
@@ -635,7 +655,7 @@ function buildThead(){
         <option value="">Tutti</option><option value="si">Sì</option><option value="no">No</option>
       </select>
     </th>
-    <th style="padding:4px 6px">
+    ${NO?'':`<th style="padding:4px 6px">
       <div style="font-size:9px;font-weight:800;color:var(--s500);text-align:center;margin-bottom:2px">Online</div>
       <select class="flt-sel" onchange="setFilter('prezzato_online',this.value)">
         <option value="">Tutti</option><option value="si">Sì</option><option value="no">No</option>
@@ -645,7 +665,7 @@ function buildThead(){
       <select class="flt-sel" onchange="setFilter('non_presente_online',this.value)">
         <option value="">Tutti</option><option value="si">Sì</option><option value="no">No</option>
       </select>
-    </th>
+    </th>`}
     <th></th>
   `;
 
@@ -706,7 +726,8 @@ function renderTable(){
 function renderBody(){
   const tbody=document.getElementById('tbl-body');
   if(!tbody) return;
-  const COLS=4+2*visiblePeriods().length+(_canEdit?2:0)+2+1+1;
+  const NO=noOnline();
+  const COLS=4+2*visiblePeriods().length+(_canEdit?2:0)+(NO?1:3)+1;
 
   if(!_selCampId){
     tbody.innerHTML=`<tr><td colspan="${COLS}" class="empty"><i class="fas fa-tags"></i><p>Seleziona o crea una tabella saldi</p></td></tr>`;
@@ -738,8 +759,7 @@ function renderBody(){
         <td class="td-num"><input class="td-inp td-inp-num" type="number" min="0" step="0.01" value="${parseFloat(p.prezzo||0).toFixed(2)}" onblur="saveProd(${p.id},'prezzo',parseFloat(this.value)||0)" style="min-width:70px"></td>
         ${perCells}${plusTd}
         ${flagCell(p.id,'prezzato_negozio')}
-        ${flagCell(p.id,'prezzato_online')}
-        ${flagCell(p.id,'non_presente_online')}
+        ${NO?'':flagCell(p.id,'prezzato_online')+flagCell(p.id,'non_presente_online')}
         <td class="td-act">${delBtn}</td>
       </tr>`;
     } else {
@@ -750,8 +770,7 @@ function renderBody(){
         <td class="td-num">${fmtEur(p.prezzo)}</td>
         ${perCells}
         ${flagCell(p.id,'prezzato_negozio')}
-        ${flagCell(p.id,'prezzato_online')}
-        ${flagCell(p.id,'non_presente_online')}
+        ${NO?'':flagCell(p.id,'prezzato_online')+flagCell(p.id,'non_presente_online')}
         <td class="td-act"></td>
       </tr>`;
     }
@@ -923,6 +942,7 @@ function printSaldi(){
   const rows = getFilteredSorted();
   if(!rows.length){ alert('Nessun prodotto da stampare.'); return; }
   const periods = _campagnaPeriodi; // tutti i periodi (non solo visibili) per la stampa
+  const NO = noOnline();
   const empLabel = EMPORI_MAP[EMP]?.label || EMP;
 
   let perHeadRow1 = '', perHeadRow2 = '';
@@ -950,8 +970,8 @@ function printSaldi(){
       <td class="r">${fmtEur(p.prezzo)}</td>
       ${perTds}
       <td class="c">${p.prezzato_negozio?'✓':''}</td>
-      <td class="c">${p.prezzato_online?'✓':''}</td>
-      <td class="c grey">${online}</td>
+      ${NO?'':`<td class="c">${p.prezzato_online?'✓':''}</td>
+      <td class="c grey">${online}</td>`}
     </tr>`;
   }
 
@@ -999,8 +1019,8 @@ function printSaldi(){
       <th rowspan="2" class="r">Qtà</th>
       <th rowspan="2" class="r">Prezzo</th>
       ${perHeadRow1}
-      <th colspan="2" class="bl c" rowspan="2" style="background:#f1f5f9">Prezzato</th>
-      <th rowspan="2" class="bl c">Non online</th>
+      <th colspan="${NO?1:2}" class="bl c" rowspan="2" style="background:#f1f5f9">Prezzato</th>
+      ${NO?'':'<th rowspan="2" class="bl c">Non online</th>'}
     </tr>
     <tr>
       ${perHeadRow2}
@@ -1009,8 +1029,7 @@ function printSaldi(){
       <th></th><th></th><th></th><th></th>
       ${periods.map(()=>'').join('')}
       <th class="bl c" style="font-size:7.5px">Negozio</th>
-      <th class="c" style="font-size:7.5px">Online</th>
-      <th class="bl"></th>
+      ${NO?'':'<th class="c" style="font-size:7.5px">Online</th><th class="bl"></th>'}
     </tr>
   </thead>
   <tbody>${rowsHtml}</tbody>
