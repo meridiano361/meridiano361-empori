@@ -87,6 +87,16 @@
     .td-nome{min-width:180px;max-width:none;word-break:break-word}
     .td-num{text-align:right;white-space:nowrap;min-width:86px;color:var(--s700)}
     .td-flag{text-align:center;min-width:46px}
+    /* gruppi di taglie */
+    .sld-tbl tbody tr.tr-grp td{background:#f8fafc;border-top:1.5px solid var(--s200)}
+    .sld-tbl tbody tr.tr-grp.aperto td{background:#f1f5f9}
+    .sld-tbl tbody tr.tr-tg td{background:#fff}
+    .sld-tbl tbody tr.tr-tg td.td-codice{padding-left:22px;border-left:3px solid var(--s200)}
+    .grp-btn{background:none;border:1.5px solid var(--s200);border-radius:8px;padding:3px 8px;font-size:11px;font-weight:800;color:var(--s600);cursor:pointer;white-space:nowrap;font-family:inherit}
+    .grp-btn:hover{border-color:var(--red);color:var(--red)}
+    .grp-sep{background:none;border:none;color:var(--s300);cursor:pointer;padding:3px 6px;font-size:11px;margin-left:2px}
+    .grp-sep:hover{color:var(--red)}
+    .tg-chip{display:inline-block;font-size:10px;font-weight:800;color:var(--s600);background:#fff;border:1px solid var(--s200);border-radius:6px;padding:1px 6px;margin:1px 2px}
     .td-act{text-align:center;min-width:32px;white-space:nowrap}
 
     /* ── Inline inputs ── */
@@ -518,6 +528,15 @@ function updatePeriodToggle(){
     `<button onclick="${onclick}" style="display:inline-flex;align-items:center;gap:6px;background:none;border:1.5px solid var(--s200);border-radius:20px;padding:4px 12px;font-size:11px;font-weight:700;color:var(--s500);cursor:pointer;font-family:'CenturyGothic', 'Century Gothic', sans-serif;transition:all .15s" onmouseover="this.style.borderColor='var(--red)';this.style.color='var(--red)'" onmouseout="this.style.borderColor='var(--s200)';this.style.color='var(--s500)'"><i class="fas ${ico}"></i> ${lbl}</button>`;
   let html = '';
   if(_selCampId) html += BTN('printSaldi()','fa-print','Stampa PDF');
+  if(_selCampId){
+    html += BTN('toggleRaggruppa()', _raggruppa?'fa-list':'fa-layer-group', _raggruppa?'Mostra tutte le righe':'Raggruppa per taglia');
+    if(_raggruppa){
+      const gs=raggruppaTaglie(getFilteredSorted()).filter(g=>g.key);
+      if(gs.length) html += _aperti.size ? BTN('apriTuttiGruppi(false)','fa-compress','Chiudi tutti i gruppi') : BTN('apriTuttiGruppi(true)','fa-expand','Apri tutti i gruppi ('+gs.length+')');
+      const ns=separati().size;
+      if(ns) html += BTN('riunisciGruppi()','fa-object-group','Riunisci gruppi separati ('+ns+')');
+    }
+  }
   if(_selCampId && _canEdit) html += noOnline()
     ? BTN('toggleOnline()','fa-globe','Mostra colonne online')
     : BTN('toggleOnline()','fa-eye-slash','Nascondi colonne online (emporio senza online)');
@@ -745,14 +764,148 @@ function renderBody(){
     `<td class="td-flag"><input type="checkbox" class="chk-flag" ${_prodotti.find(p=>p.id===id)?.[field]?'checked':''} onchange="toggleFlag(${id},'${field}',this.checked)"></td>`;
 
   let html='';
-  for(const p of rows){
+  const gruppi = _raggruppa ? raggruppaTaglie(rows) : rows.map(p=>({key:null,items:[p]}));
+  for(const g of gruppi){
+    if(g.items.length<2){ html+=rigaProdotto(g.items[0],false,flagCell,NO); continue; }
+    html+=rigaGruppo(g,NO);
+    if(_aperti.has(g.key)) g.items.forEach(p=>{ html+=rigaProdotto(p,true,flagCell,NO); });
+  }
+  tbody.innerHTML=html;
+  updateSelectionUI();
+}
+
+// ── RAGGRUPPAMENTO PER TAGLIA ─────────────────────────────────────────────────
+// "Giacca Manlie black S" + "Giacca Manlie black XL" → una riga "Giacca Manlie black" (S·XL), apribile per il dettaglio
+let _raggruppa = localStorage.getItem('saldi_raggruppa')!=='0';
+const _aperti = new Set();
+const TAGLIE = ['XXS','XS','XS/S','S','S/M','M','M/L','L','L/XL','XL','XL/XXL','XXL','2XL','XXXL','3XL','4XL','5XL','TU'];
+const RE_TAGLIA = new RegExp('^('+TAGLIE.map(t=>t.replace('/','\\/')).join('|')+')$','i');
+function separaTaglia(nome){
+  const tok=String(nome||'').trim().split(/\s+/);
+  for(let i=tok.length-1;i>=1;i--){
+    const t=tok[i].replace(/[,.;:]+$/,'');
+    // "1 L" è un litro, non una taglia
+    if(RE_TAGLIA.test(t) && !/^\d+([.,]\d+)?$/.test(tok[i-1].replace(/[,;]+$/,''))){
+      const base=[...tok.slice(0,i),...tok.slice(i+1)].join(' ').replace(/\s+,/g,',').replace(/,\s*,/g,',').replace(/[\s,;:]+$/,'');
+      return {base, taglia:t.toUpperCase()};
+    }
+  }
+  return {base:String(nome||''), taglia:null};
+}
+const chiaveBase = s => s.toLowerCase().replace(/[^a-z0-9à-ú]+/g,' ').trim();
+// Prudente: si raggruppa solo se, tolta la taglia, il nome è identico E il prezzo è lo stesso.
+// Nel dubbio i prodotti restano separati; ogni gruppo si può comunque separare a mano (✂).
+const chiaveSeparati = () => 'saldi_separati_'+_selCampId;
+function separati(){ try{ return new Set(JSON.parse(localStorage.getItem(chiaveSeparati())||'[]')); }catch(_){ return new Set(); } }
+function separaGruppo(k){
+  if(!confirm('Queste righe non sono lo stesso prodotto in taglie diverse?\n\nSe le separi torneranno righe singole (puoi riunirle dal pulsante "Riunisci gruppi separati").')) return;
+  const s=separati(); s.add(k); localStorage.setItem(chiaveSeparati(),JSON.stringify([...s])); _aperti.delete(k); renderTable();
+}
+function riunisciGruppi(){ localStorage.removeItem(chiaveSeparati()); renderTable(); }
+function raggruppaTaglie(rows){
+  const mappa=new Map(), out=[], sep=separati();
+  rows.forEach(p=>{
+    const {base,taglia}=separaTaglia(p.nome_prodotto);
+    const k=chiaveBase(base)+'|'+parseFloat(p.prezzo||0).toFixed(2);
+    if(!taglia||sep.has(k)){ out.push({key:null,items:[p]}); return; }
+    let g=mappa.get(k);
+    if(!g){ g={key:k,base,items:[]}; mappa.set(k,g); out.push(g); }
+    g.items.push(p);
+  });
+  // un "gruppo" di una sola taglia resta una riga normale
+  out.forEach((g,i)=>{ if(g.key&&g.items.length<2) out[i]={key:null,items:g.items}; });
+  out.forEach(g=>{ if(g.key) g.items.sort((a,b)=>TAGLIE.indexOf(separaTaglia(a.nome_prodotto).taglia)-TAGLIE.indexOf(separaTaglia(b.nome_prodotto).taglia)); });
+  return out;
+}
+function toggleRaggruppa(){
+  _raggruppa=!_raggruppa;
+  localStorage.setItem('saldi_raggruppa',_raggruppa?'1':'0');
+  renderTable();
+}
+function apriGruppo(k){ if(_aperti.has(k)) _aperti.delete(k); else _aperti.add(k); updatePeriodToggle(); renderBody(); }
+function apriTuttiGruppi(apri){
+  _aperti.clear();
+  if(apri) raggruppaTaglie(getFilteredSorted()).forEach(g=>{ if(g.key) _aperti.add(g.key); });
+  updatePeriodToggle(); renderBody();
+}
+// valore comune a tutte le taglie (o null se diverso)
+function comune(vals){ return vals.every(v=>v===vals[0]) ? vals[0] : null; }
+function rigaGruppo(g,NO){
+  const PBL='border-left:2px solid var(--s100)';
+  const ids=g.items.map(p=>p.id), k=g.key, aperto=_aperti.has(k);
+  const qta=g.items.reduce((a,p)=>a+(parseInt(p.qta)||0),0);
+  const prezzi=g.items.map(p=>parseFloat(p.prezzo||0));
+  const pMin=Math.min(...prezzi), pMax=Math.max(...prezzi);
+  const chip=g.items.map(p=>`<span class="tg-chip">${escH(separaTaglia(p.nome_prodotto).taglia)}${p.qta>1?' ×'+p.qta:''}</span>`).join('');
+  const allSel=ids.every(id=>_selected.has(id));
+  let per='';
+  for(const cp of visiblePeriods()){
+    const pct=comune(g.items.map(p=>(_sconti[p.id]||{})[cp.id]||0));
+    const saldo=pct!=null&&pct>0&&pMin===pMax ? fmtEur(pMin*(1-pct/100)) : pct>0 ? fmtEur(pMin*(1-pct/100))+'–'+fmtEur(pMax*(1-pct/100)).replace('€ ','') : (pct==null?'misto':'—');
+    const col=pct?'var(--red)':'var(--s300)';
+    per+= _canEdit
+      ? `<td style="${PBL};padding:4px 6px;text-align:center"><div style="display:inline-flex;align-items:center;gap:1px">
+           <input type="number" min="0" max="100" step="0.5" value="${pct||''}" placeholder="${pct==null?'misto':'—'}" class="td-inp td-inp-num"
+             data-prima="${pct==null?'':pct||''}" onblur="saveScontoGruppo('${k}',${cp.id},this)" title="Sconto per tutte le taglie"
+             style="max-width:44px;text-align:right;font-weight:${pct?'700':'normal'}">
+           <span style="font-size:11px;font-weight:800;color:var(--s600);line-height:1">%</span></div></td>
+         <td style="text-align:right;font-weight:${pct?'800':'normal'};color:${col};white-space:nowrap;padding:4px 6px">${saldo}</td>`
+      : `<td style="${PBL};text-align:center;font-weight:700;color:${pct?'var(--s800)':'var(--s200)'};padding:4px 6px">${pct==null?'misto':pct?pct.toFixed(pct%1?1:0)+'%':'—'}</td>
+         <td style="text-align:right;font-weight:${pct?'800':'normal'};color:${col};white-space:nowrap;padding:4px 6px">${saldo}</td>`;
+  }
+  const flag=f=>{
+    const v=comune(g.items.map(p=>!!p[f]));
+    return `<td class="td-flag"><input type="checkbox" class="chk-flag" ${v?'checked':''} ${v==null?'data-misto="1"':''} onchange="toggleFlagGruppo('${k}','${f}',this.checked)" title="${v==null?'Solo alcune taglie: clicca per impostarle tutte':'Tutte le taglie'}"></td>`;
+  };
+  return `<tr class="tr-grp${aperto?' aperto':''}" data-gkey="${escH(k)}">
+    ${_canEdit?`<td class="td-act"><input type="checkbox" class="chk-row chk-grp" data-ids="${ids.join(',')}" ${allSel?'checked':''} onchange="selectGruppo('${k}',this.checked)"></td>`:''}
+    <td class="td-codice"><button class="grp-btn" onclick="apriGruppo('${k}')" title="${aperto?'Chiudi':'Vedi le singole taglie'}"><i class="fas fa-chevron-${aperto?'down':'right'}"></i> ${g.items.length} taglie</button><button class="grp-sep" onclick="separaGruppo('${k}')" title="Non è lo stesso prodotto? Separa le righe"><i class="fas fa-scissors"></i></button></td>
+    <td class="td-nome" style="cursor:pointer" onclick="apriGruppo('${k}')"><span style="font-weight:800;color:var(--s800)">${escH(g.base)}</span> <span class="tg-chips">${chip}</span></td>
+    <td class="td-num" style="font-weight:800">${qta}</td>
+    <td class="td-num">${pMin===pMax?fmtEur(pMin):fmtEur(pMin)+'–'+fmtEur(pMax).replace('€ ','')}</td>
+    ${per}${_canEdit?'<td></td>':''}
+    ${flag('prezzato_negozio')}${NO?'':flag('prezzato_online')+flag('non_presente_online')}
+    <td class="td-act"></td>
+  </tr>`;
+}
+function gruppoIds(k){
+  const g=raggruppaTaglie(getFilteredSorted()).find(x=>x.key===k);
+  return g?g.items.map(p=>p.id):[];
+}
+async function saveScontoGruppo(k,periodoId,inp){
+  const raw=inp.value.trim();
+  if(raw===String(inp.dataset.prima)) return;            // non cambiato
+  if(raw===''&&inp.dataset.prima==='') return;          // "misto" lasciato vuoto
+  const pct=Math.min(100,Math.max(0,parseFloat(raw)||0));
+  const ids=gruppoIds(k); if(!ids.length) return;
+  const {error}=await db.from('saldi_sconti').upsert(ids.map(id=>({prodotto_id:id,campagna_periodo_id:periodoId,sconto_pct:pct})),{onConflict:'prodotto_id,campagna_periodo_id'});
+  if(error){alert('Errore: '+error.message);return;}
+  ids.forEach(id=>{ if(!_sconti[id]) _sconti[id]={}; _sconti[id][periodoId]=pct; });
+  renderBody();
+}
+async function toggleFlagGruppo(k,field,val){
+  const ids=gruppoIds(k); if(!ids.length) return;
+  const {error}=await db.from('saldi_prodotti').update({[field]:val}).in('id',ids);
+  if(error){alert('Errore: '+error.message);return;}
+  _prodotti.forEach(p=>{ if(ids.includes(p.id)) p[field]=val; });
+  renderBody();
+}
+function selectGruppo(k,checked){
+  gruppoIds(k).forEach(id=>{ if(checked) _selected.add(id); else _selected.delete(id); });
+  document.querySelectorAll('.chk-row-item').forEach(cb=>{ const id=parseInt(cb.closest('tr').dataset.id); cb.checked=_selected.has(id); });
+  updateSelectionUI();
+}
+
+function rigaProdotto(p,figlio,flagCell,NO){
+    let html='';
     const perCells=buildPerCells(p);
     const delBtn=_canEdit?`<button class="icon-btn del" onclick="deleteProd(${p.id})" title="Elimina"><i class="fas fa-trash"></i></button>`:'';
     const plusTd=_canEdit?`<td></td>`:'';
 
     const isSel = _selected.has(p.id);
+    const cls=[isSel?'row-sel':'',figlio?'tr-tg':''].filter(Boolean).join(' ');
     if(_canEdit){
-      html+=`<tr data-id="${p.id}"${isSel?' class="row-sel"':''}>
+      html+=`<tr data-id="${p.id}"${cls?` class="${cls}"`:''}>
         <td class="td-act"><input type="checkbox" class="chk-row chk-row-item" ${isSel?'checked':''} onchange="toggleSelect(${p.id},this.checked)"></td>
         <td class="td-codice"><input class="td-inp" value="${escH(p.codice||'')}" autocomplete="off" onblur="saveProd(${p.id},'codice',this.value)" placeholder="—"></td>
         <td class="td-nome"><input class="td-inp td-inp-nome" value="${escH(p.nome_prodotto)}" autocomplete="off" onblur="saveProd(${p.id},'nome_prodotto',this.value||'Prodotto')" placeholder="Nome prodotto"></td>
@@ -764,7 +917,7 @@ function renderBody(){
         <td class="td-act">${delBtn}</td>
       </tr>`;
     } else {
-      html+=`<tr data-id="${p.id}">
+      html+=`<tr data-id="${p.id}"${figlio?' class="tr-tg"':''}>
         <td class="td-codice">${escH(p.codice||'—')}</td>
         <td class="td-nome" style="font-weight:700;color:var(--s800)">${escH(p.nome_prodotto)}</td>
         <td class="td-num">${p.qta}</td>
@@ -775,9 +928,7 @@ function renderBody(){
         <td class="td-act"></td>
       </tr>`;
     }
-  }
-  tbody.innerHTML=html;
-  updateSelectionUI();
+    return html;
 }
 
 function escH(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
@@ -854,6 +1005,14 @@ function updateSelectionUI(){
     if(_selected.has(id)) tr.classList.add('row-sel');
     else tr.classList.remove('row-sel');
   });
+  // casella del gruppo: piena se tutte le taglie sono selezionate, a metà se solo alcune
+  document.querySelectorAll('#tbl-body .chk-grp').forEach(cb => {
+    const ids = cb.dataset.ids.split(',').map(Number);
+    const n = ids.filter(id => _selected.has(id)).length;
+    cb.checked = n === ids.length; cb.indeterminate = n > 0 && n < ids.length;
+    cb.closest('tr').classList.toggle('row-sel', n === ids.length);
+  });
+  document.querySelectorAll('#tbl-body .chk-flag[data-misto]').forEach(cb => { cb.indeterminate = true; });
 }
 
 function clearSelection(){
