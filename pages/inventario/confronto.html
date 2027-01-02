@@ -101,6 +101,14 @@
     .tab tr.fatto .t-desc{color:#64748b;text-decoration:line-through}
     .tab .btn-zero{width:auto;padding:7px 10px}
     .ver-az{display:flex;gap:6px;flex-shrink:0}
+    .sel-ver{position:sticky;top:56px;z-index:15;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#eef2ff;border:1.5px solid #c7d2fe;border-radius:12px;padding:8px 12px;margin-bottom:8px}
+    .sv-all{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#3730a3;cursor:pointer}
+    .sv-all input,.chk-ver{width:20px;height:20px;accent-color:#4f46e5;cursor:pointer;flex-shrink:0}
+    .sv-n{font-size:13px;font-weight:800;color:#3730a3}
+    .sel-ver .sv-ok{width:auto;padding:9px 14px}
+    .sel-ver .sv-ok:disabled{opacity:.45;cursor:default}
+    .row.sel,.tab tr.sel td{background:#eef2ff}
+    .row .chk-ver{margin-right:4px;align-self:center}
     .btn-trovato{flex-shrink:0;background:#ecfdf5;color:#065f46;border:1.5px solid #a7f3d0;border-radius:10px;padding:10px 10px;font-size:12px;font-weight:800;cursor:pointer;width:104px;line-height:1.2;font-family:inherit}
     .tab .btn-trovato{width:auto;padding:7px 10px}
     @media (max-width:520px){ .ver-az{flex-direction:column} .btn-trovato,.btn-zero{width:96px} }
@@ -192,6 +200,14 @@
           <button class="btn-s" onclick="esporta()">⬇ Excel</button>
         </div>
         <div id="hint" class="muted" style="margin-top:8px"></div>
+      </div>
+      <!-- Da verificare: selezione multipla → Confermo 0 -->
+      <div id="sel-ver" class="sel-ver no-print" style="display:none">
+        <label class="sv-all"><input type="checkbox" id="sv-all" onchange="selVerTutti(this.checked)"> <span id="sv-all-lbl">Seleziona tutti</span></label>
+        <span id="sv-n" class="sv-n"></span>
+        <div style="flex:1"></div>
+        <button class="btn-s" id="sv-annulla" onclick="selVerTutti(false)">Deseleziona</button>
+        <button class="btn-zero sv-ok" id="sv-ok" onclick="zeroSelezionati()">Confermo 0 per i selezionati</button>
       </div>
       <div id="lista"></div>
     </div>
@@ -441,6 +457,7 @@ function render() {
   document.getElementById('avanz-bar').style.width = (ins.length ? Math.round(fatti / ins.length * 100) : 0) + '%';
   document.getElementById('lbl-nascondi').style.display = vista === 'ins' ? '' : 'none';
   document.getElementById('btn-zero-tutti').style.display = vista === 'ver' && cnt.ver ? '' : 'none';
+  aggiornaSelVer();
   document.getElementById('hint').innerHTML = {
     ins: 'In Amshop (modalità <b>assoluta</b>) scrivi il codice e la <b>quantità contata</b> evidenziata, poi spunta ✓ qui.',
     ver: 'Prodotti che in Amshop risultano presenti ma <b>nessuno ha contato</b>. Cercali: se li trovi premi <b>＋ Trovato</b> e scrivi quanti sono; se non ci sono, premi <b>Confermo 0</b>.',
@@ -501,12 +518,14 @@ function th(k, label, cls) {
   return `<th class="${cls || ''}${on ? ' on' : ''}" onclick="setOrdine('${k}')" title="Ordina per ${ORD[k].toLowerCase()}">${label}<span class="ar">${on ? (ordine.d > 0 ? '▲' : '▼') : '⇅'}</span></th>`;
 }
 function tabellaHtml(lista) {
-  return `<table class="tab"><thead><tr>${th('descrizione', 'Prodotto')}${th('codice', 'Codice')}${th('barcode', 'Barcode')}${th('prezzo', 'Prezzo', 'r')}${th('giacenza', 'Amshop', 'r')}${th('finale', 'Inventario', 'c')}${th('diff', 'Diff.', 'c')}${th('stato', vista === 'ver' ? 'Azione' : 'Fatto', 'c')}</tr></thead><tbody>${lista.map(rigaTab).join('')}</tbody></table>`;
+  const ver = vista === 'ver';
+  return `<table class="tab"><thead><tr>${ver ? '<th style="width:34px"></th>' : ''}${th('descrizione', 'Prodotto')}${th('codice', 'Codice')}${th('barcode', 'Barcode')}${th('prezzo', 'Prezzo', 'r')}${th('giacenza', 'Amshop', 'r')}${th('finale', 'Inventario', 'c')}${th('diff', 'Diff.', 'c')}${th('stato', vista === 'ver' ? 'Azione' : 'Fatto', 'c')}</tr></thead><tbody>${lista.map(rigaTab).join('')}</tbody></table>`;
 }
 function rigaTab(v) {
   const i = voci.indexOf(v);
   const p = partiRiga(v, i);
-  return `<tr class="${v.cat === 'ins' && v.inserito ? 'fatto' : ''}">
+  return `<tr class="${v.cat === 'ins' && v.inserito ? 'fatto' : ''}${v.cat === 'ver' && _selVer.has(v.chiave) ? ' sel' : ''}">
+    ${vista === 'ver' ? `<td>${v.cat === 'ver' ? chkVer(v) : ''}</td>` : ''}
     <td><div class="t-desc">${esc(v.descrizione || '(senza descrizione)')}${p.tags}</div></td>
     <td class="t-mono">${v.codice ? `<button class="cp" title="Copia il codice, poi incollalo in Amshop" onclick="copiaCodice(this, ${i})"><b>${esc(v.codice)}</b> <span class="cp-i">⧉ copia</span></button>` : '—'}</td>
     <td class="t-mono">${v.barcode && U(v.barcode) !== U(v.codice) ? esc(v.barcode) : ''}</td>
@@ -540,7 +559,9 @@ function partiRiga(v, i) {
 function rigaHtml(v) {
   const i = voci.indexOf(v);
   const { tags, qty, azione } = partiRiga(v, i);
-  return `<div class="row${v.cat === 'ins' && v.inserito ? ' fatto' : ''}">
+  const sel = v.cat === 'ver' && _selVer.has(v.chiave);
+  return `<div class="row${v.cat === 'ins' && v.inserito ? ' fatto' : ''}${sel ? ' sel' : ''}">
+    ${v.cat === 'ver' ? chkVer(v) : ''}
     <div style="flex:1;min-width:0">
       <div class="desc">${esc(v.descrizione || '(senza descrizione)')}${tags}</div>
       <div class="cod">${v.codice ? `<button class="cp" title="Copia il codice, poi incollalo in Amshop" onclick="copiaCodice(this, ${i})"><b>${esc(v.codice)}</b> <span class="cp-i">⧉ copia</span></button>` : '<b>—</b>'}${v.barcode && U(v.barcode) !== U(v.codice) ? ' · ' + esc(v.barcode) : ''}${euro(v.prezzo) ? ' · ' + euro(v.prezzo) : ''}</div>
@@ -636,6 +657,43 @@ async function salvaTrovato() {
     chiudiTrovato();
     await carica();
   } finally { btn.disabled = false; }
+}
+
+/* ── Da verificare: selezione multipla → Confermo 0 ── */
+const _selVer = new Set();   // chiavi selezionate
+const chkVer = v => `<input type="checkbox" class="chk-ver" ${_selVer.has(v.chiave) ? 'checked' : ''} onchange="selVer(${voci.indexOf(v)}, this.checked)" title="Seleziona">`;
+function verVisibili() { return filtrate(document.getElementById('q').value.trim().toLowerCase()).filter(v => v.cat === 'ver'); }
+function selVer(i, on) { const v = voci[i]; if (!v) return; if (on) _selVer.add(v.chiave); else _selVer.delete(v.chiave); render(); }
+function selVerTutti(on) { if (on) verVisibili().forEach(v => _selVer.add(v.chiave)); else _selVer.clear(); render(); }
+function aggiornaSelVer() {
+  const bar = document.getElementById('sel-ver');
+  // tengo solo le chiavi ancora "da verificare"
+  const ancora = new Set(voci.filter(v => v.cat === 'ver').map(v => v.chiave));
+  [..._selVer].forEach(k => { if (!ancora.has(k)) _selVer.delete(k); });
+  const vis = verVisibili();
+  bar.style.display = vista === 'ver' && vis.length ? '' : 'none';
+  const n = _selVer.size, tutti = vis.length && vis.every(v => _selVer.has(v.chiave));
+  const all = document.getElementById('sv-all');
+  all.checked = !!tutti; all.indeterminate = n > 0 && !tutti;
+  document.getElementById('sv-all-lbl').textContent = `Seleziona tutti (${vis.length})`;
+  document.getElementById('sv-n').textContent = n ? `${n} selezionat${n === 1 ? 'o' : 'i'}` : '';
+  document.getElementById('sv-ok').disabled = !n;
+  document.getElementById('sv-annulla').style.display = n ? '' : 'none';
+}
+async function zeroSelezionati() {
+  const lista = voci.filter(v => v.cat === 'ver' && _selVer.has(v.chiave));
+  if (!lista.length) return;
+  const nomi = lista.slice(0, 8).map(v => '• ' + (v.descrizione || v.codice)).join('\n') + (lista.length > 8 ? `\n… e altri ${lista.length - 8}` : '');
+  if (!confirm(`Confermi che questi ${lista.length} prodott${lista.length === 1 ? 'o NON c\'è' : 'i NON ci sono'} (quantità 0)?\n\n${nomi}\n\nIn Amshop andranno portati a 0.`)) return;
+  const now = new Date().toISOString();
+  const recs = lista.map(v => ({ sessione_id: ID, chiave: v.chiave, zero_confermato: true, inserito: false, updated_at: now, updated_by: INV.nome }));
+  const btn = document.getElementById('sv-ok'); btn.disabled = true;
+  for (let o = 0; o < recs.length; o += 500) {
+    const { error } = await db.from('inventario_diff').upsert(recs.slice(o, o + 500), { onConflict: 'sessione_id,chiave' });
+    if (error) { (INV.erroreAccesso(error) || alert('Errore: ' + error.message)); break; }
+  }
+  _selVer.clear();
+  await carica();
 }
 
 async function zeroTutti() {
