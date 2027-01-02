@@ -32,6 +32,18 @@
     .lbl{display:block;font-size:11px;font-weight:700;color:var(--G);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px}
     .inp{width:100%;border:1.5px solid var(--Gl);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--S);background:#f8fafc;outline:none;box-sizing:border-box}
     @media (max-width:640px){ main{padding:10px!important;padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))!important} .inp,.sel{font-size:16px} .card{padding:12px 13px} .toolbar{padding:8px 10px} }
+    #dacreare{background:#fffbf5;border:1.5px solid #fed7aa;border-radius:16px;padding:14px 16px;margin-bottom:14px}
+    .dc-tit{font-weight:800;color:#9a3412;font-size:15px}
+    .dc-emp{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#64748b;margin:14px 0 2px}
+    .dc-inv{font-size:12px;color:#64748b;margin:6px 0 2px}
+    .dc-inv a{color:var(--R);font-weight:700;text-decoration:none}
+    .dc-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #fde6cc}
+    .dc-desc{font-weight:700;color:var(--S);font-size:14px}
+    .dc-meta{font-size:12px;color:#64748b;margin-top:2px}
+    .dc-btn{flex-shrink:0;border:1.5px solid var(--Gl);background:#fff;border-radius:10px;padding:7px 10px;font-size:12px;font-weight:700;color:#475569;text-decoration:none;white-space:nowrap}
+    .dc-btn:hover{border-color:var(--S);color:var(--S)}
+    .dc-warn{color:#c2410c;font-weight:700}
+    @media (max-width:640px){ .dc-row{flex-wrap:wrap} .dc-row .dc-btn{flex:1;text-align:center} }
     .info{font-size:12px;color:#64748b;background:#f8fafc;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.5}
   </style>
 </head>
@@ -53,6 +65,7 @@
 
 <main style="max-width:760px;margin:0 auto;padding:16px">
   <div id="ruolo-info" class="info" style="display:none"></div>
+  <div id="dacreare" style="display:none"></div>
   <div id="lista" style="display:flex;flex-direction:column;gap:10px">
     <div style="text-align:center;padding:40px;color:var(--G);font-size:14px">Caricamento…</div>
   </div>
@@ -99,14 +112,16 @@ async function carica() {
   const { data, error } = await q;
   if (error) { el.innerHTML = `<div class="info" style="color:#dc2626">Errore: ${INV.esc(error.message)}</div>`; return; }
   if (!data.length) {
+    document.getElementById('dacreare').style.display = 'none';
     el.innerHTML = `<div style="text-align:center;padding:48px 20px;color:var(--G);font-size:14px"><div style="font-size:36px;margin-bottom:12px">📦</div>Nessun inventario.${document.getElementById('btn-nuovo').style.display === '' ? '<br>Premi "Nuovo inventario" per iniziare.' : ''}</div>`;
     return;
   }
   const ids = data.map(s => s.id);
   const [{ data: righe }, { data: zl }] = await Promise.all([
-    INV.tutte(() => INV.db.from('inventario_righe').select('sessione_id,quantita,prodotto_id,codice_barre,codice_articolo,descrizione').in('sessione_id', ids).order('id')),
+    INV.tutte(() => INV.db.from('inventario_righe').select('sessione_id,quantita,prodotto_id,codice_barre,codice_articolo,descrizione,barcode_stato,operatore').in('sessione_id', ids).order('id')),
     INV.db.from('inventario_zone_lavoro').select('sessione_id,stato').in('sessione_id', ids),
   ]);
+  if (INV.isAdmin) renderDaCreare(data, righe || []);
   el.innerHTML = data.map(s => {
     const r = (righe || []).filter(x => x.sessione_id === s.id);
     const prodotti = new Set(r.map(x => x.prodotto_id || x.codice_barre || x.codice_articolo || x.descrizione)).size;
@@ -129,6 +144,41 @@ async function carica() {
       </div>
     </div>`;
   }).join('');
+}
+
+// Admin: prodotti contati come "NON IN APP" in tutti gli inventari, divisi per emporio
+function renderDaCreare(sessioni, righe) {
+  const box = document.getElementById('dacreare');
+  const up = s => String(s || '').trim().toUpperCase();
+  const perSess = new Map();
+  righe.filter(r => !r.prodotto_id).forEach(r => {
+    const m = perSess.get(r.sessione_id) || new Map();
+    const k = up(r.codice_barre) + '|' + up(r.codice_articolo);
+    const x = m.get(k) || { cod: r.codice_articolo || '', bc: r.codice_barre || '', bcs: r.barcode_stato || '', desc: '', pz: 0, chi: new Set() };
+    x.pz += parseFloat(r.quantita) || 0; if (r.operatore) x.chi.add(r.operatore);
+    if (!x.desc && r.descrizione) x.desc = r.descrizione;
+    m.set(k, x); perSess.set(r.sessione_id, m);
+  });
+  const sess = sessioni.filter(s => perSess.has(s.id))
+    .sort((a, b) => (a.stato === 'chiuso') - (b.stato === 'chiuso') || String(b.created_at).localeCompare(String(a.created_at)));
+  if (!sess.length) { box.style.display = 'none'; return; }
+  const tot = sess.reduce((a, s) => a + perSess.get(s.id).size, 0);
+  const empori = [...new Set([...INV.EMPORI, ...sess.map(s => s.emporio)])].filter(e => sess.some(s => s.emporio === e));
+  box.style.display = '';
+  box.innerHTML = `<div class="dc-tit">📦 Prodotti da creare in anagrafica (${tot})</div>
+    <div class="meta">Contati come "NON IN APP" negli inventari. Se il prodotto esiste già (codice scritto incompleto o sbagliato) apri l'inventario: nel riquadro "Prodotti da creare" trovi i prodotti simili da collegare.</div>` +
+    empori.map(e => `<div class="dc-emp">${INV.esc(e)}</div>` + sess.filter(s => s.emporio === e).map(s => {
+      const torna = 'sessione.html?id=' + s.id + '#dacreare';
+      return `<div class="dc-inv">${INV.esc(s.titolo || 'Inventario')}${s.stato === 'chiuso' ? ' (chiuso)' : ''} · <a href="${torna}">apri e collega →</a></div>` +
+        [...perSess.get(s.id).values()].map(x => {
+          const bcOk = x.bc && up(x.bc) !== up(x.cod) ? x.bc : '';
+          const url = '/impostazioni.html?section=prodotti&nuovo=1&codice=' + encodeURIComponent(x.cod) + '&barcode=' + encodeURIComponent(bcOk) + '&descrizione=' + encodeURIComponent(x.desc) + '&torna=' + encodeURIComponent('/pages/inventario/' + torna);
+          const bcInfo = bcOk ? INV.esc(bcOk) : `<span class="dc-warn">${x.bcs === 'non_esiste' ? 'senza codice a barre' : x.bcs === 'non_trovato' ? 'codice a barre non trovato' : 'codice a barre da verificare'}</span>`;
+          return `<div class="dc-row"><div style="flex:1;min-width:0"><div class="dc-desc">${INV.esc(x.desc || 'Senza descrizione')}</div>
+            <div class="dc-meta">${INV.esc(x.cod || '—')} · ${bcInfo} · ${INV.num(x.pz)} pz · contato da ${INV.esc([...x.chi].join(', ') || '—')}</div></div>
+            <a class="dc-btn" href="${torna}">🔗 Collega</a><a class="dc-btn" href="${url}">＋ Crea</a></div>`;
+        }).join('');
+    }).join('')).join('');
 }
 
 function apriNuovo() {
