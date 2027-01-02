@@ -323,21 +323,16 @@ async function copiaNonAnag() {
 // dopo un'importazione: una sola notifica agli amministratori, se manca qualcosa in anagrafica
 async function avvisaAdminAnag() {
   if (!nonAnag.length) return;
+  // l'admin che importa lo vede già a schermo: avvisiamo solo quando importa qualcun altro
+  if (INV.isAdmin) return;
   try {
-    const { data: admin } = await db.from('operatori').select('id').eq('ruolo', 'admin');
-    const ids = (admin || []).map(a => a.id).filter(id => String(id) !== String(INV.utente?.id || ''));
-    if (!ids.length) return;
     const n = nonAnag.length;
     const emp = String(inv.emporio || '').replace(/^./, c => c.toUpperCase());
-    await fetch('https://hsalynvxazxqtmsvjrzc.supabase.co/functions/v1/send-notification', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: INV_SUPA_KEY, Authorization: 'Bearer ' + INV_SUPA_KEY },
-      body: JSON.stringify({
-        target: 'tutti', tipo: 'generali', operatore_ids: ids,
-        url: '/pages/inventario/confronto.html?id=' + ID + '#anagrafica',
-        titolo: `📦 Inventario ${emp}: ${n} prodott${n === 1 ? 'o' : 'i'} da inserire in anagrafica`,
-        testo: `Nel file Amshop ci ${n === 1 ? 'è un prodotto che non è' : 'sono prodotti che non sono'} ancora nell'anagrafica prodotti. Tocca per vederl${n === 1 ? 'o' : 'i'} e crearl${n === 1 ? 'o' : 'i'}.`,
-      }),
+    // gli admin li trova il database (anche chi è admin per email e non per ruolo)
+    await db.rpc('m361_avvisa_admin', {
+      p_url: '/pages/inventario/confronto.html?id=' + ID + '#anagrafica',
+      p_titolo: `📦 Inventario ${emp}: ${n} prodott${n === 1 ? 'o' : 'i'} da inserire in anagrafica`,
+      p_testo: `Nel file Amshop ci ${n === 1 ? 'è un prodotto che non è' : 'sono prodotti che non sono'} ancora nell'anagrafica prodotti. Tocca per vederl${n === 1 ? 'o' : 'i'} e crearl${n === 1 ? 'o' : 'i'}.`,
     });
   } catch (_) {}
 }

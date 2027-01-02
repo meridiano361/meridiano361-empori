@@ -1236,7 +1236,7 @@ async function inviaCoda() {
         idReali[o.tmp] = data.id;
         const loc = righe.find(r => r.id === o.tmp);
         if (loc) { Object.keys(loc).forEach(k => delete loc[k]); Object.assign(loc, data); }
-        if (!data.prodotto_id && o.nuovo) avvisaAdmin(data);
+        // prodotto "NON IN APP": l'avviso agli admin lo manda il database (trigger trg_inv_avvisa_da_creare)
       }
     }
     offline = false;
@@ -1353,23 +1353,6 @@ function mostraUndo(txt, idNuovo, rimossi, opsRimosse = []) {
   };
 }
 
-// Prodotto non in anagrafica → notifica agli amministratori
-async function avvisaAdmin(r, qty) {
-  try {
-    const { data: admin } = await db.from('operatori').select('id').eq('ruolo', 'admin');
-    const ids = (admin || []).map(a => a.id); if (!ids.length) return;
-    await fetch('https://hsalynvxazxqtmsvjrzc.supabase.co/functions/v1/send-notification', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: INV_SUPA_KEY, Authorization: 'Bearer ' + INV_SUPA_KEY },
-      body: JSON.stringify({
-        target: 'tutti', tipo: 'generali', operatore_ids: ids,
-        url: '/impostazioni.html?section=prodotti&nuovo=1&codice=' + encodeURIComponent(r.codice_articolo) + '&barcode=' + encodeURIComponent(r.codice_barre || '') + '&descrizione=' + encodeURIComponent(r.descrizione || ''),
-        titolo: '📦 Inventario: prodotto da creare',
-        testo: `${INV.nome} (${inv.emporio}) ha contato un prodotto non presente nell'app: ${r.descrizione || 'senza descrizione'} · codice ${r.codice_articolo} · ${r.codice_barre ? 'barcode ' + r.codice_barre : r.barcode_stato === 'non_esiste' ? 'senza barcode' : 'barcode non trovato'}. Crealo o sistemalo in Prodotti.`,
-      }),
-    });
-  } catch (_) {}
-}
 
 /* ── Modifica riga ── */
 function apriEdit(id) {
